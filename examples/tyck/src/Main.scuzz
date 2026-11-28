@@ -588,7 +588,7 @@ case _ => 0 }"""]
   } yield List.forall(badValue, src => rejects(Str.concat(schema, src), "Result value is discarded in live code")) && rejects(Str.concat(schema, """def drop(p: Packet[List[Result[String, Int]]]): Int = p match { case Packet.Ready(_) => 1
 case Packet.Idle => 0 }"""), "Result list is discarded in live code") && rejects(Str.concat(schema, """def drop(p: Packet[Option[Result[String, Int]]]): Int = p match { case Packet.Ready(_) => 1
 case Packet.Idle => 0 }"""), "Result option is discarded in live code") && List.forall(good, src => Check.check(Str.concat(schema, src)) == "[]") && Check.checkFiles([("Main", schema), ("__verify", """oracle checkIdle(p: Main.Packet[Result[String, Int]]): Bool = p match { case Main.Packet.Idle => true
-case _ => true }""")]) == "[]"
+case _ => true }""")]) == "[]" && resultResources()
 
 def ioTypeArgs(): Bool =
   genericTypeArgs() && ioTypeCompatibility() && namedIoTypes() && signalTypes() && attemptTypes() && kitLookup() && resultTypes() && ioCombinators()
@@ -2805,7 +2805,31 @@ def public(): Domain.Plain = Domain.Plain(1).copy(value = 2)
     invalid = ["def bad(): Domain.Amount = Domain.Amount(-1)", """import Domain.Amount as Quantity
 def bad(): Quantity = Quantity(-1)""", "def bad(): Domain.PublicAmount = Domain.Amount(-1)", "def bad(): Domain.Box[Int] = Domain.Box(-1)", "def bad(): Domain.Empty = Domain.Empty()", "def bad(): Domain.Empty = Domain.Empty", "def bad(a: Domain.Amount): Domain.Amount = a.copy(value = -1)", "def bad(a: Domain.Box[Int]): Domain.Box[Int] = a.copy(item = -1)", "def bad(a: Domain.PublicAmount): Domain.PublicAmount = a.copy(value = -1)"]
     formatted = Parse.pretty(Parse.parse(Lexer.lex(domain)))
-  } yield Check.checkFiles([("Domain", domain), ("Main", valid)]) == "[]" && List.forall(invalid, source => Str.contains(Check.checkFiles([("Domain", domain), ("Main", source)]), "private record")) && Str.contains(formatted, "record Amount private(") && Str.contains(formatted, "\"Amount(\"") && Parse.pretty(Parse.parse(Lexer.lex(formatted))) == formatted && !Verify.friendlyTy("Amount", Parse.parse(Lexer.lex(domain)).enums)
+  } yield Check.checkFiles([("Domain", domain), ("Main", valid)]) == "[]" && Check.check(domain) == "[]" && List.forall(invalid, source => Str.contains(Check.checkFiles([("Domain", domain), ("Main", source)]), "private record")) && Str.contains(Check.check(Str.concat(domain, """def bad(): Amount = Amount(-1)
+""")), "validated record constructor") && Str.contains(Check.check(Str.concat(domain, """def bad(a: Amount): Amount = a.copy(value = -1)
+""")), "validated record copy") && Str.contains(Check.check(Str.concat(domain, """def bad(a: Amount, n: Int): Amount = a.copy(value = n)
+""")), "validated record copy") && Str.contains(Check.check(Str.concat(domain, """def bad(a: PublicAmount): PublicAmount = a.copy(value = -1)
+""")), "validated record copy") && Str.contains(Check.check(Str.concat(domain, """def bad(n: Int where Amount(-1).value > 0): Int = n
+""")), "validated record constructor") && Check.check(Str.concat(domain, """def keep(a: Amount, b: Amount): Amount = a.copy(value = b.value)
+""")) == "[]" && Check.check(Str.concat(domain, """def keep(a: Amount): Amount = a.copy()
+""")) == "[]" && Check.check(Str.concat(domain, """def keep(a: Amount, b: Amount): Amount = a.copy(b.value)
+""")) == "[]" && Check.check(Str.concat(domain, "def keep(n: Int): Result[String, Amount] = if (n > 0) Result.Ok(Amount(1).copy(value = n)) else Result.Err(\"invalid amount\")\n")) == "[]" && Str.contains(formatted, "record Amount private(") && Str.contains(formatted, "\"Amount(\"") && Parse.pretty(Parse.parse(Lexer.lex(formatted))) == formatted && !Verify.friendlyTy("Amount", Parse.parse(Lexer.lex(domain)).enums) && invalidStates()
+
+def resultResources(): Bool =
+  rejects("def drop(): Unit = for { _ = Resource.make(IO.pure(Str.parseInt(\"bad\")), _ => IO.pure(())) } yield ()", "Result resource is discarded") && rejects("def drop(): IO[Unit] = for { r = Resource.make(IO.pure(Str.parseInt(\"bad\")), _ => IO.pure(()))\n _ <- Resource.use(r, _ => IO.pure(())) } yield ()", "Result resource is discarded") && rejects("def drop(): IO[Unit] = for { r = Resource.make(IO.pure(Str.parseInt(\"bad\")), _ => IO.pure(()))\n _ <- r.use(_ => IO.pure(())) } yield ()", "Result resource is discarded") && rejects("def drop(r: Resource[Result[String, Int]]): Int = r match { case _ => 0 }", "Result resource is discarded") && rejects("""type Held = Resource[Result[String, Int]]
+def drop(value: Held): Unit = for { _ = value } yield ()""", "Result resource is discarded") && rejects("def drop(r: Resource[List[Result[String, Int]]]): Unit = for { _ = r } yield ()", "Result resource is discarded") && rejects("def drop(r: Resource[Option[Result[String, Int]]]): Unit = for { _ = r } yield ()", "Result resource is discarded") && rejects("def drop(): IO[Unit] = for { r = Resource.make(IO.pure(Str.parseInt(\"bad\")), _ => IO.pure(()))\n value <- Resource.use(r, value => IO.pure(value)) } yield ()", "Result value is discarded") && rejects("""record Knot(item: Resource[Result[Knot, Knot]])
+def drop(r: Resource[Result[Knot, Knot]]): Unit = for { _ = r } yield ()""", "Result resource is discarded") && Check.check("def keep(): Unit = for { _ = Resource.make(IO.pure(1), _ => IO.pure(())) } yield ()") == "[]" && Check.check("def keep(r: Resource[Int => Result[String, Int]]): Unit = for { _ = r } yield ()") == "[]" && Check.check("def keep(): Unit = for { effect = IO.pure(Str.parseInt(\"bad\")) } yield ()") == "[]" && Check.check("def keep(): Int = List.len([Str.parseInt(\"bad\")])") == "[]" && Check.check("def accept(value: Result[String, Int]): Int = value match { case Result.Ok(n) => n\ncase Result.Err(_) => 0 }\ndef keep(): IO[Int] = for { r = Resource.make(IO.pure(Str.parseInt(\"7\")), _ => IO.pure(()))\n n <- Resource.use(r, value => IO.pure(accept(value))) } yield n") == "[]" && Check.check("def keep(r: Resource[Result[String, Int]]): Resource[Result[String, Int]] = for { copy = r } yield copy") == "[]" && Check.check("""record Knot(item: Resource[Result[Knot, Knot]])
+def keep(k: Knot): Unit = for { _ = k } yield ()""") == "[]"
+
+def invalidStates(): Bool =
+  rejects("enum RatioClass:\n  case Empty\n  case Pair\n  case Other\ndef bad(mark: RatioClass): String = mark match { case RatioClass.Empty => \"empty\" }", "non-exhaustive") && rejects("enum RatioClass:\n  case Empty\n  case Pair\n  case Other\ndef bad(): RatioClass = \"empty\" ", "does not match declared") && Check.check("""enum CountSpan:
+  case Inside
+  case Outside
+def spanInside(span: CountSpan): Bool = span match { case CountSpan.Inside => true
+case CountSpan.Outside => false }""") == "[]" && rejects("record Path private(value: String)\ndef path(s: String): Result[String, Path] = if (s != \"\") Result.Ok(Path(s)) else Result.Err(\"empty\")\ndef bad(): Path = Path(\"\")\n", "validated record constructor") && Check.check("record Path private(value: String)\ndef path(s: String): Result[String, Path] = if (s != \"\") Result.Ok(Path(s)) else Result.Err(\"empty\")\ndef keep(a: Path, b: Path): Path = a.copy(value = b.value)\n") == "[]" && Check.check("""record Pair private(left: Int, right: Int)
+def pair(a: Int, b: Int): Result[String, Pair] = Result.Ok(Pair(a, b))
+def keep(): Pair = Pair(1, 2)
+""") == "[]" && rejects("record Amount private(value: Int)\ndef make(n: Int): Result[String, Amount] = if (n > 0) Result.Ok(Amount(n)) else Result.Err(\"invalid amount\")\n@main def main: IO[Unit] = for { _ = Amount(-1) } yield ()\n", "validated record constructor")
 
 def enumCaseNames(): Bool =
   List.forall(["""enum E:

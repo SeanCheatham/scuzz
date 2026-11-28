@@ -1310,6 +1310,15 @@ def validatedEnv(name: String): IO[String] =
            ('f <- Fiber.fork(IO.pure(Option.Some(Str.parseInt("bad"))))', '()', 'Result fiber is discarded'),
            ('f <- Fiber.fork(IO.pure(Str.parseInt("bad")))', 'f match { case _ => () }', 'Result fiber is discarded'),
            ('f <- Fiber.fork(IO.pure(Str.parseInt("bad")))', '(()).require("n", n => true)', 'Result fiber is discarded'),
+           ('_ = Resource.make(IO.pure(Str.parseInt("bad")), _ => IO.pure(()))', '()', 'Result resource is discarded'),
+           ('r = Resource.make(IO.pure(Str.parseInt("bad")), _ => IO.pure(()))', '()', 'Result resource is discarded'),
+           ('r = Resource.make(IO.pure(Str.parseInt("bad")), _ => IO.pure(()))\n    _ <- Resource.use(r, _ => IO.pure(()))', '()', 'Result resource is discarded'),
+           ('r = Resource.make(IO.pure(Str.parseInt("bad")), _ => IO.pure(()))\n    _ <- r.use(_ => IO.pure(()))', '()', 'Result resource is discarded'),
+           ('r = Resource.make(IO.pure([Str.parseInt("bad")]), _ => IO.pure(()))', '()', 'Result resource is discarded'),
+           ('r = Resource.make(IO.pure(Option.Some(Str.parseInt("bad"))), _ => IO.pure(()))', '()', 'Result resource is discarded'),
+           ('r = Resource.make(IO.pure(Str.parseInt("bad")), _ => IO.pure(()))', 'r match { case _ => () }', 'Result resource is discarded'),
+           ('r = Resource.make(IO.pure(Str.parseInt("bad")), _ => IO.pure(()))', 'Property.check("n", true, ())', 'Result resource is discarded'),
+           ('r = Resource.make(IO.pure(Str.parseInt("bad")), _ => IO.pure(()))\n    value <- Resource.use(r, value => IO.pure(value))', '()', 'Result value is discarded'),
            ('_ = Option.Some(Str.parseInt("bad"))', '()', 'Result option is discarded'),
            ('ignored = Option.Some(Str.parseInt("bad"))', '()', 'Result option is discarded'),
            ('ignored <- IO.pure(Option.Some(Str.parseInt("bad")))', '()', 'Result option is discarded'),
@@ -1422,6 +1431,83 @@ def validatedEnv(name: String): IO[String] =
         for entry in ['build', 'eval']:
             result = command([entry, root], ok=False)
             assert message in result.stdout + result.stderr, (entry, result.stdout, result.stderr)
+        (root / 'src/Bad.scuzz').unlink()
+    domain_cases = [
+        ('''record Amount private(value: Int)
+def make(n: Int): Result[String, Amount] =
+  if (n > 0) Result.Ok(Amount(n)) else Result.Err("invalid amount")
+
+def bad(): Amount =
+  Amount(-1)
+''', 'validated record constructor', False),
+        ('''record Amount private(value: Int)
+def make(n: Int): Result[String, Amount] =
+  if (n > 0) Result.Ok(Amount(n)) else Result.Err("invalid amount")
+
+def bad(a: Amount): Amount =
+  a.copy(value = -1)
+''', 'validated record copy', False),
+        ('''enum RatioClass:
+  case Empty
+  case Pair
+  case Other
+
+def bad(mark: RatioClass): String =
+  mark match {
+    case RatioClass.Empty => "empty"
+  }
+''', 'non-exhaustive', False),
+        ('''enum RatioClass:
+  case Empty
+  case Pair
+  case Other
+
+def bad(): RatioClass =
+  "empty"
+''', 'does not match declared', False),
+        ('''record Amount private(value: Int)
+def make(n: Int): Result[String, Amount] =
+  if (n > 0) Result.Ok(Amount(n)) else Result.Err("invalid amount")
+
+def keep(a: Amount, b: Amount): Amount =
+  a.copy(value = b.value)
+
+def accept(value: Result[String, Int]): Int =
+  value match {
+    case Result.Ok(n) => n
+    case Result.Err(_) => 0
+  }
+
+def useResource(): IO[Int] =
+  for {
+    held = Resource.make(IO.pure(Str.parseInt("7")), _ => IO.pure(()))
+    n <- Resource.use(held, value => IO.pure(accept(value)))
+  } yield n
+
+enum CountSpan:
+  case Inside
+  case Outside
+
+def spanInside(span: CountSpan): Bool =
+  span match {
+    case CountSpan.Inside => true
+    case CountSpan.Outside => false
+  }
+''', '', True),
+    ]
+    for source, message, ok in domain_cases:
+        (root / 'src/Bad.scuzz').write_text(source)
+        command(['fmt', root])
+        if ok:
+            command(['check', root])
+        else:
+            result = command(['check', '--message-format=json', root], ok=False)
+            error = next(row for row in json.loads(result.stdout) if row['severity'] == 'error')
+            assert message in error['message'], error
+            assert error['file'].endswith('Bad.scuzz') and error['line'] > 0 and error['column'] > 0, error
+            for entry in ['build', 'eval']:
+                result = command([entry, root], ok=False)
+                assert message in result.stdout + result.stderr, (entry, result.stdout, result.stderr)
         (root / 'src/Bad.scuzz').unlink()
     effect_types = ['Int', 'String', 'Bool', 'Float', 'Unit', 'List[Int]',
                     'List[IO[Int]]', 'Map[String, Int]', 'Option[Int]',

@@ -257,7 +257,16 @@ A record field whose type is a map stays open.
 `Json.field` omits the field name.
 Verification assumptions do not validate live input.
 An indirect flow across separate functions or mutable state can bypass a local guard.
-- **Failure handling.** An inline call can hide a Result.
+A private record with one Int field or one String field is constructed only in a function that returns Result for that record.
+A copy outside that function can replace a field only from the same field of an existing value.
+The Result function checks the input.
+The checker does not prove that check.
+A private record with more than one field can still be constructed outside that function.
+A public record stays open.
+- **Failure handling.** A bound resource must use a contained Result.
+Resource.use counts only when its function uses the payload.
+An inline call can hide a Result.
+An IO value that carries a Result is not a carrier when the binding uses =.
 A function call does not prove that the receiver handles the error.
 Keep expected errors explicit through input and effect boundaries.
 - **Behavior rules.** Make rules about state, effects, cancellation, duplicate requests, and recovery easy to express and diagnose. Check relationships between executions without a second app implementation. The recovery fixture compares file presence and contents for two sources, the journal, the operation record, and the Undo state. A conflict-write control passes the endpoint rules but fails this comparison. Repeated recovery preserves the same five files. A completed request rejects a duplicate. Duplicate rejection preserves these files and an unrelated file. External-write scenarios check interrupted acceptance, interrupted Undo, and Undo requests under the stated ownership limits. Recovery and Undo detect unexpected external bytes on owned files before replacement or deletion. They preserve external edits and unrelated workspace files. They surface explicit conflict state. Schedule-relation checks (`scuzz fuzz --relate`) compare ownership-gated schedules without endpoint file assertions. Sampled fuzzing, bounded exhaustive simulation, and schedule-relation checks all reject overwrite-blind defect controls. Separate defects exercise the guard and file preservation rules. These checks use exact editor function bodies. They do not cover all editor operations or concurrent external-write race windows.

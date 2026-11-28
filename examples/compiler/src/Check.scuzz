@@ -45,6 +45,9 @@ def envMod(mod: String): List[(String, Ty)] =
 def envSelfMod(mod: String): List[(String, Ty)] =
   ("self", Type.tParam("A")) :: envMod(mod)
 
+def envRet(mod: String, ret: String): List[(String, Ty)] =
+  ("#ret", Type.parse(ret)) :: envSelfMod(mod)
+
 def envBind(n: String, ty: String, env: List[(String, Ty)]): List[(String, Ty)] =
   if (n == "" || n == "_") env else (n, Type.parse(if (ty == "") "A" else ty)) :: clearInputVar(n, env)
 
@@ -621,6 +624,77 @@ def checkCopyAnonPaths(ty: Ty, ps: List[Param], copyArgs: List[Expr], paths: Lis
 def privateCtorOutside(name: String, env: List[(String, Ty)], ens: List[En]): Bool =
   List.exists(ens, en => en.name == name && en.privateCtor && en.mod != modFile(env))
 
+def domainRecord(name: String, env: List[(String, Ty)], ens: List[En]): List[En] =
+  List.filter(ens, en => en.isRec && en.privateCtor && en.name == name && en.mod == modFile(env) && domainShape(en))
+
+def domainShape(en: En): Bool =
+  if (!List.isEmpty(en.tparams) || List.len(en.cases) != 1) false else domainField(recordFieldsOf(en))
+
+def domainField(fields: List[Param]): Bool =
+  if (List.len(fields) != 1) false else domainFieldTy(List.at(fields, 0).ty)
+
+def domainFieldTy(ty: String): Bool =
+  ty == "Int" || ty == "String"
+
+def domainValidated(name: String, env: List[(String, Ty)], funs: Ftab, ens: List[En]): Bool =
+  if (List.isEmpty(domainRecord(name, env, ens))) false else domainHasResult(name, modFile(env), funs.list)
+
+def domainHasResult(name: String, mod: String, ds: List[Fun]): Bool =
+  List.exists(ds, d => domainFunResult(d, name, mod))
+
+def domainFunResult(d: Fun, name: String, mod: String): Bool =
+  d match {
+    case Fun(_, _, _, _, _, ret, _, funMod, _) => funMod == mod && resultSuccessName(Type.parse(ret)) == name
+  }
+
+def resultSuccessName(t: Ty): String =
+  if (Type.appName(t) != "Result" || resultSuccessNameOf(t) == "") "" else resultSuccessNameOf(t)
+
+def resultSuccessNameOf(t: Ty): String =
+  Type.headName(resultSuccess(t))
+
+def resultSuccess(t: Ty): Ty =
+  resultSuccessOf(Type.appArgs(t))
+
+def resultSuccessOf(args: List[Ty]): Ty =
+  if (List.len(args) >= 2) List.at(args, 1) else Type.tNamed("")
+
+def domainResultHere(name: String, env: List[(String, Ty)]): Bool =
+  name != "" && resultSuccessName(getTy(env, "#ret")) == name
+
+def domainCtorErr(name: String, env: List[(String, Ty)], funs: Ftab, ens: List[En]): String =
+  if (domainResultHere(name, env)) "" else domainCtorMiss(domainValidated(name, env, funs, ens), name)
+
+def domainCtorMiss(active: Bool, name: String): String =
+  if (!active) "" else Str.concat("validated record constructor: ", name)
+
+def domainCopyMsg(name: String, field: String, arg: Expr, env: List[(String, Ty)], funs: Ftab, ens: List[En]): String =
+  if (domainResultHere(name, env)) "" else domainCopyMiss(domainValidated(name, env, funs, ens), name, field, arg, env, funs, ens)
+
+def domainCopyMiss(active: Bool, name: String, field: String, arg: Expr, env: List[(String, Ty)], funs: Ftab, ens: List[En]): String =
+  if (!active) "" else if (copyKeepsField(field, arg, name, env, funs, ens)) "" else Str.concat("validated record copy: ", name)
+
+def copyKeepsField(field: String, arg: Expr, name: String, env: List[(String, Ty)], funs: Ftab, ens: List[En]): Bool =
+  copyKeepsExpr(field, copyFieldExpr(arg), name, env, funs, ens)
+
+def copyFieldExpr(e: Expr): Expr =
+  e match {
+    case Expr.ENamed(_, inner) => copyFieldExpr(inner)
+    case Expr.EAscribe(inner, _, _) => copyFieldExpr(inner)
+    case _ => e
+  }
+
+def copyKeepsExpr(field: String, e: Expr, name: String, env: List[(String, Ty)], funs: Ftab, ens: List[En]): Bool =
+  e match {
+    case Expr.EField(recv, fname, _) => fname == field && copyRecvIs(recv, name, env, funs, ens)
+    case _ => false
+  }
+
+def copyRecvIs(recv: Expr, name: String, env: List[(String, Ty)], funs: Ftab, ens: List[En]): Bool =
+  for {
+    got = infer(recv, env, funs, ens)
+  } yield !hasErr(got) && Type.headName(got.ty) == name
+
 def checkCopy(ty: Ty, args: List[Expr], env: List[(String, Ty)], funs: Ftab, ens: List[En], span: (String, Int)): Out =
   if (!recordNamed(ens, tyHead(ty))) bad("copy needs a record", span) else checkCopySplit(ty, constructorFields(specializeEnums(ens, Type.show(ty)), tyHead(ty)), alignSplit(args, [], [], false), env, funs, ens, span)
 
@@ -645,7 +719,12 @@ def checkCopyFields(ty: Ty, ps: List[Param], pos: List[Expr], named: List[Expr],
 def checkCopyNext(ty: Ty, p: Param, arg: Expr, ps: List[Param], pos: List[Expr], named: List[Expr], env: List[(String, Ty)], funs: Ftab, ens: List[En], span: (String, Int)): Out =
   for {
     result = zipCheck("copy", [Type.parse(p.ty)], [arg], env, funs, ens, spanPick(exprSpan(env, arg), span), Type.tNamed(""))
-  } yield if (hasErr(result)) result else andBinds(result, checkCopyFields(ty, ps, pos, named, env, funs, ens, span))
+  } yield if (hasErr(result)) result else copyDomainNext(ty, p, arg, result, ps, pos, named, env, funs, ens, span)
+
+def copyDomainNext(ty: Ty, p: Param, arg: Expr, result: Out, ps: List[Param], pos: List[Expr], named: List[Expr], env: List[(String, Ty)], funs: Ftab, ens: List[En], span: (String, Int)): Out =
+  for {
+    msg = domainCopyMsg(tyHead(ty), p.name, arg, env, funs, ens)
+  } yield if (msg != "") bad(msg, span) else andBinds(result, checkCopyFields(ty, ps, pos, named, env, funs, ens, span))
 
 def resolveInstNamed(f: String, ty: String, args: List[Expr], env: List[(String, Ty)], funs: Ftab, ens: List[En], span: (String, Int), hit: List[Fun]): Out =
   if (List.isEmpty(hit)) bad(Str.concat("unknown function ", f), span) else resolveInstHit(f, ty, args, env, funs, ens, span, List.at(hit, 0))
@@ -1377,7 +1456,7 @@ def resultMethodCall(recv: Expr, s: String, sTy: Ty, ens: List[En]): Bool =
   resultCarrierTy(sTy, ens) && isVarNamed(recv, s) && resultMethodName(Type.appName(sTy))
 
 def resultMethodName(name: String): Bool =
-  name == "Map" || name == "Ref" || name == "Set" || name == "Stream" || name == "Queue" || name == "Signal" || name == "Deferred" || name == "Fiber"
+  name == "Map" || name == "Ref" || name == "Set" || name == "Stream" || name == "Queue" || name == "Signal" || name == "Deferred" || name == "Fiber" || name == "Resource"
 
 def recordFieldsByName(ens: List[En], name: String): List[Param] =
   recordFieldsByFound(findUserEn(ens, name))
@@ -1406,7 +1485,7 @@ def resultHideName(f: String): Bool =
   f == "Ref.set" || f == "Ref.update" || f == "Map.size" || f == "Map.isEmpty" || f == "Map.nonEmpty" || f == "Map.contains" || f == "Set.size" || f == "Set.isEmpty" || f == "Set.nonEmpty" || f == "Set.contains" || f == "Set.isSubset" || f == "Set.isDisjoint" || f == "Stream.count" || f == "Stream.drain" || f == "Queue.offer" || f == "Signal.set" || f == "Deferred.complete" || f == "Deferred.fail" || f == "Fiber.interrupt"
 
 def resultPredCall(f: String): Bool =
-  f == "Map.exists" || f == "Map.forall" || f == "Set.exists" || f == "Set.forall" || f == "Stream.exists" || f == "Stream.forall" || f == "Stream.none"
+  f == "Map.exists" || f == "Map.forall" || f == "Set.exists" || f == "Set.forall" || f == "Stream.exists" || f == "Stream.forall" || f == "Stream.none" || f == "Resource.use"
 
 def mapKeyCarries(ty: Ty, ens: List[En]): Bool =
   Type.appName(ty) == "Map" && mapArgCarries(Type.appArgs(ty), ens)
@@ -1617,6 +1696,7 @@ def resultCarrierSeen(ty: Ty, ens: List[En], seen: List[String], fuel: Int): Boo
   case Ty.App("Signal", args) => List.exists(args, item => resultCarrierSeen(item, ens, seen, fuel - 1))
   case Ty.App("Deferred", args) => resultHandleArgs(args, ens, seen, fuel)
   case Ty.App("Fiber", args) => resultHandleArgs(args, ens, seen, fuel)
+  case Ty.App("Resource", args) => resultHandleArgs(args, ens, seen, fuel)
   case Ty.Tuple(parts) => List.exists(parts, item => resultCarrierSeen(item, ens, seen, fuel - 1))
   case Ty.Arrow(_, _) => false
   case _ => resultCarrierUser(ty, Type.show(ty), findUserEn(ens, Type.headName(ty)), ens, seen, fuel)
@@ -1686,7 +1766,7 @@ def recordPathSelected(ty: Ty, en: En, args: List[Ty], selected: List[Param], re
   if (List.isEmpty(selected)) ty else containerPathTy(substTySim(Type.parse(List.at(selected, 0).ty), en.tparams, args), rest, ens)
 
 def resultDiscardedMessage(ty: Ty): String =
-  if (Type.appName(ty) == "List") "Result list is discarded in live code; return it or pass it to a function" else if (Type.appName(ty) == "Option") "Result option is discarded in live code; match it, return it, or pass it to a function" else if (Type.appName(ty) == "Map") "Result map is discarded in live code; return it or pass it to a function" else if (Type.appName(ty) == "Ref") "Result reference is discarded in live code; return it or pass it to a function" else if (Type.appName(ty) == "Set") "Result set is discarded in live code; return it or pass it to a function" else if (Type.appName(ty) == "Stream") "Result stream is discarded in live code; return it or pass it to a function" else if (Type.appName(ty) == "Queue") "Result queue is discarded in live code; return it or pass it to a function" else if (Type.appName(ty) == "Signal") "Result signal is discarded in live code; return it or pass it to a function" else if (Type.appName(ty) == "Deferred") "Result deferred is discarded in live code; return it or pass it to a function" else if (Type.appName(ty) == "Fiber") "Result fiber is discarded in live code; return it or pass it to a function" else "Result value is discarded in live code; match it, return it, or pass it to a function"
+  if (Type.appName(ty) == "List") "Result list is discarded in live code; return it or pass it to a function" else if (Type.appName(ty) == "Option") "Result option is discarded in live code; match it, return it, or pass it to a function" else if (Type.appName(ty) == "Map") "Result map is discarded in live code; return it or pass it to a function" else if (Type.appName(ty) == "Ref") "Result reference is discarded in live code; return it or pass it to a function" else if (Type.appName(ty) == "Set") "Result set is discarded in live code; return it or pass it to a function" else if (Type.appName(ty) == "Stream") "Result stream is discarded in live code; return it or pass it to a function" else if (Type.appName(ty) == "Queue") "Result queue is discarded in live code; return it or pass it to a function" else if (Type.appName(ty) == "Signal") "Result signal is discarded in live code; return it or pass it to a function" else if (Type.appName(ty) == "Deferred") "Result deferred is discarded in live code; return it or pass it to a function" else if (Type.appName(ty) == "Fiber") "Result fiber is discarded in live code; return it or pass it to a function" else if (Type.appName(ty) == "Resource") "Result resource is discarded in live code; return it or pass it to a function" else "Result value is discarded in live code; match it, return it, or pass it to a function"
 
 def resultAlternativeErr(pat: String, ty: String, checkLive: Bool, rest: List[Bind], body: Expr, ens: List[En], i: Int): String =
   resultAlternativeNext(resultBindErr(Str.take(pat, i), ty, checkLive, rest, body, ens), Str.drop(pat, i + 3), ty, checkLive, rest, body, ens)
@@ -3957,7 +4037,7 @@ def checkDefGo(name: String, ret: String, body: Expr, ps: List[Param], funs: Fta
   checkDefWhere(name, ret, body, ps, funs, ens, ts, mod, off, checkWheres(ps, bindParams(ps, envSelfMod(mod)), funs, ens, (mod, off)))
 
 def checkDefWhere(name: String, ret: String, body: Expr, ps: List[Param], funs: Ftab, ens: List[En], ts: List[String], mod: String, off: Int, wo: Out): Out =
-  if (hasErr(wo)) checkDefWrap(name, ret, body, wo, (mod, off), ens, ts) else checkDefWrap(name, ret, body, inferExpected(body, ret, bindParams(ps, envSelfMod(mod)), funs, ens), (mod, off), ens, ts)
+  if (hasErr(wo)) checkDefWrap(name, ret, body, wo, (mod, off), ens, ts) else checkDefWrap(name, ret, body, inferExpected(body, ret, bindParams(ps, envRet(mod, ret)), funs, ens), (mod, off), ens, ts)
 
 def checkWheres(ps: List[Param], env: List[(String, Ty)], funs: Ftab, ens: List[En], span: (String, Int)): Out =
   if (List.isEmpty(ps)) ok("Bool") else checkWhereHd(List.at(ps, 0), List.tail(ps), env, funs, ens, span)
@@ -4993,7 +5073,10 @@ def specializeType(ty: String, tps: List[String], args: List[Ty]): String =
   if (List.isEmpty(tps) || List.isEmpty(args)) ty else Type.show(substTySim(Type.parse(ty), tps, args))
 
 def inferBareCtor(en: String, ctor: String, env: List[(String, Ty)], funs: Ftab, ens: List[En], span: (String, Int)): Out =
-  if (privateCtorOutside(en, env, ens)) bad(Str.concat("private record constructor: ", en), span) else inferBareCtorFields(en, ctor, env, funs, ens, span, bareCtorFields(ens, en, ctor))
+  inferBareCtorGate(privateCtorOutside(en, env, ens), domainCtorErr(en, env, funs, ens), en, ctor, env, funs, ens, span)
+
+def inferBareCtorGate(outside: Bool, domain: String, en: String, ctor: String, env: List[(String, Ty)], funs: Ftab, ens: List[En], span: (String, Int)): Out =
+  if (outside) bad(Str.concat("private record constructor: ", en), span) else if (domain != "") bad(domain, span) else inferBareCtorFields(en, ctor, env, funs, ens, span, bareCtorFields(ens, en, ctor))
 
 def inferBareCtorFields(en: String, ctor: String, env: List[(String, Ty)], funs: Ftab, ens: List[En], span: (String, Int), count: Int): Out =
   if (count < 0) bad(Str.concat("unknown constructor ", ctor), span) else if (count > 0) bad(Str.concat(ctor, Str.concat(" expects ", Str.concat(Str.fromInt(count), " args, got 0"))), span) else inferNamedCtor(en, ctor, [], env, funs, ens, span, ens)
@@ -5015,8 +5098,11 @@ def inferNamedCtor(en: String, ctor: String, args: List[Expr], env: List[(String
 
 def inferNamedCtorEn(head: En, rest: List[En], en: String, ctor: String, args: List[Expr], env: List[(String, Ty)], funs: Ftab, ens: List[En], span: (String, Int)): Out =
   head match {
-    case En(_, name, tps, cases) => if (name != en) inferNamedCtor(en, ctor, args, env, funs, ens, span, rest) else if (privateCtorOutside(name, env, ens)) bad(Str.concat("private record constructor: ", name), span) else if (List.isEmpty(tps)) inferPlainCtor(en, ctor, cases, args, env, funs, ens, span) else inferGenericCtor(en, ctor, tps, cases, args, env, funs, ens, span)
+    case En(_, name, tps, cases) => if (name != en) inferNamedCtor(en, ctor, args, env, funs, ens, span, rest) else inferNamedCtorOpen(privateCtorOutside(name, env, ens), domainCtorErr(name, env, funs, ens), name, tps, cases, en, ctor, args, env, funs, ens, span)
   }
+
+def inferNamedCtorOpen(outside: Bool, domain: String, name: String, tps: List[String], cases: List[EnCase], en: String, ctor: String, args: List[Expr], env: List[(String, Ty)], funs: Ftab, ens: List[En], span: (String, Int)): Out =
+  if (outside) bad(Str.concat("private record constructor: ", name), span) else if (domain != "") bad(domain, span) else if (List.isEmpty(tps)) inferPlainCtor(en, ctor, cases, args, env, funs, ens, span) else inferGenericCtor(en, ctor, tps, cases, args, env, funs, ens, span)
 
 def inferPlainCtor(en: String, ctor: String, cases: List[EnCase], args: List[Expr], env: List[(String, Ty)], funs: Ftab, ens: List[En], span: (String, Int)): Out =
   if (List.isEmpty(cases)) bad(Str.concat("unknown constructor ", ctor), span) else inferPlainCtorCase(en, ctor, List.at(cases, 0), List.tail(cases), args, env, funs, ens, span)
