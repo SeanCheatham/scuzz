@@ -1,5 +1,14 @@
 record Quantity private(value: Int)
 
+enum RatioClass:
+  case Empty
+  case Pair
+  case Other
+
+enum CountSpan:
+  case Inside
+  case Outside
+
 record Read[A](result: Result[String, A], count: Int)
 
 record Piece(quantity: Int)
@@ -77,12 +86,15 @@ def effectFields(text: String): IO[Result[String, Int]] =
   } yield result
 
 def totalBindings(flag: Bool, n: Int): IO[Int] =
-  for {
-    __p = n
-    true | false = flag
-    true | false <- IO.pure(flag)
-    (Quantity(value), ()) <- IO.pure((Quantity(n), ()))
-  } yield value + __p - n
+  quantity(n) match {
+    case Result.Err(_) => IO.pure(n)
+    case Result.Ok(amount) => for {
+  __p = n
+  true | false = flag
+  true | false <- IO.pure(flag)
+  (Quantity(value), ()) <- IO.pure((amount, ()))
+} yield value + __p - n
+  }
 
 def quantity(n: Int): Result[String, Quantity] =
   if (n >= 1 && n <= 100) Result.Ok(Quantity(n)) else Result.Err("quantity must be 1 through 100")
@@ -158,7 +170,7 @@ def saleText(text: String): String =
 def orderInRange(text: String): Bool =
   Json.parse(text) match {
     case Result.Ok(json) => decodeOrder(json) match {
-  case Result.Ok(Order(_, Piece(quantity), _)) => quantity >= 1 && quantity <= 100
+  case Result.Ok(Order(_, Piece(quantity), _)) => spanInside(countSpan(quantity))
   case Result.Err(_) => false
 }
     case Result.Err(_) => false
@@ -173,11 +185,27 @@ def flagOk(text: String): Bool =
     case Result.Err(_) => false
   }
 
-def ratioMark(xs: List[Float]): String =
+def ratioClass(xs: List[Float]): RatioClass =
   xs match {
-    case [] => "empty"
-    case a :: b :: rest => if (List.isEmpty(rest) && a == 1.5 && b == 2.5) "pair" else "bad"
-    case _ => "bad"
+    case [] => RatioClass.Empty
+    case a :: b :: rest => if (List.isEmpty(rest) && a == 1.5 && b == 2.5) RatioClass.Pair else RatioClass.Other
+    case _ => RatioClass.Other
+  }
+
+def ratioMark(xs: List[Float]): String =
+  ratioClass(xs) match {
+    case RatioClass.Empty => "empty"
+    case RatioClass.Pair => "pair"
+    case RatioClass.Other => "bad"
+  }
+
+def countSpan(n: Int): CountSpan =
+  if (n >= 1 && n <= 100) CountSpan.Inside else CountSpan.Outside
+
+def spanInside(span: CountSpan): Bool =
+  span match {
+    case CountSpan.Inside => true
+    case CountSpan.Outside => false
   }
 
 def showCart(result: Result[String, Cart]): String =
@@ -384,7 +412,7 @@ def packetText(text: String): String =
 def replyInRange(text: String): Bool =
   Json.parse(text) match {
     case Result.Ok(json) => decodePacket(json) match {
-  case Result.Ok(Packet(Reply.Count(n))) => n >= 1 && n <= 100
+  case Result.Ok(Packet(Reply.Count(n))) => spanInside(countSpan(n))
   case Result.Ok(_) => false
   case Result.Err(_) => false
 }
