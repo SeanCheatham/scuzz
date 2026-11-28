@@ -50,10 +50,19 @@ Complete one slice before starting the next slice.
 1. Prevent invalid states. Use enums and validated domain types. Extend Result checks for demonstrated container errors.
 2. Keep input validation active. Diagnose clear uses of erased checks as input guards. Extend typed decoding for demonstrated input needs. Define arithmetic and collection boundary behavior.
 3. Establish claim reach. Separate claim execution, trigger reach, and verdicts. Require relevant workloads for conditional and absence rules.
-4. Examine rule strength with mutation. Survivor records report the source span, mutation kind, diverged workloads, and passing claims. Reports separate invalid, excluded, incomplete, and inert mutations, and list incomplete and excluded site indices. Infrastructure failures do not count as detected defects. Equivalent-mutant detection beyond timeline comparison remains open.
+4. Examine rule strength with mutation.
+Survivor records report the source span, mutation kind, diverged workloads, and passing claims.
+Reports separate invalid, excluded, incomplete, and inert mutations, and list incomplete and excluded site indices.
+Infrastructure failures do not count as detected defects.
+Equivalent-mutant detection beyond timeline comparison remains open.
 5. Exercise failure and recovery. Cover cancellation, timeout, duplicate requests, interrupted writes, and recovery. Check safety, bounded progress, and relations between executions.
 6. Improve tool evidence. Separate passed, failed, incomplete, and unguarded results. Failure records report the source span, rule kind, rule name, failing workload, replay path, and shrunken witness events. Retain small replay workloads and full input identities. Use the same project checks in the IDE and CLI.
-7. Check compiler and runtime behavior independently. Generated compiler checks compare evaluator results with an independent model for matches, closures, records, traits, nested interpolation, copy, or-patterns, and both module orders. Extend native replay. Use independent expected results. Run undefined behavior checks on the C runtime. Keep live platform proof limits explicit.
+7. Check compiler and runtime behavior independently.
+Generated compiler checks compare evaluator results with an independent model for matches, closures, records, traits, nested interpolation, copy, or-patterns, and both module orders.
+Extend native replay.
+Use independent expected results.
+Run undefined behavior checks on the C runtime.
+Keep live platform proof limits explicit.
 
 For each topic, inspect existing behavior before changing it. Preserve working guarantees. Record the exact scope of each proof. Finite campaigns do not prove all programs correct.
 
@@ -184,23 +193,49 @@ Keep those unknowns explicit in `gaps.md`.
 
 ### 1. Prove and refine the complete session
 
-Software session proofs exercise one UI objective (`examples/counter`) and one IO objective (`examples/webhook`) in scratch workspaces under hermetic simulation and live finite Headless runs over local processes, private loopback HTTP, and filesystem paths. They cover inbox and controlled local generation, candidate checks, short witnesses, compiled witness replay, both lane buttons, abstention reasons, region focus, next-baseline request feedback, behavior and rule Undo, rule suggestion, rule verification, rule rejection and installation, interrupted journal recovery, external-edit conflict preservation, paused restart, and the conservative session retention summary. `scuzz docs` matches the shipped IDE, language, GUI, verification, and CLI behavior.
+Software session proofs exercise one UI objective (`examples/counter`) and one IO objective (`examples/webhook`) in scratch workspaces under hermetic simulation and live finite Headless runs over local processes, private loopback HTTP, and filesystem paths.
+They cover inbox and controlled local generation, candidate checks, short witnesses, compiled witness replay, both lane buttons, abstention reasons, region focus, next-baseline request feedback, behavior and rule Undo, rule suggestion, rule verification, rule rejection and installation, interrupted journal recovery, external-edit conflict preservation, paused restart, and the conservative session retention summary.
+`scuzz docs` matches the shipped IDE, language, GUI, verification, and CLI behavior.
 
-**Gate:** All software functional gates, CLI rebuilds, and required CI slices pass. Uncached real-model generation and human usefulness remain unverified. Run a real developer review session on one small app and one objective with a real generator to evaluate keep rate, retained acceptances per active review minute, abstention reasons, Undo rate, and readiness latency. Do not claim that the complete feature passes human validation until that session runs.
+**Gate:** All software functional gates, CLI rebuilds, and required CI slices pass.
+Uncached real-model generation and human usefulness remain unverified.
+Run a real developer review session on one small app and one objective with a real generator to evaluate keep rate, retained acceptances per active review minute, abstention reasons, Undo rate, and readiness latency.
+Do not claim that the complete feature passes human validation until that session runs.
 
 ## Execution boundary
 
-The next slice is the complete-session endpoint. Do that slice before further language work and before the other open work in this file. Use `plans.md` for the active slice. Complete its software proofs before advancing. Keep unavailable external and human checks explicit. They do not prevent independent implementation work. Remove the completed slice from this file and from `gaps.md`. Delete its `plans.md`. If arc work remains, create the next slice from this order and continue. Do not wait for a new instruction between authorized slices.
+The next slice is the complete-session endpoint.
+Do that slice before further language work and before the other open work in this file.
+Keep unavailable external and human checks explicit.
+Remove a completed slice from this file and from `gaps.md`.
 
-Change compiler or runtime code for a language guarantee, a demonstrated application blocker, or a required shared review operation. Keep one clear implementation. Do not rewrite the compiler or editor for architecture alone. Preserve the newest-release bootstrap constraints. Do not reduce probe limits, skip claims, remove corpus entries, or bypass replay failures to finish.
+Change compiler or runtime code for a language guarantee, a demonstrated application blocker, or a required shared review operation.
+Keep one clear implementation.
+Do not rewrite the compiler or the editor for architecture alone.
+Preserve the newest-release bootstrap constraints.
+Do not reduce probe limits, skip claims, remove corpus entries, or bypass replay failures.
 
-Unavailable local model resources or human availability do not prevent deterministic, loopback HTTP, and directory import proofs. They remain explicit completion limits. On a hard blocker, preserve a working subset and leave `plans.md` with remaining criteria and a reproducer. Do not start unrelated work or mark an incomplete gate complete. Stop implementation at the complete-session endpoint. Human usefulness remains an unknown until a developer session measures it.
+A missing local model or a missing human session does not block deterministic proofs, loopback HTTP proofs, or directory import proofs.
+Those limits stay explicit.
+Stop at the complete-session endpoint.
+Human usefulness stays unknown until a developer session measures it.
 
 ## Supporting work and exclusions
 
-Compile time and evaluator parity support this arc. The idle type-checker probe takes 830 seconds. Measure changes that affect compile time and parity. Standard kits follow when an ordinary program or this review loop needs them. Ranked work: [`gaps.md`](gaps.md).
+Compile time and evaluator parity support proposal review.
+The idle type-checker probe takes 830 seconds.
+Measure changes that affect compile time and parity.
+Standard kits follow when an ordinary program or this review loop needs them.
+Ranked work: [`gaps.md`](gaps.md).
 
-Do not start FFI, a registry, plugins, provider SDKs, a remote generator service, Tailscale or external relay tunnels, model training, physical-device packaging, or `*.scuzz_tune`. Keep one pinned llama.cpp release and one model format. Use Metal on Apple Silicon and Vulkan on Linux when a supported GPU is available. Fall back to CPU inference when the platform backend or GPU is unavailable. General Hub browsing, gated-model login, model conversion, and training stay later. Do not add pixel preview infrastructure, semantic timeline alignment, social accounts, public feeds, ranking algorithms, or third-party gesture frameworks. Keep keyboard and shared Headless input as peers. Native file dialogs, menus, multi-window, debugger, and general editor expansion stay later.
+Do not start FFI, a registry, plugins, provider SDKs, a remote generator service, Tailscale or external relay tunnels, model training, physical-device packaging, or `*.scuzz_tune`.
+Keep one pinned llama.cpp release and one model format.
+Use Metal on Apple Silicon and Vulkan on Linux when a supported GPU is available.
+Fall back to CPU inference when the platform backend or GPU is unavailable.
+General Hub browsing, gated-model login, model conversion, and training stay later.
+Do not add pixel preview infrastructure, semantic timeline alignment, social accounts, public feeds, ranking algorithms, or third-party gesture frameworks.
+Keep keyboard and shared Headless input as peers.
+Native file dialogs, menus, multi-window, debugger, and general editor expansion stay later.
 
 ## Risks
 
