@@ -86,12 +86,28 @@ Same slices as GitHub. List them, then run the required PR path:
 ./scripts/ci.sh pr
 ```
 
-`pr` runs macos-smoke, oracles, kernel, ui, fuzz, and delta. The Darwin smoke includes the relocated UI app bundle and source reload proof. A local run removes example `build/` directories except `examples/cli/build`. This gives the checks a clean start. GitHub sets `CI=true` and skips this removal. Each output directory has its own live and verification cache stamps. Each stamp includes the executing compiler identity. Jobs that fetch the Skia CPU prebuilt restore `third_party/skia/prebuilt` from a cache keyed by OS, arch, and `third_party/skia/PIN`. `scripts/fetch_skia.sh` retries HTTP 502, 503, and 504, and a truncated gzip. The ffi-skia include fetch uses the same download retry.
+`pr` runs macos-smoke, oracles, kernel, ui, fuzz, and delta.
+The Darwin smoke checks a macOS UI app bundle after a directory move.
+It also checks source reload.
+A local run removes example `build/` directories except `examples/cli/build`.
+This gives the checks a clean start.
+GitHub sets `CI=true` and skips this removal.
+Each output directory has its own live and verification cache stamps.
+Each stamp includes the executing compiler identity.
+Jobs that fetch the Skia CPU prebuilt restore `third_party/skia/prebuilt` from a cache keyed by OS, arch, and `third_party/skia/PIN`.
+`scripts/fetch_skia.sh` retries HTTP 502, 503, and 504, and a truncated gzip.
+The ffi-skia include fetch uses the same download retry.
 The fixed-point check uses one temporary directory per run.
 A successful run removes it. A failed run prints its path and retains its IR and logs.
 Renderer changes select the required archive without deleting the Skia header cache.
 
-Run all Linux slices in sequence with `./scripts/ci.sh linux-headless`. CI builds the product CLI once. Eight check jobs use that artifact in separate checkouts. The `linux-headless` check requires all eight jobs and the build to pass. Each slice prints its elapsed time. A new PR update cancels its older CI run. Apt install and artifact upload stay in `.github/workflows/ci.yml`.
+Run all Linux slices in sequence with `./scripts/ci.sh linux-headless`.
+CI builds the product CLI once.
+Eight check jobs use that artifact in separate checkouts.
+The `linux-headless` check requires all eight jobs and the build to pass.
+Each slice prints its elapsed time.
+A new PR update cancels its older CI run.
+Apt install and artifact upload stay in `.github/workflows/ci.yml`.
 
 ## Native libraries and paint
 
@@ -256,12 +272,31 @@ and keyboard dismissal. A console launch that does not finish retries once.
 A completed proof file passes when that launch does not return. The proof
 restores the keyboard preference after the run.
 Both proofs use the selected simulator. Each proof removes its app.
-The Net proof uses a separate temporary simulator. It adds a test root only to that simulator. It deletes the simulator after the proof. It checks HTTP methods, limits, cancellation, and platform trust. The iOS test app writes proof output and its exit status to a file. The check requires complete proof output and status zero within the launch deadline. The network UI shows loading, failure, and retry. Input continues during a request. The slice also runs the Counter and network UI Headless claims. The iOS console stops its app by simulator ID and bundle ID before it stops the console process. macos-app proves public HTTPS with OpenSSL certificate paths disabled.
+The Net proof uses a separate temporary simulator.
+It adds a test root only to that simulator.
+It deletes the simulator after the proof.
+It checks HTTP methods, limits, cancellation, and platform trust.
+The iOS test app writes proof output and its exit status to a file.
+The check requires complete proof output and status zero within the launch deadline.
+The network UI shows loading, failure, and retry.
+Input continues during a request.
+The slice also runs the Counter and network UI Headless claims.
+The iOS console stops its app by simulator ID and bundle ID before it stops the console process.
+macos-app proves public HTTPS with OpenSSL certificate paths disabled.
 Set `SCUZZ_IOS_DEVICE` to select a simulator name or ID.
 
 ## Compiler campaigns
 
-Regular `./scripts/ci.sh fuzz` runs `./scripts/ci.sh compiler-cases`. This slice uses one bounded source generator. It checks 54 fixed cases across six source families, three input signs, and three expression depths. It compares evaluator and native output with an independent host model. It rejects invalid types and proves that the model rejects a wrong result when both engines agree. It runs 16-iteration search and mutation campaigns on the generated programs and the generator. The generator campaign derives its seed from the mutation sites in `Cases.evaluated`. Native subprocesses run outside simulation. Campaigns use temporary packages. A failure keeps the packages and logs.
+Regular `./scripts/ci.sh fuzz` runs `./scripts/ci.sh compiler-cases`.
+This slice uses one bounded source generator.
+It checks 54 fixed cases across six source families, three input signs, and three expression depths.
+It compares evaluator and native output with an independent host model.
+It rejects invalid types and proves that the model rejects a wrong result when both engines agree.
+It runs 16-iteration search and mutation campaigns on the generated programs and the generator.
+The generator campaign derives its seed from the mutation sites in `Cases.evaluated`.
+Native subprocesses run outside simulation.
+Campaigns use temporary packages.
+A failure keeps the packages and logs.
 
 The separate `tyck-replay` and `codegen-replay` slices preserve compiler corpus replay. Set `SCUZZ_COMPILER_FUZZ=1` to add the larger proof packages to the search campaign on source copies. These extra campaigns are slower. The bounded checks are finite. They do not prove correctness for every program.
 

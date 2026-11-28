@@ -28,41 +28,37 @@ The host runs Linux 6.12.113+ on an Intel Xeon processor (4 vCPUs) with about 16
 
 **Compiler scope proof.** Inline bindings use names from their expression scopes. Renaming includes local function calls. Nested matches use the checked scalar result type. Generated compiler proofs check repeated names in separate match arms, nested expressions, closure captures, aliases, and heap results. The generated proofs also check generic record access and wildcard fields with heap values. These finite checks do not prove all binding scopes correct.
 
-**Implementation samples.** The comparisons run sequentially on one Linux host.
-Recorded timelines and claims agree in each comparison.
-Each row identifies the measured compiler. Refresh these measurements after changes to the relevant paths.
-These finite samples do not establish a general speed bound.
-
-| Implementation | Workload | Measured probes | Baseline probes | Median decrease | Compiler SHA-256 |
-| --- | --- | --- | --- | --- | --- |
-| Module and function index | `irGenerated 7` and `evGenerated 7` | 3 warm probes, 7.71–7.82 s | 8.17–8.26 s; function-name list | About 4% | `5f926ad12f7487c2715456bb30ea1a7ce47e0efac01f357d3dd88ca0a75aa3c5` |
-| Immutable balanced map | Insert and read 5,000 ascending keys | 3 warm probes, 0.201–0.210 s | 7.724–7.850 s; sorted list | About 97% | `a946738eaa3423673593d0e3ef061631f0db29e6495353cbce0f8ba96749689b` |
-| Selected record fields and integer source offsets | `irGenerated 7` and `evGenerated 7` | 3 warm probes, 7.147–7.187 s | 9 probes, 8.538–8.680 s | About 16.5% | `9b669e84f10cec6b46295df28e0768ae366c9ae8d3278c1d5087eb3b1924eb6d` |
-| Completed evaluator values | `irGenerated 7` and `evGenerated 7` | 6 warm probes, 6.993–7.091 s | 6 probes, 7.202–7.259 s | About 2.5% | `179dfbb8b6c7b711151fc634078c793dec00b6005814a223d73f18ccf3ed7dd6` |
-
-The record-field and completed-value samples use Linux 7.0.0-38-generic,
-an Intel Core i7-10875H at 2.30 GHz, and about 31 GiB of memory.
-Their baseline groups run before and after changed probes.
-The completed-value baseline groups surround the first changed group.
-Each record-field server has a separate startup wait.
-Record access reads selected fields and skips wildcard payloads.
-Source-offset lookup returns an integer without a tuple allocation.
-Completed values avoid temporary expressions, environments, and variable lookups.
+CI compares three sequences of 192 map operations with native maps.
+It checks balance, key order, lookup, deletion, and prior values.
+The API proof checks callback order.
+It checks integer, float, and Boolean values.
+It checks compound keys, NaN order, and both signs of zero.
+Selected map timelines and claims agree.
 Native dispatch uses a tail-call loop.
 A proof checks string and list results after 20,000 tail calls.
 
-CI compares three sequences of 192 map operations with native maps.
-It checks balance, key order, lookup, deletion, and prior values.
-The API proof checks callback order, integer, float, and Boolean values, compound keys, NaN order, and both signs of zero.
-Selected map timelines and claims agree.
-
-Two type-checker idle CPU samples place about 11% of probe CPU time in list indexing.
-Stack samples locate these reads in kit lookup and trace checks.
-Generated LLVM for a kit lookup has one payload read instead of 18.
-Allocation samples identify coverage-key construction and evaluator steps as large allocation sources.
-Allocation counts do not measure CPU time. These samples do not establish a general CPU cost bound.
-
-**Known cost.** One idle type-checker probe on the evaluator takes 830 s on Linux 6.12. The required idle probe exits 0. The empty-script evaluator deadline is 1000 s. The client waits 1000 s for a probe response. Startup has a separate 30 s wait. A drive or UI script probe keeps a 20 s deadline. A compiled shell probe keeps a 20 s deadline. A failed source check reports its error before a request. These are sequential samples on one Linux host. Comparison distances use a hash lookup. Function lookup uses an index by module and name. Maps use a balanced tree. Record access reads only selected fields. Source-offset lookup avoids a tuple allocation. Completed values avoid temporary expressions and environments. The type-checker and CLI campaigns stay on the evaluator. The code-generation idle timeline differs from the compiled timeline, so that campaign runs compiled. They do not prove evaluator parity. View signals use the native handle form in dumps. This form does not describe pixels. Do not hide other parity failures with a successful card.
+**Known cost.** One idle type-checker probe on the evaluator takes 830 s on Linux 6.12.
+The required idle probe exits 0.
+The empty-script evaluator deadline is 1000 s.
+The client waits 1000 s for a probe response.
+Startup has a separate 30 s wait.
+A drive or UI script probe keeps a 20 s deadline.
+A compiled shell probe keeps a 20 s deadline.
+A failed source check reports its error before a request.
+These are sequential samples on one Linux host.
+Comparison distances use a hash lookup.
+Function lookup uses an index by module and name.
+Maps use a balanced tree.
+Record access reads only selected fields.
+Source-offset lookup avoids a tuple allocation.
+Completed values avoid temporary expressions and environments.
+The type-checker and CLI campaigns stay on the evaluator.
+The code-generation idle timeline differs from the compiled timeline.
+That campaign runs compiled.
+They do not prove evaluator parity.
+View signals use the native handle form in dumps.
+This form does not describe pixels.
+Do not hide other parity failures with a successful card.
 
 **Proof.** Replay selected UI and IO witnesses compiled. Keep the existing campaign parity checks. Measure cold readiness, warm readiness, and cached navigation separately. Target cached navigation below 250 ms. Report an unmet target. Optimize demonstrated costs without reducing evidence. Semantic timeline alignment stays later.
 
@@ -70,7 +66,7 @@ Allocation counts do not measure CPU time. These samples do not establish a gene
 
 **Unproven.** JNI/ObjC embedding, touch, soft-keyboard text input, and platform HTTP on hardware. Hardware runs need provisioning. Simulator and emulator proofs do not close this gap.
 
-**Proof.** Run Counter on one device with `scuzz package` and the platform toolchain. Physical-device work is outside the review arc.
+**Proof.** Run Counter on one device with `scuzz package` and the platform toolchain. Physical-device checks stay outside proposal review.
 
 The local iOS loop targets arm64 simulators on iOS 16 or later. Physical-device signing and release distribution remain open. iOS and Android support Net HTTP clients with platform certificate trust and permit local-network HTTP. Hosted iOS simulator checks cover HTTP requests, streamed downloads, cancellation, certificate trust, and reactive network UI. Native JNI HttpURLConnection checks cover Android HTTP requests, streamed downloads, headers, redirect refusal, cancellation, certificate trust, and local-network manifest rules; physical-device HTTP checks remain open. Net HTTP servers remain host-only.
 
@@ -236,9 +232,34 @@ Keep these gaps open until the corresponding runtime behavior and platform check
 
 ### Verification scope and application correctness
 
-- **Parser diagnostics.** A reported parser error cannot pass the shared checker. The checker and language server report the offending token span across declarations and expressions. After a syntax error, the parser synchronizes at the next top-level declaration at delimiter depth zero. The checker and language server report each independent top-level syntax error in one pass. Checking stops before type checking when a syntax error is present. Formatting preserves the affected file. Language server formatting returns no edits. Tests cover declarations, parameters, defaults, constraints, imports, annotations, match guards, unclosed delimiters, trailing tokens, and multi-error recovery. Inside a declaration, the parser synchronizes across `for` bindings, `match` arms, block statements, and `trait` and `impl` member headers. A syntax error names one expected token when the parser has one. The message stays `unexpected token` when the parser has no single expected token.
-- **Input boundaries.** Strict integers and required JSON fields return explicit errors. The kernel checks field types and domain ranges in live code. Nested object-field paths name a missing field or a wrong JSON case. `Json.decode` reads one JSON object into one record and returns `Result[String, Record]`. Each field is read by its name. A missing required field or a wrong JSON case names the path. A present null is a value. A `Json` field keeps null. A scalar field or a nested record rejects a present null as the wrong case. Nested records use the same decoder. A `List[String]`, `List[Int]`, `List[Bool]`, `List[Float]`, or list of records reads a JSON array. A nested record in that list uses the same decoder. An error names the path and the array index. A present null in a scalar list element is the wrong case. A field of type `List[Option[String]]`, `List[Option[Int]]`, `List[Option[Bool]]`, or `List[Option[Float]]` reads a JSON array. A null item decodes as None. A present item decodes as Some. That item uses the same case rules as the scalar. A wrong JSON case names the path and the array index. A JSON null in place of that array is the wrong case. A missing field names the path. A field of type `List[Option[Record]]` reads a JSON array for one record this decoder reads. A null item decodes as None. A present object decodes as Some. That object uses the same decoder. A value that is not an object is the wrong case. That error names the path and the array index. A wrong field names the path and the array index. A field of type `Option[String]`, `Option[Int]`, `Option[Bool]`, `Option[Float]`, or `Option` of a record accepts a missing field as None. It accepts a JSON null as None. A present value decodes as Some. That value uses the same case rules as a required field. A wrong JSON case names the path. A required field stays required. A field of type `Option[List[String]]` accepts a missing field as None. It accepts a JSON null as None. A present array decodes as Some. A null item in that array is the wrong case. That error names the path and the array index. A value that is not an array is the wrong case. That error names the path. `Option` of another list stays open. A field whose type is an enum decodes from a JSON string. The string matches a case name. Each case has no fields. A missing field is an error and names the path. A null, a non-string, or an unknown case name is an error. That error names the path and the bad value. An unknown case name reports unknown case. A null or a non-string reports wrong case. A field of type `List` of that enum reads a JSON array of case-name strings. A bad element names the path and the array index. An unknown element names the value and reports unknown case. A null element or a non-string element names the value and reports wrong case. A field of type list of a supported list reads a JSON array of arrays. A supported list is `List[String]`, `List[Int]`, `List[Bool]`, `List[Float]`, a list of records, or a list of a unit enum. Each inner list uses the same decoder. An error on an inner element names the path and both array indexes. A present null in an inner scalar element is the wrong case. The same decoder reads a further list of a supported list. A field of type `Option` of that enum accepts a missing field as None. It accepts a JSON null as None. A present case-name string decodes as Some. A wrong case is an error. That error names the path and the bad value. A field whose type is an enum, and each case has one field, decodes from a JSON object. The object key is the case name. The value is that field. That field is `String`, `Int`, `Bool`, `Float`, `Json`, a record, a unit enum, an enum whose cases each have one field, or a list of that same enum. A missing record field names the path. A value that is not a JSON object is the wrong case. That error names the path and the bad value. An object with no case name is an unknown case. That error names the path and the bad value. An object with more than one case name is the wrong case. That error names the path and the bad value. A wrong field value names the path. A key that is not a case name stays unread. The application checks domain ranges. `Json.decode` also reads one JSON object into `Map[String, String]`. Keys are the object field names. Values are strings. Each entry is checked in source order. A value that is not a string is an error. That error names the path and includes the key. A nested object or array is an error at that key. Every field of that object is an entry. A repeated key keeps the last string when every value for that key is a string. `Json.decode` reads one JSON object into `Map[String, Record]` for one record this decoder reads. Keys are the object field names. Values are that record. Each entry is checked in source order. A value that is not an object is an error. That error names the path and includes the key. A missing record field names the path and includes the key. A wrong field value names the path and includes the key. A repeated key keeps the last record when every value for that key decodes. A map of a map stays open. Integer keys stay open. `Json.decode` reads one JSON array of strings into `Set[String]`. Duplicate strings collapse. A value that is not an array is the wrong case. A non-string names the path and the index. A record field whose type is a set stays open. Other sets stay open. A record may name itself through a field whose type is a list of that record. `Json.decode` reads a tree of those records. An empty list ends a branch. An error names the path and the array index. A direct field of that record stays open. An enum may name itself through one case field whose type is a list of that enum. Each case has one field. `Json.decode` reads a nested value. A wrong case names the path. A direct field of that enum stays open. Generic records, a case with more than one field, an enum that mixes a unit case and a case with a field, a generic enum, `Option` of `Json`, and nested `Option` stay open. A list or `Option` of an enum stays open when a case has a field or the enum has a type parameter. An `Option`, a map, a set, or a list of a different type as that one field stays open. A list of `Option` of a unit enum, `Json`, a list, or a nested `Option` stays open. A nested list of `Option` stays open. A record field whose type is a map stays open. `Json.field` still omits the field name. Verification assumptions do not validate live input. Result checks reject uses confined to erased `.require` and `Property` labels and predicates. Live `for` checks also reject non-Result bindings used only in erased checks. External `Fs.read`, `Sys`, and `Net` `for` bindings reject erased guards without live `if`, `match`, or `Result` validation. Private record constructors restrict construction and copy to the declaring module. The editor validates relative paths in live Result constructors and retains canonical path checks. Private access does not prove the predicate. Indirect flows across separate functions or mutable state can still bypass local guard checks.
-- **Failure handling.** Result bindings and Result fields in tuple, list-cons, and constructor binding patterns reject discard and partial patterns. Bound Result lists, options, tuples, records, enums, maps, references, sets, streams, queues, signals, deferred values, and fibers reject unused Result values across generic instantiations, recursive types, nested containers, type aliases, and IO payloads. Tuple and record field projections do not satisfy live use for uninspected Result paths. Match arms reject wildcard and unused Result bindings across Result containers. A whole-container alias does not replace explicit use of a selected Result field. A map, reference, set, stream, queue, signal, deferred, or fiber operation that does not return the Result does not satisfy live use. Passing a result to a function does not prove that the receiver handles its error. An inline call can still hide a Result. A Result whose type arguments are only the enclosing type does not make that deferred value or fiber a carrier. Keep expected errors explicit through input and effect boundaries.
+- **Input boundaries.** The `Json.decode` rules live in [`philosophy.md`](philosophy.md#kernel-dialect).
+These cases stay open.
+`Option` of another list stays open.
+A map of a map stays open.
+Integer keys stay open.
+A record field whose type is a set stays open.
+Other sets stay open.
+A record may name itself through a field whose type is a list of that record.
+A direct field of that record stays open.
+An enum may name itself through one case field whose type is a list of that enum.
+A direct field of that enum stays open.
+Generic records stay open.
+A case with more than one field stays open.
+An enum that mixes a unit case and a case with a field stays open.
+A generic enum stays open.
+`Option` of `Json` stays open.
+Nested `Option` stays open.
+A list or `Option` of an enum stays open when a case has a field or the enum has a type parameter.
+An `Option`, a map, a set, or a list of a different type as that one field stays open.
+A list of `Option` of a unit enum, `Json`, a list, or a nested `Option` stays open.
+A nested list of `Option` stays open.
+A record field whose type is a map stays open.
+`Json.field` omits the field name.
+Verification assumptions do not validate live input.
+An indirect flow across separate functions or mutable state can bypass a local guard.
+- **Failure handling.** An inline call can hide a Result.
+A function call does not prove that the receiver handles the error.
+Keep expected errors explicit through input and effect boundaries.
 - **Behavior rules.** Make rules about state, effects, cancellation, duplicate requests, and recovery easy to express and diagnose. Check relationships between executions without a second app implementation. The recovery fixture compares file presence and contents for two sources, the journal, the operation record, and the Undo state. A conflict-write control passes the endpoint rules but fails this comparison. Repeated recovery preserves the same five files. A completed request rejects a duplicate. Duplicate rejection preserves these files and an unrelated file. External-write scenarios check interrupted acceptance, interrupted Undo, and Undo requests under the stated ownership limits. Recovery and Undo detect unexpected external bytes on owned files before replacement or deletion. They preserve external edits and unrelated workspace files. They surface explicit conflict state. Schedule-relation checks (`scuzz fuzz --relate`) compare ownership-gated schedules without endpoint file assertions. Sampled fuzzing, bounded exhaustive simulation, and schedule-relation checks all reject overwrite-blind defect controls. Separate defects exercise the guard and file preservation rules. These checks use exact editor function bodies. They do not cover all editor operations or concurrent external-write race windows.
 - **Mutation attribution.** Surviving mutants emit structured records in `summary.json` and `scuzz fuzz --message-format=json`. Each survivor record reports its site index, mutation kind, file, 1-based line and column span, diverged workloads, and passing claims. Human output reports the exact `file:line:column` span, enclosing symbol, mutation kind, diverged workloads, and passing claims. Reports list `incomplete_sites` and `excluded_sites` explicitly and preserve survivor attribution across cached `.scuzz/mutate.results` reuse and both execution engines. Equivalent mutants that change observable intermediates without violating user intent still need human or claim review.
 - **Reference models.** Deferred. A model is optional. It is not the default verification path.
@@ -358,80 +379,17 @@ One host sample does not establish a general cost bound or method advantage.
 
 **Limits.** Refinement types, static effect protocols, inductive proofs, and compilation validation remain proposals. Existing finite campaigns do not establish these guarantees. A proof establishes a stated property under its assumptions. It does not establish that the specification matches all product needs.
 
-### File bytes
+### Browser
 
-`Fs.readBytes` reads one regular file into `Bytes`.
-`Fs.writeBytes` writes `Bytes`.
-It uses the same replacement rules as `Fs.write`.
-`Fs.read` returns `String`.
-`Fs.write` accepts `String`.
-`Net.httpGetBytes` reads one GET response body into `Bytes`.
-`Net.httpGet` returns `String`.
-`Net.httpGet` and `Net.httpGetBytes` keep the 2 MiB body cap.
-A larger body fails.
-The calls do not stream.
-`Net.httpPost` sends one string body.
-It returns the status, the headers, and a string body.
-It uses the same client as `Net.httpGet`.
-It keeps the 2 MiB body cap.
-It does not follow a redirect.
-TCP and UDP bodies are `String`.
-A native TCP client connects to a local host and port, sends bytes, reads until the peer closes, and closes the socket.
-The bytes can include a value that is not valid UTF-8.
-The existing read timeout still applies.
-Read a file from `Net.httpGetToFile` with `Fs.readBytes`.
-A native `Net.httpGet` to a local peer that accepts and sends no response returns a timeout.
-The default wait is one second.
-`Net.httpGet` closes its socket before it returns.
-The program continues.
-
-### Browser HTTP
-
-`Net.httpGet` on the web target returns the status, the headers, and the body.
-`Net.httpGetBytes` returns that body as `Bytes`.
-One browser package calls `Net.httpGetBytes`.
-The response body is three bytes that are not valid UTF-8.
-Those bytes are `ff fe 80`.
-Those bytes reach the program.
-Both calls run on one browser thread.
-Both calls keep the 2 MiB body cap.
-The text response body reaches the program.
-Simulation rejects a live external host.
-`Net.httpPost` sends one string body to a same-origin URL.
-A cross-origin POST does not leave the page.
-It returns the status and the string body.
-One browser package calls `Net.httpPost`.
-The call runs on one browser thread.
-A read timeout aborts `Net.httpGet` on this target when the peer accepts and sends no body.
-The default wait is one second.
-The call aborts the request before it returns.
-The page continues.
-A timeout cannot interrupt `Net.httpPost` on this target.
-That call waits until the body finishes or the host gives up.
-`Net.httpGet` and `Net.httpPost` keep the 2 MiB body cap.
-Neither call follows a redirect.
-Other Net calls fail on web.
-A file in the browser working directory remains after a page reload.
-One browser package writes three bytes that are not valid UTF-8.
-The program renames that file and deletes it.
-A reload after the rename reads the new name.
-A reload after the delete does not read the old name.
-Those bytes still round-trip.
-Simulation stores the same bytes.
-The page uses one browser thread.
-A path outside the working directory fails.
-The open page reads `reload.stamp` from the server that serves the package.
-A new stamp loads the new build.
-One browser package prints `hot:before` and then `hot:after`.
-The browser stays open.
 Full web accessibility stays open.
+The page uses one browser thread.
 Worker threads stay out.
 A second UI runtime stays out.
 
 ### Supporting compiler and editor work
 
-- **Compile time.** `scuzz check examples/compiler` takes 4.63 s in one current sample. The CLI SHA-256 is `4bf1aeddc4148d4db8c674bffc2503bb70cd5405227483fcf1d896ba77d55c73`. The editor campaign, CLI corpus replay, and PR checks run at the same time. `scuzz build --full examples/tyck` is recorded at about 16 s. Refresh these and the editor measurements after compile-time changes. Reduce demonstrated checker or LLVM emission costs only when they block this arc.
-- **IDE subprocesses.** Editor capabilities run in-process through `Lsp`. Run, Fuzz, and Diff use the CLI. Removing these calls is not a gate for the stream.
+- **Compile time.** `scuzz check examples/compiler` takes 4.63 s in one sample. The CLI SHA-256 is `4bf1aeddc4148d4db8c674bffc2503bb70cd5405227483fcf1d896ba77d55c73`. The editor campaign, CLI corpus replay, and PR checks run at the same time. `scuzz build --full examples/tyck` takes about 16 s in one sample. Refresh these measurements after compile-time changes. Reduce demonstrated checker or LLVM emission costs only when they block review or a required proof.
+- **IDE subprocesses.** Editor capabilities run in-process through `Lsp`. Run, Fuzz, and Diff use the CLI.
 - **Standard kits.** OS threads remain missing. Add kit work only when it blocks an ordinary program or a required review proof.
 
 ### Local model evidence

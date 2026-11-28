@@ -68,7 +68,7 @@ A replay report covers one recorded input. Its verdict agrees with the command r
 One CLI. One typer. One formatter. One linter. One compiler. One evaluator. One testing strategy. No second analyze frontend. No `*.g.scuzz` codegen. No `src/test` runner. No bolted-on mutation/fuzz/property ecosystems.
 
 - **Watch** rebuilds when sources or `scuzz.toml` change. `[ui]` `run --watch` is hot reload. It stops when the inject document contains a quit op. See `scuzz docs gui`. IO-only `run --watch` kills and reruns.
-- **Static hygiene** is `scuzz check` (the linter). An expression that ends before its required body or operand is a parse error. The message names one expected token when the parser has one. A reported parser error cannot pass the shared project check. CLI and IDE checks use this rejection. `scuzz fmt` preserves a file with a parser error. Language server formatting returns no edits for that source. No `lint` subcommand.
+- **Static hygiene** is `scuzz check` (the linter). An expression that ends before its required body or operand is a parse error. The message names one expected token when the parser has one. The message is `unexpected token` when the parser has no single expected token. A reported parser error cannot pass the shared project check. CLI and IDE checks use this rejection. `scuzz fmt` preserves a file with a parser error. Language server formatting returns no edits for that source. No `lint` subcommand.
 - **Verification** is built into `scuzz` and the language. The terminal and JSON summary use the same coverage and reachability results. They report reached functions, branch arms, sometimes labels, and triggers. Write `oracle name` for a drive oracle. An oracle returns Bool. `check` rejects an oracle that does not. A public `def` that returns Bool is not an oracle. `private oracle` is a parse error. Boolean drive oracles assert the value of the complete expression. A `for` with only `=` bindings keeps the result type of its body. An equality oracle can report both operands when it fails. A search failure fails `scuzz fuzz`. A mutation survivor does not. The driver registry grows with the package. Drive names must be unique. Catalog: run `scuzz docs verify`.
 - **JSON diagnostics** (`scuzz check --message-format=json`) are the editor protocol. `scuzz lsp` wraps `check`. Panic, goto-def, find-references, signature help, and rename must use Scuzz source spans. Find-references and signature help read the same project modules and binding data as rename. Signature help shows the parameter list of the active call and the active parameter. Do not grow a second typer or schema.
 - **Project IDE.** `scuzz ide` launches a Scuzz `[ui]` package. Headless stays a peer. Editor landmarks stay unnumbered. The Docs walkthrough does not use Index Book. Index Book stays a kit. The IDE depends on `examples/compiler` by path, as Docs does. The SDK ships `compiler/`, `syntax/`, and `ui-host/` next to `ide/`. These paths supply the compiler modules and the UI review host. The installed IDE uses `SCUZZ_HOME/bin/scuzz` for compiler identity. Check and source tools call compiler modules in-process. Review uses the shared compiler review path. The Check button calls `Check.checkFilesOwn` on the package and its path dependencies. Info, Go to def, and Rename call `Lsp` module functions in-process. Native builds, `git`, and evaluator probe servers use subprocesses. Model downloads use the native Net client. Local inference uses an owned subprocess. External producers publish proposal files independently. The compiler modules are the only typer. The IDE does not add a second one. Do not add Desktop-only editor behavior. Do not ship a second `scuzz-ide` binary.
@@ -118,13 +118,13 @@ This package converts evaluator View values into native Views.
 
 ### Proposal review
 
-These are the target design locks. Missing behavior stays in [`gaps.md`](gaps.md). Implementation order and completion gates stay in [`vision.md`](vision.md). The current slice stays in `plans.md`.
+These are the target design locks. Missing behavior stays in [`gaps.md`](gaps.md). Implementation order and completion gates stay in [`vision.md`](vision.md). Keep an active slice in `plans.md` while that slice is in progress.
 
 - **One objective.** A session has one short objective, a set of allowed source paths, and explicit work limits. The objective stays above the card. An objective change invalidates pending work. The developer can pause generation and end the session. The stream continues only within its work limits. Show request count, deadlines, and queue status.
 
   Count limits do not guarantee a monetary spend limit for an external provider.
 
-- **One change against the working tree.** A behavior proposal adds or replaces at most three `src/*.scuzz` files in the selected package. It does not delete files or change the manifest, dependencies, scenarios, or verification files. Every path must resolve inside the allowed source set. Reject path traversal, duplicate module stems, and symbolic links that leave that set. Broader edits stay later.
+- **One change against the working tree.** A behavior proposal adds or replaces at most three `src/*.scuzz` files in the selected package. It does not delete files or change the manifest, dependencies, scenarios, or verification files. Every path must resolve inside the allowed source set. Reject path traversal, duplicate module stems, and symbolic links that leave that set. The editor checks a relative path in a live Result constructor. It keeps the canonical path check. Broader edits stay later.
 
 - **One compiler and evaluator.** Review calls the compiler review modules. Target probes use the existing evaluator server and its forked children. Review does not need `git` or a native build of each proposal. Do not add a second checker, evaluator, scheduler, or probe protocol. Native replay is an explicit parity check outside card navigation.
 
@@ -162,7 +162,7 @@ These are the target design locks. Missing behavior stays in [`gaps.md`](gaps.md
 
 - **Honest presentation.** The app bar contains Develop, Verify, and Run. Develop shows one objective and two comparison lanes. Each lane shows its check result and changed rows with the recorded structure. Each lane has its choice button below it. Code tools stay in Code. Session setup stays in Session. Model metadata stays out of the comparison.
 
-  Other review controls and full evidence stay in More evidence. Recorded accessibility tiles describe structure. They are not pixel previews. Use the existing Headless paint and input path. Keep index-based timeline alignment for this arc. State when added or removed steps can affect the comparison. Do not build a new renderer or alignment engine for a card.
+  Other review controls and full evidence stay in More evidence. Recorded accessibility tiles describe structure. They are not pixel previews. Use the existing Headless paint and input path. Keep index-based timeline alignment. State when added or removed steps can affect the comparison. Do not build a new renderer or alignment engine for a card.
 
 - **A bounded ready queue.** Prepare cards before navigation. Cache baseline work and evidence by their full input identity. Keep the displayed card and at most one ready successor. Run at most one generation request and one review job. Local generation waits for review of the previous generated candidate. A changed baseline cancels stale work.
 
@@ -965,24 +965,5 @@ Return measured sizes to parents.
 Use nested constructors and one layout model.
 Diagnose behavior through structural dumps, `*.scuzz_verify`, and `.require`.
 Widget and GUI instructions: run `scuzz docs kits` and `scuzz docs gui`.
-`Net.httpGet` and `Net.httpGetBytes` on the web target return the response body on the browser thread.
-A read timeout aborts the request when the peer sends no body.
-The default wait is one second.
-The page continues after that error.
-`Net.httpGetBytes` returns that body as `Bytes`.
-One browser package calls `Net.httpGetBytes`.
-The response body is three bytes that are not valid UTF-8.
-Those bytes are `ff fe 80`.
-Those bytes reach the program.
-`Net.httpPost` sends one string body to a same-origin URL.
-A cross-origin POST does not leave the page.
-It returns the status and the string body on the browser thread.
-One browser package calls `Net.httpPost`.
-Other Net calls fail on web.
-A web file stays in the working directory across a page reload.
-`Fs.rename` and `Fs.delete` stay in that directory.
-A path outside that directory fails.
-The open page loads a new build when `reload.stamp` changes.
-The browser stays open.
 Full web accessibility remains open.
 Browser limits: [`compatibility.md`](compatibility.md#browser-target).
