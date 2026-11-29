@@ -1447,6 +1447,21 @@ def make(n: Int): Result[String, Amount] =
 def bad(a: Amount): Amount =
   a.copy(value = -1)
 ''', 'validated record copy', False),
+        ('''record Pair private(left: Int, right: Int)
+def pair(a: Int, b: Int): Result[String, Pair] =
+  Result.Ok(Pair(a, b))
+
+def bad(): Pair =
+  Pair(1, 2)
+''', 'validated record constructor', False),
+        ('''def bad(): Int =
+  List.len([Str.parseInt("bad")])
+''', 'Result list is discarded', False),
+        ('''def bad(): Unit =
+  for {
+    effect = IO.pure(Str.parseInt("bad"))
+  } yield ()
+''', 'Result IO is discarded', False),
         ('''enum RatioClass:
   case Empty
   case Pair
@@ -1471,6 +1486,13 @@ def make(n: Int): Result[String, Amount] =
 
 def keep(a: Amount, b: Amount): Amount =
   a.copy(value = b.value)
+
+record Pair private(left: Int, right: Int)
+def pair(a: Int, b: Int): Result[String, Pair] =
+  Result.Ok(Pair(a, b))
+
+def keepPair(a: Pair, b: Pair): Pair =
+  a.copy(left = b.left, right = b.right)
 
 def accept(value: Result[String, Int]): Int =
   value match {

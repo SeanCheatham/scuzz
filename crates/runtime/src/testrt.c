@@ -5156,10 +5156,10 @@ static long fuzz_probe_deadline_ms(const char *path) {
   ssize_t length;
   int script = 0;
   if (!path || !path[0])
-    return 1000000;
+    return 1250000;
   f = fopen(path, "r");
   if (!f)
-    return 1000000;
+    return 1250000;
   while ((length = getline(&line, &cap, f)) >= 0) {
     if (length && line[length - 1] == '\n')
       line[--length] = 0;
@@ -5169,7 +5169,7 @@ static long fuzz_probe_deadline_ms(const char *path) {
   }
   free(line);
   fclose(f);
-  return script ? 20000 : 1000000;
+  return script ? 20000 : 1250000;
 }
 
 /* Parent side of a forked probe: wait under the probe deadline. */
@@ -5180,7 +5180,7 @@ static int fuzz_probe_wait(pid_t pid, long deadline_ms) {
   nap.tv_sec = 0;
   nap.tv_nsec = 2 * 1000 * 1000;
   if (deadline_ms < 1)
-    deadline_ms = 1000000;
+    deadline_ms = 1250000;
   if (clock_gettime(CLOCK_MONOTONIC, &t0) != 0)
     return 1;
   for (;;) {

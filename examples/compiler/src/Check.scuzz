@@ -369,32 +369,38 @@ def firstArgErr(args: List[Expr], env: List[(String, Ty)], funs: Ftab, ens: List
 def firstArgErr2(o: Out, rest: List[Expr], env: List[(String, Ty)], funs: Ftab, ens: List[En]): Out =
   if (hasErr(o)) o else firstArgErr(rest, env, funs, ens)
 
-def zipCheck(callee: String, want: List[Ty], args: List[Expr], env: List[(String, Ty)], funs: Ftab, ens: List[En], span: (String, Int), acc: Ty): Out =
-  if (List.isEmpty(want)) okTy(acc) else zipCheckHd(callee, List.at(want, 0), List.tail(want), args, env, funs, ens, span, acc)
+def zipCheck(callee: String, want: List[Ty], args: List[Expr], env: List[(String, Ty)], funs: Ftab, ens: List[En], span: (String, Int), acc: Ty, ret: Ty, drop: Bool): Out =
+  if (List.isEmpty(want)) okTy(acc) else zipCheckHd(callee, List.at(want, 0), List.tail(want), args, env, funs, ens, span, acc, ret, drop)
 
-def zipCheckHd(callee: String, w: Ty, want: List[Ty], args: List[Expr], env: List[(String, Ty)], funs: Ftab, ens: List[En], span: (String, Int), acc: Ty): Out =
-  zipCheckArg(callee, w, want, List.at(args, 0), List.tail(args), env, funs, ens, span, acc)
+def zipCheckHd(callee: String, w: Ty, want: List[Ty], args: List[Expr], env: List[(String, Ty)], funs: Ftab, ens: List[En], span: (String, Int), acc: Ty, ret: Ty, drop: Bool): Out =
+  zipCheckArg(callee, w, want, List.at(args, 0), List.tail(args), env, funs, ens, span, acc, ret, drop)
 
-def zipCheckArg(callee: String, w: Ty, want: List[Ty], arg: Expr, args: List[Expr], env: List[(String, Ty)], funs: Ftab, ens: List[En], span: (String, Int), acc: Ty): Out =
-  zipCheckGo(callee, w, want, arg, args, env, funs, ens, span, acc, spanPick(exprSpan(env, stripNamed(arg)), span))
+def zipCheckArg(callee: String, w: Ty, want: List[Ty], arg: Expr, args: List[Expr], env: List[(String, Ty)], funs: Ftab, ens: List[En], span: (String, Int), acc: Ty, ret: Ty, drop: Bool): Out =
+  zipCheckGo(callee, w, want, arg, args, env, funs, ens, span, acc, spanPick(exprSpan(env, stripNamed(arg)), span), ret, drop)
 
-def zipCheckGo(callee: String, w: Ty, want: List[Ty], arg: Expr, args: List[Expr], env: List[(String, Ty)], funs: Ftab, ens: List[En], span: (String, Int), acc: Ty, asp: (String, Int)): Out =
-  if (List.isEmpty(args)) zipCheckLast(inferExpectedTy(stripNamed(arg), w, env, funs, ens), callee, w, asp, acc, ens, isKit(callee, funs)) else zipCheck2(callee, w, inferExpectedTy(stripNamed(arg), w, env, funs, ens), want, args, env, funs, ens, span, acc, asp)
+def zipCheckGo(callee: String, w: Ty, want: List[Ty], arg: Expr, args: List[Expr], env: List[(String, Ty)], funs: Ftab, ens: List[En], span: (String, Int), acc: Ty, asp: (String, Int), ret: Ty, drop: Bool): Out =
+  if (!drop) if (List.isEmpty(args)) zipCheckLast(inferExpectedTy(stripNamed(arg), w, env, funs, ens), callee, w, asp, acc, ens, isKit(callee, funs)) else zipCheck2(callee, w, inferExpectedTy(stripNamed(arg), w, env, funs, ens), want, args, env, funs, ens, span, acc, asp, ret, drop) else zipCheckGot(callee, w, want, arg, args, env, funs, ens, span, acc, asp, ret, drop, inferExpectedTy(stripNamed(arg), w, env, funs, ens))
+
+def zipCheckGot(callee: String, w: Ty, want: List[Ty], arg: Expr, args: List[Expr], env: List[(String, Ty)], funs: Ftab, ens: List[En], span: (String, Int), acc: Ty, asp: (String, Int), ret: Ty, drop: Bool, o: Out): Out =
+  if (hasErr(o)) o else zipCheckDrop(inlineDrop(callee, stripNamed(arg), o.ty, ret, env, funs, ens), callee, w, want, args, o, env, funs, ens, span, acc, asp, ret, drop)
+
+def zipCheckDrop(msg: String, callee: String, w: Ty, want: List[Ty], args: List[Expr], o: Out, env: List[(String, Ty)], funs: Ftab, ens: List[En], span: (String, Int), acc: Ty, asp: (String, Int), ret: Ty, drop: Bool): Out =
+  if (msg != "") bad(msg, asp) else if (List.isEmpty(args)) zipCheckLast(o, callee, w, asp, acc, ens, isKit(callee, funs)) else zipCheck2(callee, w, o, want, args, env, funs, ens, span, acc, asp, ret, drop)
 
 def zipCheckLast(o: Out, callee: String, w: Ty, span: (String, Int), acc: Ty, ens: List[En], kit: Bool): Out =
   if (hasErr(o)) o else if (zipTyEq(w, o.ty, ens, kit)) retTy(bindOrigin(o, o.origin, o.ty, w, ens, span), zipAcc(acc, o)) else argMismatch(callee, Type.show(w), tyStr(o), span)
 
-def zipCheck2(callee: String, w: Ty, o: Out, want: List[Ty], args: List[Expr], env: List[(String, Ty)], funs: Ftab, ens: List[En], span: (String, Int), acc: Ty, asp: (String, Int)): Out =
-  if (hasErr(o)) o else zipCheckEq(callee, w, o, want, args, env, funs, ens, span, acc, asp)
+def zipCheck2(callee: String, w: Ty, o: Out, want: List[Ty], args: List[Expr], env: List[(String, Ty)], funs: Ftab, ens: List[En], span: (String, Int), acc: Ty, asp: (String, Int), ret: Ty, drop: Bool): Out =
+  if (hasErr(o)) o else zipCheckEq(callee, w, o, want, args, env, funs, ens, span, acc, asp, ret, drop)
 
-def zipCheckEq(callee: String, w: Ty, o: Out, want: List[Ty], args: List[Expr], env: List[(String, Ty)], funs: Ftab, ens: List[En], span: (String, Int), acc: Ty, asp: (String, Int)): Out =
-  if (zipTyEq(w, o.ty, ens, isKit(callee, funs))) zipCheckBound(bindOrigin(o, o.origin, o.ty, w, ens, asp), callee, kitWantFromTy(callee, zipAcc(acc, o), want), args, env, funs, ens, span, zipAcc(acc, o)) else argMismatch(callee, Type.show(w), tyStr(o), asp)
+def zipCheckEq(callee: String, w: Ty, o: Out, want: List[Ty], args: List[Expr], env: List[(String, Ty)], funs: Ftab, ens: List[En], span: (String, Int), acc: Ty, asp: (String, Int), ret: Ty, drop: Bool): Out =
+  if (zipTyEq(w, o.ty, ens, isKit(callee, funs))) zipCheckBound(bindOrigin(o, o.origin, o.ty, w, ens, asp), callee, kitWantFromTy(callee, zipAcc(acc, o), want), args, env, funs, ens, span, zipAcc(acc, o), ret, drop) else argMismatch(callee, Type.show(w), tyStr(o), asp)
 
 def zipTyEq(w: Ty, got: Ty, ens: List[En], kit: Bool): Bool =
   if (kit) Type.eqPinGotTy(w, got, enNames(ens)) else tyEq(got, w, ens)
 
-def zipCheckBound(o: Out, callee: String, want: List[Ty], args: List[Expr], env: List[(String, Ty)], funs: Ftab, ens: List[En], span: (String, Int), acc: Ty): Out =
-  if (hasErr(o)) o else andBinds(o, zipCheck(callee, want, args, env, funs, ens, span, acc))
+def zipCheckBound(o: Out, callee: String, want: List[Ty], args: List[Expr], env: List[(String, Ty)], funs: Ftab, ens: List[En], span: (String, Int), acc: Ty, ret: Ty, drop: Bool): Out =
+  if (hasErr(o)) o else andBinds(o, zipCheck(callee, want, args, env, funs, ens, span, acc, ret, drop))
 
 def zipAcc(acc: Ty, o: Out): Ty =
   if (Type.isEmpty(acc)) o.ty else acc
@@ -483,7 +489,7 @@ def checkKnown(f: String, want: List[String], ret: String, args: List[Expr], env
   checkKnownTy(f, Kits.parseTys(want), Type.parse(ret), args, env, funs, ens, span)
 
 def checkKnownTy(f: String, want: List[Ty], ret: Ty, args: List[Expr], env: List[(String, Ty)], funs: Ftab, ens: List[En], span: (String, Int)): Out =
-  if (List.len(want) != List.len(args)) bad(Str.concat(f, Str.concat(" expects ", Str.concat(Str.fromInt(List.len(want)), Str.concat(" args, got ", Str.fromInt(List.len(args)))))), span) else checkKnownRet(f, zipCheck(f, want, args, env, funs, ens, span, Type.tNamed("")), ret)
+  if (List.len(want) != List.len(args)) bad(Str.concat(f, Str.concat(" expects ", Str.concat(Str.fromInt(List.len(want)), Str.concat(" args, got ", Str.fromInt(List.len(args)))))), span) else checkKnownRet(f, zipCheck(f, want, args, env, funs, ens, span, Type.tNamed(""), ret, inlineDropsRet(ret)), ret)
 
 def checkKnownRet(f: String, o: Out, ret: Ty): Out =
   if (hasErr(o)) o else retTy(o, kitRetFromGot(f, o.ty, ret))
@@ -631,7 +637,13 @@ def domainShape(en: En): Bool =
   if (!List.isEmpty(en.tparams) || List.len(en.cases) != 1) false else domainField(recordFieldsOf(en))
 
 def domainField(fields: List[Param]): Bool =
-  if (List.len(fields) != 1) false else domainFieldTy(List.at(fields, 0).ty)
+  domainFields(fields)
+
+def domainFields(fields: List[Param]): Bool =
+  if (List.isEmpty(fields)) false else domainFieldRest(fields)
+
+def domainFieldRest(fields: List[Param]): Bool =
+  if (List.isEmpty(fields)) true else domainFieldTy(List.at(fields, 0).ty) && domainFieldRest(List.tail(fields))
 
 def domainFieldTy(ty: String): Bool =
   ty == "Int" || ty == "String"
@@ -718,7 +730,7 @@ def checkCopyFields(ty: Ty, ps: List[Param], pos: List[Expr], named: List[Expr],
 
 def checkCopyNext(ty: Ty, p: Param, arg: Expr, ps: List[Param], pos: List[Expr], named: List[Expr], env: List[(String, Ty)], funs: Ftab, ens: List[En], span: (String, Int)): Out =
   for {
-    result = zipCheck("copy", [Type.parse(p.ty)], [arg], env, funs, ens, spanPick(exprSpan(env, arg), span), Type.tNamed(""))
+    result = zipCheck("copy", [Type.parse(p.ty)], [arg], env, funs, ens, spanPick(exprSpan(env, arg), span), Type.tNamed(""), ty, false)
   } yield if (hasErr(result)) result else copyDomainNext(ty, p, arg, result, ps, pos, named, env, funs, ens, span)
 
 def copyDomainNext(ty: Ty, p: Param, arg: Expr, result: Out, ps: List[Param], pos: List[Expr], named: List[Expr], env: List[(String, Ty)], funs: Ftab, ens: List[En], span: (String, Int)): Out =
@@ -764,10 +776,10 @@ def queueKitRet(f: String): String =
   if (f == "Queue.unbounded") "IO[Queue]" else if (f == "Queue.take") "IO[A]" else if (f == "Queue.offer") "IO[Unit]" else "A"
 
 def resolveResource(f: String, args: List[Expr], env: List[(String, Ty)], funs: Ftab, ens: List[En], span: (String, Int)): Out =
-  if (List.isEmpty(args)) ok(funTyFrom(kitParams(f, funs), resourceKitRet(f))) else if (List.len(args) != 2) bad(Str.concat(f, Str.concat(" expects 2 args, got ", Str.fromInt(List.len(args)))), span) else resolveResource2(f, infer(stripNamed(List.at(args, 0)), env, funs, ens), List.at(args, 1), env, funs, ens, span)
+  if (List.isEmpty(args)) ok(funTyFrom(kitParams(f, funs), resourceKitRet(f))) else if (List.len(args) != 2) bad(Str.concat(f, Str.concat(" expects 2 args, got ", Str.fromInt(List.len(args)))), span) else resolveResource2(f, stripNamed(List.at(args, 0)), infer(stripNamed(List.at(args, 0)), env, funs, ens), List.at(args, 1), env, funs, ens, span)
 
-def resolveResource2(f: String, ao: Out, lam: Expr, env: List[(String, Ty)], funs: Ftab, ens: List[En], span: (String, Int)): Out =
-  if (hasErr(ao)) ao else if (f == "Resource.make") resolveResMake(ao, lam, env, funs, ens, span) else resolveResUse(ao, lam, env, funs, ens, span)
+def resolveResource2(f: String, arg: Expr, ao: Out, lam: Expr, env: List[(String, Ty)], funs: Ftab, ens: List[En], span: (String, Int)): Out =
+  if (hasErr(ao)) ao else if (f == "Resource.make") resolveResMake(ao, lam, env, funs, ens, span) else resolveResUse(arg, ao, lam, env, funs, ens, span)
 
 def isRes(t: String): Bool =
   Type.isResStr(t)
@@ -782,26 +794,32 @@ def bindRes(p: String, ty: String, env: List[(String, Ty)]): List[(String, Ty)] 
   envBind(p, ty, env)
 
 def resolveResMake(ao: Out, lam: Expr, env: List[(String, Ty)], funs: Ftab, ens: List[En], span: (String, Int)): Out =
-  if (isIo(tyStr(ao)) || isLooseEn(tyStr(ao), ens)) resolveResLam(tyStr(ao), ioPayload(tyStr(ao)), lam, env, funs, ens, span, resTy(ioPayload(tyStr(ao)), ens)) else bad(Str.concat("Resource.make needs IO, got ", tyStr(ao)), span)
+  if (isIo(tyStr(ao)) || isLooseEn(tyStr(ao), ens)) resolveResLam(tyStr(ao), ioPayload(tyStr(ao)), lam, env, funs, ens, span, resTy(ioPayload(tyStr(ao)), ens), Expr.EUnit, Type.tUnit()) else bad(Str.concat("Resource.make needs IO, got ", tyStr(ao)), span)
 
-def resolveResUse(ao: Out, lam: Expr, env: List[(String, Ty)], funs: Ftab, ens: List[En], span: (String, Int)): Out =
-  if (isRes(tyStr(ao)) || isLooseEn(tyStr(ao), ens)) resolveResLam(tyStr(ao), resPayload(tyStr(ao)), lam, env, funs, ens, span, "") else bad(Str.concat("Resource.use needs Resource, got ", tyStr(ao)), span)
+def resolveResUse(arg: Expr, ao: Out, lam: Expr, env: List[(String, Ty)], funs: Ftab, ens: List[En], span: (String, Int)): Out =
+  if (isRes(tyStr(ao)) || isLooseEn(tyStr(ao), ens)) resolveResLam(tyStr(ao), resPayload(tyStr(ao)), lam, env, funs, ens, span, "", arg, ao.ty) else bad(Str.concat("Resource.use needs Resource, got ", tyStr(ao)), span)
 
-def resolveResLam(recv: String, bind: String, lam: Expr, env: List[(String, Ty)], funs: Ftab, ens: List[En], span: (String, Int), makeRet: String): Out =
+def resolveResLam(recv: String, bind: String, lam: Expr, env: List[(String, Ty)], funs: Ftab, ens: List[En], span: (String, Int), makeRet: String, arg: Expr, argTy: Ty): Out =
   lam match {
-    case Expr.ELam(p, ty, body) => resolveResAnn(annOk(ty, bind, span, ens), recv, p, body, env, funs, ens, span, makeRet)
-    case Expr.ENamed(_, inner) => resolveResLam(recv, bind, inner, env, funs, ens, span, makeRet)
+    case Expr.ELam(p, ty, body) => resolveResAnn(annOk(ty, bind, span, ens), recv, p, body, env, funs, ens, span, makeRet, arg, argTy)
+    case Expr.ENamed(_, inner) => resolveResLam(recv, bind, inner, env, funs, ens, span, makeRet, arg, argTy)
     case _ => bad(Str.concat(if (makeRet == "") "Resource.use" else "Resource.make", " needs a lambda"), span)
   }
 
-def resolveResAnn(a: Out, recv: String, p: String, body: Expr, env: List[(String, Ty)], funs: Ftab, ens: List[En], span: (String, Int), makeRet: String): Out =
-  if (hasErr(a)) a else resolveResBody(recv, infer(body, bindRes(p, bindOfAnn(a), env), funs, ens), span, makeRet, ens)
+def resolveResAnn(a: Out, recv: String, p: String, body: Expr, env: List[(String, Ty)], funs: Ftab, ens: List[En], span: (String, Int), makeRet: String, arg: Expr, argTy: Ty): Out =
+  if (hasErr(a)) a else resolveResBody(recv, infer(body, bindRes(p, bindOfAnn(a), env), funs, ens), span, makeRet, ens, arg, argTy, env, funs)
 
 def bindOfAnn(a: Out): String =
   tyStr(a)
 
-def resolveResBody(recv: String, body: Out, span: (String, Int), makeRet: String, ens: List[En]): Out =
-  if (hasErr(body)) body else if (isIo(tyStr(body)) || isLooseEn(tyStr(body), ens)) ok(if (makeRet != "") makeRet else if (isIo(tyStr(body))) tyStr(body) else "IO[A]") else bad(Str.concat(if (makeRet == "") "Resource.use" else "Resource.make", Str.concat(" needs IO, got ", Str.concat(recv, Str.concat(" and ", tyStr(body))))), span)
+def resolveResBody(recv: String, body: Out, span: (String, Int), makeRet: String, ens: List[En], arg: Expr, argTy: Ty, env: List[(String, Ty)], funs: Ftab): Out =
+  if (hasErr(body)) body else if (isIo(tyStr(body)) || isLooseEn(tyStr(body), ens)) resolveResOut(body, span, makeRet, ens, arg, argTy, env, funs) else bad(Str.concat(if (makeRet == "") "Resource.use" else "Resource.make", Str.concat(" needs IO, got ", Str.concat(recv, Str.concat(" and ", tyStr(body))))), span)
+
+def resolveResOut(body: Out, span: (String, Int), makeRet: String, ens: List[En], arg: Expr, argTy: Ty, env: List[(String, Ty)], funs: Ftab): Out =
+  if (makeRet != "") ok(makeRet) else resolveResUseOut(inlineDrop("Resource.use", arg, argTy, Type.parse(tyStr(body)), env, funs, ens), body, span)
+
+def resolveResUseOut(msg: String, body: Out, span: (String, Int)): Out =
+  if (msg != "") bad(msg, span) else ok(if (isIo(tyStr(body))) tyStr(body) else "IO[A]")
 
 def netReqTy(): String =
   "(String, String, Map[String, String], String)"
@@ -963,7 +981,14 @@ def expectedLamBody(arg: String, body: Out): Out =
   if (hasErr(body)) body else okTy(Type.tFun(Type.parse(arg), body.ty))
 
 def genericArgTy(f: String, ts: List[String], want: List[Ty], ret: Ty, args: List[Expr], env: List[(String, Ty)], funs: Ftab, ens: List[En], span: (String, Int), got: Out): Out =
-  if (hasErr(got)) got else andBinds(got, genericBoundTy(f, ts, want, ret, args, env, funs, ens, span, got.ty, Type.bindings(List.at(want, 0), got.ty, ts)))
+  if (hasErr(got)) got else ret match {
+  case Ty.Named(n) => if (n == "Int" || n == "Bool" || n == "Unit" || n == "Float" || n == "String") genericArgDrop(inlineDrop(f, stripNamed(List.at(args, 0)), got.ty, ret, env, funs, ens), f, ts, want, ret, args, env, funs, ens, span, got) else andBinds(got, genericBoundTy(f, ts, want, ret, args, env, funs, ens, span, got.ty, Type.bindings(List.at(want, 0), got.ty, ts)))
+  case Ty.App("IO", as) => if (inlinePlainIo(as)) genericArgDrop(inlineDrop(f, stripNamed(List.at(args, 0)), got.ty, ret, env, funs, ens), f, ts, want, ret, args, env, funs, ens, span, got) else andBinds(got, genericBoundTy(f, ts, want, ret, args, env, funs, ens, span, got.ty, Type.bindings(List.at(want, 0), got.ty, ts)))
+  case _ => andBinds(got, genericBoundTy(f, ts, want, ret, args, env, funs, ens, span, got.ty, Type.bindings(List.at(want, 0), got.ty, ts)))
+}
+
+def genericArgDrop(msg: String, f: String, ts: List[String], want: List[Ty], ret: Ty, args: List[Expr], env: List[(String, Ty)], funs: Ftab, ens: List[En], span: (String, Int), got: Out): Out =
+  if (msg != "") bad(msg, span) else andBinds(got, genericBoundTy(f, ts, want, ret, args, env, funs, ens, span, got.ty, Type.bindings(List.at(want, 0), got.ty, ts)))
 
 def genericBoundTy(f: String, ts: List[String], want: List[Ty], ret: Ty, args: List[Expr], env: List[(String, Ty)], funs: Ftab, ens: List[En], span: (String, Int), got: Ty, bindings: List[(String, Ty)]): Out =
   genericBoundEq(f, ts, want, ret, args, env, funs, ens, span, got, bindings, applyBindingsTy(List.at(want, 0), bindings))
@@ -986,7 +1011,7 @@ def checkUserAl(f: String, ps: List[Param], ret: String, args: List[Expr], env: 
   }
 
 def checkUserKnown(f: String, want: List[String], ret: String, args: List[Expr], env: List[(String, Ty)], funs: Ftab, ens: List[En], span: (String, Int)): Out =
-  if (List.len(want) != List.len(args)) bad(Str.concat(f, Str.concat(" expects ", Str.concat(Str.fromInt(List.len(want)), Str.concat(" args, got ", Str.fromInt(List.len(args)))))), span) else retTy(zipCheck(f, Kits.parseTys(want), args, env, funs, ens, span, Type.tNamed("")), Type.parse(ret))
+  if (List.len(want) != List.len(args)) bad(Str.concat(f, Str.concat(" expects ", Str.concat(Str.fromInt(List.len(want)), Str.concat(" args, got ", Str.fromInt(List.len(args)))))), span) else retTy(zipCheck(f, Kits.parseTys(want), args, env, funs, ens, span, Type.tNamed(""), Type.parse(ret), false), Type.parse(ret))
 
 def checkUserRet(o: Out, f: String, ps: List[Param], resultTy: String, args: List[Expr], env: List[(String, Ty)], funs: Ftab, ens: List[En], span: (String, Int)): Out =
   if (hasErr(o) || !Type.isTyParam(resultTy)) o else checkUserRetArg(o, f, directResultArg(ps, args, resultTy, env, funs, ens), receiverResultArg(ps, args, resultTy, env, funs, ens), ens, span)
@@ -1653,7 +1678,29 @@ def resultBindChecked(name: String, ty: String, checkLive: Bool, rest: List[Bind
   resultBindCheckedTy(name, ty, Type.parse(ty), checkLive, rest, body, ens)
 
 def resultBindCheckedTy(name: String, ty: String, parsed: Ty, checkLive: Bool, rest: List[Bind], body: Expr, ens: List[En]): String =
-  if (Type.appName(parsed) == "Result") if (!coverComplete([[name]], [ty], ens)) "Result binding must cover success and failure; use match" else if (!checkLive) "" else resultBindUse(bindPat(name, ty, [], ens), rest, body, ens) else if (resultCarrierTy(parsed, ens) && coverWild(coverClean(name), ty, ens)) if (!checkLive) "" else resultContainerUse(name, ty, parsed, rest, body, ens) else resultPatternErr(coverClean(name), ty, checkLive, rest, body, ens)
+  parsed match {
+    case Ty.App(n, _) => if (n == "Result") if (!coverComplete([[name]], [ty], ens)) "Result binding must cover success and failure; use match" else if (!checkLive) "" else resultBindUse(bindPat(name, ty, [], ens), rest, body, ens) else if (n == "IO") resultBindIo(name, ty, parsed, checkLive, rest, body, ens) else if (resultCarrierTy(parsed, ens) && coverWild(coverClean(name), ty, ens)) if (!checkLive) "" else resultContainerUse(name, ty, parsed, rest, body, ens) else resultPatternErr(coverClean(name), ty, checkLive, rest, body, ens)
+    case Ty.Named(n) => if (n == "Result") if (!coverComplete([[name]], [ty], ens)) "Result binding must cover success and failure; use match" else if (!checkLive) "" else resultBindUse(bindPat(name, ty, [], ens), rest, body, ens) else if (resultCarrierTy(parsed, ens) && coverWild(coverClean(name), ty, ens)) if (!checkLive) "" else resultContainerUse(name, ty, parsed, rest, body, ens) else resultPatternErr(coverClean(name), ty, checkLive, rest, body, ens)
+    case _ => if (resultCarrierTy(parsed, ens) && coverWild(coverClean(name), ty, ens)) if (!checkLive) "" else resultContainerUse(name, ty, parsed, rest, body, ens) else resultPatternErr(coverClean(name), ty, checkLive, rest, body, ens)
+  }
+
+def resultBindIo(name: String, ty: String, parsed: Ty, checkLive: Bool, rest: List[Bind], body: Expr, ens: List[En]): String =
+  if (ioBoundCarrier(parsed, ens) && coverWild(coverClean(name), ty, ens)) if (!checkLive) "" else resultBindIoUse(name, parsed, rest, body, ens) else resultPatternErr(coverClean(name), ty, checkLive, rest, body, ens)
+
+def resultBindIoUse(name: String, parsed: Ty, rest: List[Bind], body: Expr, ens: List[En]): String =
+  if (ioBindingUsed(bindPat(name, Type.show(parsed), [], ens), rest, body, ens)) "" else resultDiscardedMessage(parsed)
+
+def ioBindingUsed(bindings: List[(String, Ty)], rest: List[Bind], body: Expr, ens: List[En]): Bool =
+  List.exists(bindings, binding => binding._1 != "" && binding._1 != "_" && forUsesPathEns(rest, body, binding._1, binding._2, [], true, ens))
+
+def ioBoundCarrier(ty: Ty, ens: List[En]): Bool =
+  ioBoundArgs(Type.appArgs(ty), ens)
+
+def ioBoundArgs(args: List[Ty], ens: List[En]): Bool =
+  if (List.isEmpty(args)) false else if (List.isEmpty(List.tail(args))) ioBoundPayload(List.at(args, 0), ens) else ioBoundArgs(List.tail(args), ens)
+
+def ioBoundPayload(ty: Ty, ens: List[En]): Bool =
+  if (ioPlain(ty)) false else resultCarrierTy(ty, ens)
 
 def resultPatternErr(pat: String, ty: String, checkLive: Bool, rest: List[Bind], body: Expr, ens: List[En]): String =
   if (Parse.patternAlternativeAt(pat, 0, 0) >= 0) resultAlternativeErr(pat, ty, checkLive, rest, body, ens, Parse.patternAlternativeAt(pat, 0, 0)) else if (coverWild(pat, ty, ens)) "" else resultPatternCasesErr(coverCases(ty, ens), pat, ty, checkLive, rest, body, ens)
@@ -1717,6 +1764,12 @@ def resultCyclePayload(ty: Ty, seen: List[String]): Bool =
 def resultCycleArgs(args: List[Ty], seen: List[String]): Bool =
   !List.isEmpty(args) && List.forall(args, item => List.contains(seen, Type.show(item)))
 
+def ioPlain(ty: Ty): Bool =
+  ty match {
+    case Ty.Named(n) => n == "Int" || n == "String" || n == "Bool" || n == "Float" || n == "Unit"
+    case _ => false
+  }
+
 def resultCarrierUser(ty: Ty, key: String, found: List[En], ens: List[En], seen: List[String], fuel: Int): Bool =
   if (List.isEmpty(found) || List.contains(seen, key)) false else resultCarrierEn(List.at(found, 0), Type.appArgs(ty), ens, key :: seen, fuel - 1)
 
@@ -1766,7 +1819,76 @@ def recordPathSelected(ty: Ty, en: En, args: List[Ty], selected: List[Param], re
   if (List.isEmpty(selected)) ty else containerPathTy(substTySim(Type.parse(List.at(selected, 0).ty), en.tparams, args), rest, ens)
 
 def resultDiscardedMessage(ty: Ty): String =
-  if (Type.appName(ty) == "List") "Result list is discarded in live code; return it or pass it to a function" else if (Type.appName(ty) == "Option") "Result option is discarded in live code; match it, return it, or pass it to a function" else if (Type.appName(ty) == "Map") "Result map is discarded in live code; return it or pass it to a function" else if (Type.appName(ty) == "Ref") "Result reference is discarded in live code; return it or pass it to a function" else if (Type.appName(ty) == "Set") "Result set is discarded in live code; return it or pass it to a function" else if (Type.appName(ty) == "Stream") "Result stream is discarded in live code; return it or pass it to a function" else if (Type.appName(ty) == "Queue") "Result queue is discarded in live code; return it or pass it to a function" else if (Type.appName(ty) == "Signal") "Result signal is discarded in live code; return it or pass it to a function" else if (Type.appName(ty) == "Deferred") "Result deferred is discarded in live code; return it or pass it to a function" else if (Type.appName(ty) == "Fiber") "Result fiber is discarded in live code; return it or pass it to a function" else if (Type.appName(ty) == "Resource") "Result resource is discarded in live code; return it or pass it to a function" else "Result value is discarded in live code; match it, return it, or pass it to a function"
+  if (Type.appName(ty) == "List") "Result list is discarded in live code; return it or pass it to a function" else if (Type.appName(ty) == "Option") "Result option is discarded in live code; match it, return it, or pass it to a function" else if (Type.appName(ty) == "Map") "Result map is discarded in live code; return it or pass it to a function" else if (Type.appName(ty) == "Ref") "Result reference is discarded in live code; return it or pass it to a function" else if (Type.appName(ty) == "Set") "Result set is discarded in live code; return it or pass it to a function" else if (Type.appName(ty) == "Stream") "Result stream is discarded in live code; return it or pass it to a function" else if (Type.appName(ty) == "Queue") "Result queue is discarded in live code; return it or pass it to a function" else if (Type.appName(ty) == "Signal") "Result signal is discarded in live code; return it or pass it to a function" else if (Type.appName(ty) == "Deferred") "Result deferred is discarded in live code; return it or pass it to a function" else if (Type.appName(ty) == "Fiber") "Result fiber is discarded in live code; return it or pass it to a function" else if (Type.appName(ty) == "Resource") "Result resource is discarded in live code; return it or pass it to a function" else if (Type.appName(ty) == "IO") "Result IO is discarded in live code; return it or pass it to a function" else "Result value is discarded in live code; match it, return it, or pass it to a function"
+
+def inlineDrop(f: String, arg: Expr, ty: Ty, ret: Ty, env: List[(String, Ty)], funs: Ftab, ens: List[En]): String =
+  if (!isKit(f, funs) || !inlineProduced(arg) || isVerifyContext(env, funs)) "" else inlineDropTy(f, ty, ret, ens)
+
+def inlineDropTy(f: String, ty: Ty, ret: Ty, ens: List[En]): String =
+  if (!inlineDropsRet(ret) || !Str.contains(Type.show(ty), "Result") || !resultCarrierTy(ty, ens) || inlineKeeps(f, ty)) "" else resultDiscardedMessage(ty)
+
+def inlineDropsRet(ret: Ty): Bool =
+  ret match {
+    case Ty.Named(n) => n == "Int" || n == "Bool" || n == "Unit" || n == "Float" || n == "String"
+    case Ty.App("IO", args) => inlinePlainIo(args)
+    case _ => false
+  }
+
+def inlinePlainIo(args: List[Ty]): Bool =
+  !List.isEmpty(args) && inlinePlainTy(List.at(args, 0)) && inlinePlainTail(List.tail(args))
+
+def inlinePlainTail(args: List[Ty]): Bool =
+  List.isEmpty(args) || inlinePlainIo(args)
+
+def inlinePlainTy(ty: Ty): Bool =
+  ty match {
+    case Ty.Named(n) => n == "Int" || n == "Bool" || n == "Unit" || n == "Float" || n == "String"
+    case _ => false
+  }
+
+def inlineKeeps(f: String, ty: Ty): Bool =
+  inlineWrap(f) || inlineStore(f) && !inlineFreshContainer(ty)
+
+def inlineWrap(f: String): Bool =
+  f == "IO.pure" || f == "IO.attempt" || f == "Resource.make" || f == "Fiber.fork" || f == "Ref.of" || f == "Signal.make" || f == "Stream.emit" || f == "Stream.emits" || f == "Set.add" || f == "Map.set" || f == "List.cons" || f == "Option.Some" || f == "Result.Ok" || f == "Result.Err"
+
+def inlineStore(f: String): Bool =
+  f == "Queue.offer" || f == "Signal.set" || f == "Ref.set" || f == "Ref.update" || f == "Deferred.complete" || f == "Deferred.fail" || f == ".offer" || f == ".set" || f == ".update" || f == ".complete" || f == ".fail"
+
+def inlineFreshContainer(ty: Ty): Bool =
+  Type.appName(ty) == "Signal" || Type.appName(ty) == "Queue" || Type.appName(ty) == "Ref" || Type.appName(ty) == "Deferred" || Type.appName(ty) == "Resource"
+
+def inlineProduced(e: Expr): Bool =
+  e match {
+    case Expr.ECall(f, args, _) => inlineCallProduced(f) || inlineProducedList(args)
+    case Expr.EMethod(recv, name, args, _) => name != "Ok" && name != "Err" || inlineProduced(recv) || inlineProducedList(args)
+    case Expr.ELam(_, _, _) => false
+    case Expr.EList(xs) => inlineProducedList(xs)
+    case Expr.ETuple(xs) => inlineProducedList(xs)
+    case Expr.EIf(c, t, el, _) => inlineProduced(c) || inlineProduced(t) || inlineProduced(el)
+    case Expr.EMatch(s, arms, _) => inlineProduced(s) || inlineArms(arms)
+    case Expr.EFor(bs, body, _) => inlineBinds(bs) || inlineProduced(body)
+    case Expr.EAscribe(inner, _, _) => inlineProduced(inner)
+    case Expr.ENamed(_, inner) => inlineProduced(inner)
+    case Expr.EBin(_, l, r, _) => inlineProduced(l) || inlineProduced(r)
+    case Expr.EUn(_, inner, _) => inlineProduced(inner)
+    case Expr.EPrint(inner, _) => inlineProduced(inner)
+    case Expr.EField(recv, _, _) => inlineProduced(recv)
+    case Expr.EInterp(_, parts, _) => inlineProducedList(parts)
+    case _ => false
+  }
+
+def inlineCallProduced(f: String): Bool =
+  f != "Result.Ok" && f != "Result.Err" && f != "Ok" && f != "Err"
+
+def inlineProducedList(xs: List[Expr]): Bool =
+  !List.isEmpty(xs) && (inlineProduced(List.at(xs, 0)) || inlineProducedList(List.tail(xs)))
+
+def inlineArms(arms: List[Arm]): Bool =
+  !List.isEmpty(arms) && (inlineProduced(List.at(arms, 0).body) || inlineArms(List.tail(arms)))
+
+def inlineBinds(bs: List[Bind]): Bool =
+  !List.isEmpty(bs) && (inlineProduced(List.at(bs, 0).value) || inlineBinds(List.tail(bs)))
 
 def resultAlternativeErr(pat: String, ty: String, checkLive: Bool, rest: List[Bind], body: Expr, ens: List[En], i: Int): String =
   resultAlternativeNext(resultBindErr(Str.take(pat, i), ty, checkLive, rest, body, ens), Str.drop(pat, i + 3), ty, checkLive, rest, body, ens)

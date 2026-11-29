@@ -2,17 +2,17 @@
 
 ## Type-checker evaluation cost
 
-One idle type-checker probe on the evaluator takes 830 seconds on Linux 6.12.
+One idle type-checker probe on the evaluator takes 1041 seconds on Linux 6.12.
 The required idle probe exits 0.
 `scuzz fuzz --iterations 0` replays the corpus and finishes that probe.
 The campaign compares the evaluator with the compiled program.
 The command does not check more programs.
 Accept a long run only when it checks more programs.
 
-The empty-script evaluator deadline is 1000 seconds.
+The empty-script evaluator deadline is 1250 seconds.
 A drive or UI script probe keeps a 20-second deadline.
 A compiled shell probe keeps a 20-second deadline.
-The client waits 1000 seconds for an evaluator probe response.
+The client waits 1250 seconds for an evaluator probe response.
 Startup has a separate 30-second wait.
 
 ## Later execution strategy

@@ -15,7 +15,10 @@ private def atom(code: String, ty: String): Result[String, Term] =
   Result.Ok(Term(code, ty, ""))
 
 private def clean(term: Term): Term =
-  Term(term.code, term.ty, "")
+  atom(term.code, term.ty) match {
+    case Result.Ok(value) => value
+    case Result.Err(_) => term
+  }
 
 private def andOk(a: String, b: String): String =
   if (a == "") b else if (b == "") a else s"(and $a $b)"
@@ -187,7 +190,13 @@ private def callFound(hit: List[Fun], name: String, values: List[Term], defs: Li
 }
 
 private def symbols(ps: List[Param], i: Int): List[Term] =
-  if (List.isEmpty(ps)) [] else Term(s"p$i", List.at(ps, 0).ty, "") :: symbols(List.tail(ps), i + 1)
+  if (List.isEmpty(ps)) [] else symbolAt(i, List.at(ps, 0).ty) match {
+  case Result.Ok(term) => term :: symbols(List.tail(ps), i + 1)
+  case Result.Err(_) => symbols(List.tail(ps), i + 1)
+}
+
+private def symbolAt(i: Int, ty: String): Result[String, Term] =
+  atom(s"p$i", ty)
 
 private def declarations(values: List[Term]): String =
   List.join(List.map(values, value => s"(declare-fun ${value.code} () ${sort(value.ty)})"), """
