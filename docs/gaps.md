@@ -401,6 +401,7 @@ Full web accessibility stays open.
 The page uses one browser thread.
 Worker threads stay out.
 A second UI runtime stays out.
+A browser cannot send a datagram.
 
 ### Supporting compiler and editor work
 

@@ -858,18 +858,39 @@ static void *udp_bind_start(void *env) {
   return r;
 }
 
-SzIo *sz_net_udp_bind(int64_t port) {
-  int64_t *box;
-  if (sz_testrt_net_is_fake())
-    return sz_testrt_net_udp_bind(port);
-  sz_timeline_log_cstr("Net.udpBind", "");
-  box = (int64_t *)rc_box_zero(sizeof(int64_t));
+static SzIo *udp_bind_live(int64_t port) {
+  int64_t *box = (int64_t *)rc_box_zero(sizeof(int64_t));
   *box = port;
+  sz_timeline_log_cstr("Net.udpBind", "");
   {
     SzIo *io = fm_drop(sz_io_delay(udp_bind_start, box), unwrap_sock, NULL);
     sz_release(box);
     return io;
   }
+}
+
+/* Choose the stack when the IO runs. The graph may be built before TestRuntime. */
+static void *udp_bind_mode(void *env) {
+  (void)env;
+  return (void *)(intptr_t)(sz_testrt_net_is_fake() ? 1 : 0);
+}
+
+static SzIo *udp_bind_after(void *value, void *env) {
+  int64_t port = *(int64_t *)env;
+  if ((intptr_t)value)
+    return sz_testrt_net_udp_bind(port);
+  return udp_bind_live(port);
+}
+
+SzIo *sz_net_udp_bind(int64_t port) {
+  int64_t *box = (int64_t *)rc_box_zero(sizeof(int64_t));
+  SzIo *step;
+  SzIo *io;
+  *box = port;
+  step = sz_io_delay(udp_bind_mode, box);
+  io = fm_drop(step, udp_bind_after, box);
+  sz_release(box);
+  return io;
 }
 
 typedef struct UdpSendSt {

@@ -1,0 +1,4 @@
+[package]
+name = "udp-echo"
+version = "0.1.0"
+description = "Send bytes to a local UDP peer and read the reply"

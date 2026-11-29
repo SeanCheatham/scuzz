@@ -308,10 +308,10 @@ The page reads the status and the string body.
 Each call keeps the 2 MiB body cap.
 The call does not follow a redirect.
 Simulation rejects a live external host.
-Other Net calls fail on web.
+Other Net calls fail on web. A browser cannot send a datagram.
 The page uses one browser thread.
 Socket requests park fibers. IO finalizers cancel them.
-Responses contain status, headers, and body. `Net.httpGet` returns `(Int, Map[String, String], String)`. `Net.httpPost` sends one string body and returns `(Int, Map[String, String], String)`. `Net.httpGetBytes` returns `(Int, Map[String, String], Bytes)`. TCP and UDP bodies stay `String`. A native TCP client connects to a local host and port, sends bytes, reads until the peer closes, and closes the socket. Those bytes can include a value that is not valid UTF-8. The existing read timeout still applies. Do not add UDP.
+Responses contain status, headers, and body. `Net.httpGet` returns `(Int, Map[String, String], String)`. `Net.httpPost` sends one string body and returns `(Int, Map[String, String], String)`. `Net.httpGetBytes` returns `(Int, Map[String, String], Bytes)`. TCP and UDP bodies stay `String`. A native TCP client connects to a local host and port, sends bytes, reads until the peer closes, and closes the socket. Those bytes can include a value that is not valid UTF-8. The existing read timeout still applies. A native UDP program binds a local port, sends bytes to a local peer, reads one reply, and closes the socket. Those bytes can include a value that is not valid UTF-8. The existing read timeout still applies. A native UDP read fails within one second when no reply arrives. A browser cannot send a datagram. Do not add multicast or broadcast.
 Servers bind `0.0.0.0` and `::`.
 `Net.serveTls` and `Net.serveOnceTls` use a process certificate.
 The CLI and server loopback HTTPS client does not verify that certificate.
