@@ -22,7 +22,7 @@ Remove closed gaps. Keep current measurements and their limits. Do not keep a hi
 
 The host runs Linux 6.12.113+ on an Intel Xeon processor (4 vCPUs) with about 16 GiB of memory. The CLI SHA-256 is `19b4621eb15113c997ddc6e355f499ff11cc889403b3525343c251c297675b5e`. The editor SHA-256 is `9595bacad569ce9f6446bf3606ffd010585dc24ac0c59613d404dee11a605f75`. The evaluator host SHA-256 is `077e135e57f91b52da20cc43c4b970baedd5d066c1edbe93f27afd65f49ad254`. The source limit is 65,536 bytes across at most three proposed files. The existing probe limits apply.
 
-**Finite parity.** CI compares exact timelines and claims for generated type-checker and code-generation drives. An IO proof keeps user signals visible and hides internal storage. Editor idle, queue-cache, protocol, and complete-session corpus replays have equal timelines and claims on evaluator and compiled engines. The editor corpus has 261 passing entries. Its 25 claim drivers run. It reaches all 20 sometimes labels and fires all 17 UI triggers. These finite checks do not prove all programs equal. One sequential editor comparison takes 21.46 s for idle, 24.44 s for queue-cache, and 23.75 s for protocol replay on the evaluator. These intervals include host startup. The samples use Linux 6.12.113+. Compiled runs take 0.05 s, 0.18 s, and 0.18 s. An empty-script evaluator probe has a 1000 s deadline. A drive probe has a 20 s deadline. The Linux memory limit applies.
+**Finite parity.** CI compares exact timelines and claims for generated type-checker and code-generation drives. An IO proof keeps user signals visible and hides internal storage. Editor idle, queue-cache, protocol, and complete-session corpus replays have equal timelines and claims on evaluator and compiled engines. The editor corpus has 261 passing entries. Its 25 claim drivers run. It reaches all 20 sometimes labels and fires all 17 UI triggers. These finite checks do not prove all programs equal. One sequential editor comparison takes 21.46 s for idle, 24.44 s for queue-cache, and 23.75 s for protocol replay on the evaluator. These intervals include host startup. The samples use Linux 6.12.113+. Compiled runs take 0.05 s, 0.18 s, and 0.18 s. One idle type-checker probe on the evaluator takes 1041 s on Linux 6.12. An empty-script evaluator probe has a 1250 s deadline. A drive probe has a 20 s deadline. The Linux memory limit applies.
 
 **Constructor and View parity.** A constructor proof checks both declaration orders, defaults, named arguments, records, and match fields. Its evaluator and native timelines and claims are equal. A Headless proof checks direct, list, and nested View signals with a button action. Its timelines and claims are equal. The Docs corpus has 11 passing entries. Docs idle and corpus runs have equal native and evaluator timelines and claims. Campaigns run on the evaluator. These finite checks do not prove all View signal graphs equal.
 
@@ -37,10 +37,10 @@ Selected map timelines and claims agree.
 Native dispatch uses a tail-call loop.
 A proof checks string and list results after 20,000 tail calls.
 
-**Known cost.** One idle type-checker probe on the evaluator takes 830 s on Linux 6.12.
+**Known cost.** One idle type-checker probe on the evaluator takes 1041 s on Linux 6.12.
 The required idle probe exits 0.
-The empty-script evaluator deadline is 1000 s.
-The client waits 1000 s for a probe response.
+The empty-script evaluator deadline is 1250 s.
+The client waits 1250 s for a probe response.
 Startup has a separate 30 s wait.
 A drive or UI script probe keeps a 20 s deadline.
 A compiled shell probe keeps a 20 s deadline.
@@ -257,16 +257,20 @@ A record field whose type is a map stays open.
 `Json.field` omits the field name.
 Verification assumptions do not validate live input.
 An indirect flow across separate functions or mutable state can bypass a local guard.
-A private record with one Int field or one String field is constructed only in a function that returns Result for that record.
+A private record whose fields are Int or String is constructed only in a function that returns Result for that record.
 A copy outside that function can replace a field only from the same field of an existing value.
 The Result function checks the input.
 The checker does not prove that check.
-A private record with more than one field can still be constructed outside that function.
+A Bool field stays open.
 A public record stays open.
 - **Failure handling.** A bound resource must use a contained Result.
 Resource.use counts only when its function uses the payload.
-An inline call can hide a Result.
-An IO value that carries a Result is not a carrier when the binding uses =.
+A call that produces a Result and drops that Result is a discard.
+The same rule covers a Resource that carries a Result.
+The call can sit inside for, if, a lambda, or another call.
+A call that returns the Result keeps that Result.
+A call that stores the Result in an existing queue, signal, or reference keeps that Result.
+An IO value that carries a Result and is bound with = is a discard.
 A function call does not prove that the receiver handles the error.
 Keep expected errors explicit through input and effect boundaries.
 - **Behavior rules.** Make rules about state, effects, cancellation, duplicate requests, and recovery easy to express and diagnose. Check relationships between executions without a second app implementation. The recovery fixture compares file presence and contents for two sources, the journal, the operation record, and the Undo state. A conflict-write control passes the endpoint rules but fails this comparison. Repeated recovery preserves the same five files. A completed request rejects a duplicate. Duplicate rejection preserves these files and an unrelated file. External-write scenarios check interrupted acceptance, interrupted Undo, and Undo requests under the stated ownership limits. Recovery and Undo detect unexpected external bytes on owned files before replacement or deletion. They preserve external edits and unrelated workspace files. They surface explicit conflict state. Schedule-relation checks (`scuzz fuzz --relate`) compare ownership-gated schedules without endpoint file assertions. Sampled fuzzing, bounded exhaustive simulation, and schedule-relation checks all reject overwrite-blind defect controls. Separate defects exercise the guard and file preservation rules. These checks use exact editor function bodies. They do not cover all editor operations or concurrent external-write race windows.

@@ -6,11 +6,11 @@ Edit this file when the order changes. Remove completed work. Keep only the next
 
 ## Next: remaining invalid states
 
-One idle type-checker probe on the evaluator takes 830 seconds on Linux 6.12. The empty-script evaluator deadline is 1000 seconds. A drive or UI script probe keeps a 20-second deadline. Detail: [`optimization.md`](optimization.md#type-checker-evaluation-cost).
+One idle type-checker probe on the evaluator takes 1041 seconds on Linux 6.12. The empty-script evaluator deadline is 1250 seconds. A drive or UI script probe keeps a 20-second deadline. Detail: [`optimization.md`](optimization.md#type-checker-evaluation-cost).
 
-A bound resource must use a contained Result. A private record with one Int field or one String field is a validated domain type when the module returns Result for that record. Construct it only in a function that returns that Result. A closed set uses an enum.
+A private record whose fields are Int or String is a validated domain type when the module returns Result for that record. Construct it only in a function that returns that Result. A call that produces a Result and drops that Result is a discard. The same rule covers a Resource that carries a Result. The call can sit inside for, if, a lambda, or another call. A call that returns the Result keeps that Result. A call that stores the Result in an existing queue, signal, or reference keeps that Result. An IO value that carries a Result and is bound with = is a discard. A closed set uses an enum.
 
-The next slice stays on invalid states. An inline call can still hide a Result. An IO value that carries a Result is not a carrier when the binding uses =. A Result constructor does not prove its check. A private record with more than one field can still be constructed outside that function. Stop implementation at that endpoint.
+The next slice stays on invalid states. A Result constructor does not prove its check. A Bool field stays open. A public record stays open. A function call does not prove that its receiver handles the error. Stop implementation at that endpoint.
 
 ## UI framework capability
 
@@ -49,7 +49,7 @@ Generation usefulness and review efficiency need evidence from a real applicatio
 Use these seven topics to select and verify application correctness work.
 Complete one slice before starting the next slice.
 
-1. Prevent invalid states. Use enums and validated domain types. A bound resource must use a contained Result. A private record with one Int field or one String field is a validated domain type when the module returns Result for that record. Construct it only in a function that returns that Result. Copy a field outside that function only from the same field of an existing value. An inline call can still hide a Result. An IO value that carries a Result is not a carrier when the binding uses =. A Result constructor does not prove its check. A private record with more than one field stays open.
+1. Prevent invalid states. Use enums and validated domain types. A bound resource must use a contained Result. A private record whose fields are Int or String is a validated domain type when the module returns Result for that record. Construct it only in a function that returns that Result. Copy a field outside that function only from the same field of an existing value. A call that produces a Result and drops that Result is a discard. The same rule covers a Resource that carries a Result. The call can sit inside for, if, a lambda, or another call. A call that returns the Result keeps that Result. A call that stores the Result in an existing queue, signal, or reference keeps that Result. An IO value that carries a Result and is bound with = is a discard. A Result constructor does not prove its check. A Bool field stays open. A public record stays open. A function call does not prove that its receiver handles the error.
 2. Keep input validation active. Diagnose clear uses of erased checks as input guards. Extend typed decoding for demonstrated input needs. Define arithmetic and collection boundary behavior.
 3. Establish claim reach. Separate claim execution, trigger reach, and verdicts. Require relevant workloads for conditional and absence rules.
 4. Examine rule strength with mutation.
@@ -207,10 +207,10 @@ Do not claim that the complete feature passes human validation until that sessio
 ## Execution boundary
 
 The next slice stays on invalid states.
-An inline call can still hide a Result.
-An IO value that carries a Result is not a carrier when the binding uses =.
 A Result constructor does not prove its check.
-A private record with more than one field can still be constructed outside that function.
+A Bool field stays open.
+A public record stays open.
+A function call does not prove that its receiver handles the error.
 Keep unavailable external and human checks explicit.
 Remove a completed slice from this file and from `gaps.md`.
 
@@ -228,7 +228,8 @@ Human usefulness stays unknown until a developer session measures it.
 ## Supporting work and exclusions
 
 Compile time and evaluator parity support proposal review.
-The idle type-checker probe takes 830 seconds.
+The idle type-checker probe takes 1041 seconds.
+The empty-script evaluator deadline is 1250 seconds.
 Measure changes that affect compile time and parity.
 Standard kits follow when an ordinary program or this review loop needs them.
 Ranked work: [`gaps.md`](gaps.md).
