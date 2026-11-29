@@ -4,13 +4,13 @@ Open work and implementation order. Design locks: [`philosophy.md`](philosophy.m
 
 Edit this file when the order changes. Remove completed work. Keep only the next slice in `plans.md`.
 
-## Next: remaining invalid states
+## Next: claim reach
 
-One idle type-checker probe on the evaluator takes 1041 seconds on Linux 6.12. The empty-script evaluator deadline is 1250 seconds. A drive or UI script probe keeps a 20-second deadline. Detail: [`optimization.md`](optimization.md#type-checker-evaluation-cost).
+One idle type-checker probe on the evaluator takes 1041 seconds on Linux 6.12. The empty-script evaluator deadline is 1250 seconds. A drive or UI script probe keeps a 20-second deadline. A compiled shell probe keeps a 20-second deadline. Startup keeps a 30-second deadline. Detail: [`optimization.md`](optimization.md#type-checker-evaluation-cost).
 
-A private record whose fields are Int or String is a validated domain type when the module returns Result for that record. Construct it only in a function that returns that Result. A call that produces a Result and drops that Result is a discard. The same rule covers a Resource that carries a Result. The call can sit inside for, if, a lambda, or another call. A call that returns the Result keeps that Result. A call that stores the Result in an existing queue, signal, or reference keeps that Result. An IO value that carries a Result and is bound with = is a discard. A closed set uses an enum.
+The checker rejects an erased check that is the only guard of external input in live code. A direct `.require`, a `map` or `flatMap`, and an irrefutable `match` are that guard. Validate the input with `if`, `match`, or `Result`. An indirect flow across separate functions or mutable state can bypass a local guard. An `if` or `match` that selects the input source can bypass a local guard. `Json.decode` stays at its current cases. A `Stream.grouped` or `Stream.sliding` element count that does not fit in a signed 64-bit integer uses the maximum positive Int.
 
-The next slice stays on invalid states. A Result constructor does not prove its check. A Bool field stays open. A public record stays open. A function call does not prove that its receiver handles the error. Stop implementation at that endpoint.
+The next slice establishes claim reach. Separate claim execution, trigger reach, and verdicts. Require relevant workloads for conditional and absence rules.
 
 ## UI framework capability
 
@@ -50,7 +50,7 @@ Use these seven topics to select and verify application correctness work.
 Complete one slice before starting the next slice.
 
 1. Prevent invalid states. Use enums and validated domain types. A bound resource must use a contained Result. A private record whose fields are Int or String is a validated domain type when the module returns Result for that record. Construct it only in a function that returns that Result. Copy a field outside that function only from the same field of an existing value. A call that produces a Result and drops that Result is a discard. The same rule covers a Resource that carries a Result. The call can sit inside for, if, a lambda, or another call. A call that returns the Result keeps that Result. A call that stores the Result in an existing queue, signal, or reference keeps that Result. An IO value that carries a Result and is bound with = is a discard. A Result constructor does not prove its check. A Bool field stays open. A public record stays open. A function call does not prove that its receiver handles the error.
-2. Keep input validation active. Diagnose clear uses of erased checks as input guards. Extend typed decoding for demonstrated input needs. Define arithmetic and collection boundary behavior.
+2. Keep input validation active. The checker rejects an erased check that is the only guard of external input in live code. A direct `.require`, a `map` or `flatMap`, and an irrefutable `match` are that guard. Validate the input with `if`, `match`, or `Result`. An indirect flow across separate functions or mutable state can bypass a local guard. An `if` or `match` that selects the input source can bypass a local guard. Extend typed decoding only for a demonstrated input need. A `Stream.grouped` or `Stream.sliding` element count that does not fit in a signed 64-bit integer uses the maximum positive Int.
 3. Establish claim reach. Separate claim execution, trigger reach, and verdicts. Require relevant workloads for conditional and absence rules.
 4. Examine rule strength with mutation.
 Survivor records report the source span, mutation kind, diverged workloads, and passing claims.

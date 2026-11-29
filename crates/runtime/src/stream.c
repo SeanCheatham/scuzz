@@ -2021,6 +2021,23 @@ static SzIo *after_lift(void *inner_acc, void *env) {
   return pure_drop(cons_oldest_onto(out, outer));
 }
 
+/* A group or window count that does not fit in a signed 64-bit integer uses the maximum positive value. */
+static int64_t grouped_remain(int64_t remain, int64_t n) {
+  if (n <= 0)
+    return 0;
+  if (remain > INT64_MAX / n)
+    return INT64_MAX;
+  return remain * n;
+}
+
+static int64_t sliding_remain(int64_t remain, int64_t n) {
+  if (n <= 0)
+    return 0;
+  if (n > 1 && (n - 1) > INT64_MAX - remain)
+    return INT64_MAX;
+  return remain + n - 1;
+}
+
 static SzIo *lift_into(SzStream *s, SzList *acc, int64_t remain) {
   StLift *st = (StLift *)sz_alloc(sizeof(StLift));
   int64_t inner_remain = remain;
@@ -2031,11 +2048,11 @@ static SzIo *lift_into(SzStream *s, SzList *acc, int64_t remain) {
   st->env = s->env;
   if (s->tag == SZ_ST_GROUPED && remain >= 0) {
     int64_t n = (int64_t)(intptr_t)s->env;
-    inner_remain = n <= 0 ? 0 : remain * n;
+    inner_remain = grouped_remain(remain, n);
   }
   if (s->tag == SZ_ST_SLIDING && remain >= 0) {
     int64_t n = (int64_t)(intptr_t)s->env;
-    inner_remain = n <= 0 ? 0 : remain + n - 1;
+    inner_remain = sliding_remain(remain, n);
   }
   /* takeRight, dropRight, and findLast need the whole inner stream. */
   if ((s->tag == SZ_ST_TAKERIGHT || s->tag == SZ_ST_DROPRIGHT ||

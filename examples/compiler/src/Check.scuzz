@@ -4159,7 +4159,209 @@ def checkDefGo(name: String, ret: String, body: Expr, ps: List[Param], funs: Fta
   checkDefWhere(name, ret, body, ps, funs, ens, ts, mod, off, checkWheres(ps, bindParams(ps, envSelfMod(mod)), funs, ens, (mod, off)))
 
 def checkDefWhere(name: String, ret: String, body: Expr, ps: List[Param], funs: Ftab, ens: List[En], ts: List[String], mod: String, off: Int, wo: Out): Out =
-  if (hasErr(wo)) checkDefWrap(name, ret, body, wo, (mod, off), ens, ts) else checkDefWrap(name, ret, body, inferExpected(body, ret, bindParams(ps, envRet(mod, ret)), funs, ens), (mod, off), ens, ts)
+  if (hasErr(wo)) checkDefWrap(name, ret, body, wo, (mod, off), ens, ts) else checkDefInferred(name, ret, body, funs, ens, ts, mod, off, inferExpected(body, ret, bindParams(ps, envRet(mod, ret)), funs, ens))
+
+def checkDefInferred(name: String, ret: String, body: Expr, funs: Ftab, ens: List[En], ts: List[String], mod: String, off: Int, o: Out): Out =
+  if (hasErr(o)) checkDefWrap(name, ret, body, o, (mod, off), ens, ts) else checkDefInput(name, ret, body, funs, ens, ts, mod, off, o)
+
+def checkDefInput(name: String, ret: String, body: Expr, funs: Ftab, ens: List[En], ts: List[String], mod: String, off: Int, o: Out): Out =
+  if (isVerifyContext(envRet(mod, ret), funs)) checkDefWrap(name, ret, body, o, (mod, off), ens, ts) else checkDefInputErr(inputGuardErr(body, funs, ens), name, ret, body, o, (mod, off), ens, ts)
+
+def checkDefInputErr(err: String, name: String, ret: String, body: Expr, o: Out, span: (String, Int), ens: List[En], ts: List[String]): Out =
+  if (err != "") bad(Str.concat("in ", Str.concat(name, Str.concat(": ", err))), spanPick(Parse.spanOf(body), span)) else checkDefWrap(name, ret, body, o, span, ens, ts)
+
+def inputGuardErr(e: Expr, funs: Ftab, ens: List[En]): String =
+  inputGuardWalk(e, false, [], funs, ens)
+
+def inputGuardMsg(name: String): String =
+  if (name == "") "external input is guarded only by erased checks in live code; validate it with if, match, or Result" else Str.concat("external input ", Str.concat(name, " is guarded only by erased checks in live code; validate it with if, match, or Result"))
+
+def inputGuardFirst(a: String, b: String): String =
+  if (a != "") a else b
+
+def inputGuardWalk(e: Expr, liveAfter: Bool, tainted: List[String], funs: Ftab, ens: List[En]): String =
+  e match {
+    case Expr.EMethod(recv, name, args, _) => inputGuardMethod(recv, name, args, liveAfter, tainted, funs, ens)
+    case Expr.ECall(f, args, _) => inputGuardCall(f, args, liveAfter, tainted, funs, ens)
+    case Expr.EFor(bs, body, _) => inputGuardFor(bs, body, tainted, funs, ens)
+    case Expr.EIf(c, t, el, _) => inputGuardIf(c, t, el, liveAfter, tainted, funs, ens)
+    case Expr.EMatch(sc, arms, _) => inputGuardMatch(sc, arms, liveAfter, tainted, funs, ens)
+    case Expr.ELam(p, _, body) => inputGuardWalk(body, false, List.filter(tainted, n => !patternBindsName(p, n)), funs, ens)
+    case Expr.EAscribe(inner, _, _) => inputGuardWalk(inner, liveAfter, tainted, funs, ens)
+    case Expr.ENamed(_, inner) => inputGuardWalk(inner, liveAfter, tainted, funs, ens)
+    case Expr.EPrint(inner, _) => inputGuardWalk(inner, liveAfter, tainted, funs, ens)
+    case Expr.EField(recv, _, _) => inputGuardWalk(recv, false, tainted, funs, ens)
+    case Expr.EBin(_, l, r, _) => inputGuardFirst(inputGuardWalk(l, false, tainted, funs, ens), inputGuardWalk(r, false, tainted, funs, ens))
+    case Expr.EUn(_, inner, _) => inputGuardWalk(inner, false, tainted, funs, ens)
+    case Expr.EList(xs) => inputGuardArgs(xs, false, tainted, funs, ens)
+    case Expr.ETuple(xs) => inputGuardArgs(xs, false, tainted, funs, ens)
+    case Expr.EInterp(_, parts, _) => inputGuardArgs(parts, false, tainted, funs, ens)
+    case _ => ""
+  }
+
+def inputGuardIf(c: Expr, t: Expr, el: Expr, liveAfter: Bool, tainted: List[String], funs: Ftab, ens: List[En]): String =
+  inputGuardFirst(inputGuardWalk(c, false, tainted, funs, ens), inputGuardFirst(inputGuardWalk(t, liveAfter || exprUsesAnyAll(c, tainted), tainted, funs, ens), inputGuardWalk(el, liveAfter || exprUsesAnyAll(c, tainted), tainted, funs, ens)))
+
+def inputGuardMethod(recv: Expr, name: String, args: List[Expr], liveAfter: Bool, tainted: List[String], funs: Ftab, ens: List[En]): String =
+  if (name == "require") inputGuardRequire(recv, liveAfter, tainted, funs, ens) else if (name == "map" || name == "flatMap") inputGuardChain(recv, args, liveAfter, tainted, funs, ens) else inputGuardFirst(inputGuardWalk(recv, false, tainted, funs, ens), inputGuardArgs(args, false, tainted, funs, ens))
+
+def inputGuardRequire(recv: Expr, liveAfter: Bool, tainted: List[String], funs: Ftab, ens: List[En]): String =
+  if (isExternalInputExpr(recv) && !liveAfter) inputGuardMsg("") else inputGuardWalk(recv, liveAfter, tainted, funs, ens)
+
+def inputGuardChain(recv: Expr, args: List[Expr], liveAfter: Bool, tainted: List[String], funs: Ftab, ens: List[En]): String =
+  inputGuardChainGo(inputGuardChainErr(recv, args, liveAfter, funs, ens), recv, args, liveAfter, tainted, funs, ens)
+
+def inputGuardChainErr(recv: Expr, args: List[Expr], liveAfter: Bool, funs: Ftab, ens: List[En]): String =
+  if (isExternalInputExpr(recv) && !liveAfter && inputGuardLamErased(inputGuardLams(args)) && !inputGuardLamLive(inputGuardLams(args), funs, ens)) inputGuardMsg(inputGuardLamName(inputGuardLams(args))) else ""
+
+def inputGuardChainGo(err: String, recv: Expr, args: List[Expr], liveAfter: Bool, tainted: List[String], funs: Ftab, ens: List[En]): String =
+  if (err != "") err else inputGuardFirst(inputGuardWalk(recv, liveAfter || inputGuardLamLive(inputGuardLams(args), funs, ens), tainted, funs, ens), inputGuardChainArgs(args, recv, tainted, funs, ens))
+
+def inputGuardChainArgs(args: List[Expr], recv: Expr, tainted: List[String], funs: Ftab, ens: List[En]): String =
+  if (List.isEmpty(args)) "" else inputGuardFirst(inputGuardChainArg(List.at(args, 0), recv, tainted, funs, ens), inputGuardChainArgs(List.tail(args), recv, tainted, funs, ens))
+
+def inputGuardChainArg(e: Expr, recv: Expr, tainted: List[String], funs: Ftab, ens: List[En]): String =
+  inputGuardChainArgGo(inputGuardUnwrap(e), e, recv, tainted, funs, ens)
+
+def inputGuardChainArgGo(unwrapped: Expr, e: Expr, recv: Expr, tainted: List[String], funs: Ftab, ens: List[En]): String =
+  unwrapped match {
+    case Expr.ELam(p, _, body) => inputGuardWalk(body, false, inputGuardLamTaint(p, recv, tainted), funs, ens)
+    case _ => inputGuardWalk(e, false, tainted, funs, ens)
+  }
+
+def inputGuardLamTaint(pat: String, recv: Expr, tainted: List[String]): List[String] =
+  if (isExternalInputExpr(recv) || exprUsesAnyAll(recv, tainted)) List.distinct(List.concat(inputGuardPatNames(pat), List.filter(tainted, n => !patternBindsName(pat, n)))) else List.filter(tainted, n => !patternBindsName(pat, n))
+
+def inputGuardCall(f: String, args: List[Expr], liveAfter: Bool, tainted: List[String], funs: Ftab, ens: List[En]): String =
+  if ((f == "IO.timeout" || f == "IO.retryN") && List.len(args) == 2) inputGuardFirst(inputGuardWalk(List.at(args, 0), false, tainted, funs, ens), inputGuardWalk(List.at(args, 1), liveAfter, tainted, funs, ens)) else if (f == "IO.ensure" && List.len(args) == 2) inputGuardFirst(inputGuardWalk(List.at(args, 0), liveAfter, tainted, funs, ens), inputGuardWalk(List.at(args, 1), false, tainted, funs, ens)) else if (f == "IO.attempt" && List.len(args) == 1) inputGuardWalk(List.at(args, 0), liveAfter, tainted, funs, ens) else if (f == "IO.both" || f == "IO.race") inputGuardArgs(args, liveAfter, tainted, funs, ens) else inputGuardArgs(args, false, tainted, funs, ens)
+
+def inputGuardArgs(args: List[Expr], liveAfter: Bool, tainted: List[String], funs: Ftab, ens: List[En]): String =
+  if (List.isEmpty(args)) "" else inputGuardFirst(inputGuardWalk(List.at(args, 0), liveAfter, tainted, funs, ens), inputGuardArgs(List.tail(args), liveAfter, tainted, funs, ens))
+
+def inputGuardFor(bs: List[Bind], body: Expr, tainted: List[String], funs: Ftab, ens: List[En]): String =
+  if (List.isEmpty(bs)) inputGuardWalk(body, false, tainted, funs, ens) else inputGuardForBind(List.at(bs, 0), List.tail(bs), body, tainted, funs, ens)
+
+def inputGuardForBind(b: Bind, rest: List[Bind], body: Expr, tainted: List[String], funs: Ftab, ens: List[En]): String =
+  b match {
+    case Bind(d, pat, value) => inputGuardForGo(d, pat, value, rest, body, tainted, funs, ens)
+  }
+
+def inputGuardForGo(d: Bool, pat: String, value: Expr, rest: List[Bind], body: Expr, tainted: List[String], funs: Ftab, ens: List[En]): String =
+  inputGuardFirst(inputGuardWalk(value, forHasLiveGuard(rest, body, inputGuardPatNames(pat), funs, ens), tainted, funs, ens), inputGuardFor(rest, body, inputGuardNextTaint(d, pat, value, tainted, funs, ens), funs, ens))
+
+def inputGuardNextTaint(d: Bool, pat: String, value: Expr, tainted: List[String], funs: Ftab, ens: List[En]): List[String] =
+  if (inputGuardBindsTaint(d, value, tainted, funs, ens)) List.distinct(List.concat(inputGuardPatNames(pat), List.filter(tainted, n => !patternBindsName(pat, n)))) else List.filter(tainted, n => !patternBindsName(pat, n))
+
+def inputGuardBindsTaint(d: Bool, value: Expr, tainted: List[String], funs: Ftab, ens: List[En]): Bool =
+  if (d) isExternalInputExpr(value) && !inputGuardPayloadLive(value, funs, ens) else exprUsesAnyAll(value, tainted) && !exprHasLiveGuard(value, tainted, funs, ens)
+
+def inputGuardPayloadLive(e: Expr, funs: Ftab, ens: List[En]): Bool =
+  e match {
+    case Expr.EMethod(recv, name, args, _) => inputGuardMethodLive(recv, name, args, funs, ens)
+    case Expr.EAscribe(inner, _, _) => inputGuardPayloadLive(inner, funs, ens)
+    case Expr.ENamed(_, inner) => inputGuardPayloadLive(inner, funs, ens)
+    case Expr.ECall(f, args, _) => inputGuardCallLive(f, args, funs, ens)
+    case Expr.EIf(_, t, el, _) => inputGuardPayloadLive(t, funs, ens) && inputGuardPayloadLive(el, funs, ens)
+    case _ => !isExternalInputExpr(e)
+  }
+
+def inputGuardMethodLive(recv: Expr, name: String, args: List[Expr], funs: Ftab, ens: List[En]): Bool =
+  if (name == "map" || name == "flatMap") inputGuardLamLive(inputGuardLams(args), funs, ens) || inputGuardPayloadLive(recv, funs, ens) else if (name == "handleErrorWith") inputGuardPayloadLive(recv, funs, ens) else false
+
+def inputGuardCallLive(f: String, args: List[Expr], funs: Ftab, ens: List[En]): Bool =
+  if ((f == "IO.timeout" || f == "IO.retryN") && List.len(args) == 2) inputGuardPayloadLive(List.at(args, 1), funs, ens) else if (f == "IO.ensure" && List.len(args) == 2) inputGuardPayloadLive(List.at(args, 0), funs, ens) else if (f == "IO.attempt" && List.len(args) == 1) inputGuardPayloadLive(List.at(args, 0), funs, ens) else if (f == "IO.both" || f == "IO.race") inputGuardArgsLive(args, funs, ens) else false
+
+def inputGuardArgsLive(args: List[Expr], funs: Ftab, ens: List[En]): Bool =
+  if (List.isEmpty(args)) true else inputGuardPayloadLive(List.at(args, 0), funs, ens) && inputGuardArgsLive(List.tail(args), funs, ens)
+
+def inputGuardMatch(sc: Expr, arms: List[Arm], liveAfter: Bool, tainted: List[String], funs: Ftab, ens: List[En]): String =
+  inputGuardMatchGo(inputGuardWalk(sc, false, tainted, funs, ens), sc, arms, liveAfter, tainted, funs, ens)
+
+def inputGuardMatchGo(err: String, sc: Expr, arms: List[Arm], liveAfter: Bool, tainted: List[String], funs: Ftab, ens: List[En]): String =
+  if (err != "") err else if (liveAfter || matchBranches(arms, ens)) inputGuardArms(arms, tainted, funs, ens) else inputGuardSingle(sc, arms, tainted, funs, ens)
+
+def inputGuardArms(arms: List[Arm], tainted: List[String], funs: Ftab, ens: List[En]): String =
+  if (List.isEmpty(arms)) "" else inputGuardFirst(inputGuardArm(List.at(arms, 0), tainted, funs, ens), inputGuardArms(List.tail(arms), tainted, funs, ens))
+
+def inputGuardArm(arm: Arm, tainted: List[String], funs: Ftab, ens: List[En]): String =
+  arm match {
+    case Arm(pat, guard, body) => inputGuardArmGo(pat, guard, body, tainted, funs, ens)
+  }
+
+def inputGuardArmGo(pat: String, guard: String, body: Expr, tainted: List[String], funs: Ftab, ens: List[En]): String =
+  inputGuardFirst(inputGuardGuard(guard, pat, tainted, funs, ens), inputGuardWalk(body, false, List.filter(tainted, n => !patternBindsName(pat, n)), funs, ens))
+
+def inputGuardGuard(guard: String, pat: String, tainted: List[String], funs: Ftab, ens: List[En]): String =
+  if (guard == "") "" else inputGuardWalk(Parse.parseExprList(Lexer.lex(guard), 0)._1, false, List.filter(tainted, n => !patternBindsName(pat, n)), funs, ens)
+
+def inputGuardSingle(sc: Expr, arms: List[Arm], tainted: List[String], funs: Ftab, ens: List[En]): String =
+  if (List.isEmpty(arms)) "" else inputGuardSingleArm(List.at(arms, 0), exprUsesAnyAll(sc, tainted), tainted, funs, ens)
+
+def inputGuardSingleArm(arm: Arm, uses: Bool, tainted: List[String], funs: Ftab, ens: List[En]): String =
+  arm match {
+    case Arm(pat, _, body) => inputGuardSingleGo(pat, body, if (uses) inputGuardPatNames(pat) else [], tainted, funs, ens)
+  }
+
+def inputGuardSingleGo(pat: String, body: Expr, names: List[String], tainted: List[String], funs: Ftab, ens: List[En]): String =
+  if (inputGuardNamesErased(names, body) && !exprHasLiveGuard(body, names, funs, ens)) inputGuardMsg(inputGuardErasedName(names, body)) else inputGuardWalk(body, false, inputGuardAliasTaint(pat, names, body, tainted, funs, ens), funs, ens)
+
+def inputGuardAliasTaint(pat: String, names: List[String], body: Expr, tainted: List[String], funs: Ftab, ens: List[En]): List[String] =
+  if (!List.isEmpty(names) && !exprHasLiveGuard(body, names, funs, ens)) List.distinct(List.concat(names, List.filter(tainted, n => !patternBindsName(pat, n)))) else List.filter(tainted, n => !patternBindsName(pat, n))
+
+def inputGuardPatNames(pat: String): List[String] =
+  List.filter(patBoundNames(pat), n => n != "" && n != "_")
+
+def inputGuardLams(args: List[Expr]): List[Expr] =
+  if (List.isEmpty(args)) [] else inputGuardLamsStep(inputGuardUnwrap(List.at(args, 0)), List.tail(args))
+
+def inputGuardLamsStep(e: Expr, rest: List[Expr]): List[Expr] =
+  e match {
+    case Expr.ELam(_, _, _) => e :: inputGuardLams(rest)
+    case _ => inputGuardLams(rest)
+  }
+
+def inputGuardUnwrap(e: Expr): Expr =
+  e match {
+    case Expr.EAscribe(inner, _, _) => inputGuardUnwrap(inner)
+    case Expr.ENamed(_, inner) => inputGuardUnwrap(inner)
+    case _ => e
+  }
+
+def inputGuardLamErased(lams: List[Expr]): Bool =
+  if (List.isEmpty(lams)) false else inputGuardLamErasedOne(List.at(lams, 0)) || inputGuardLamErased(List.tail(lams))
+
+def inputGuardLamErasedOne(e: Expr): Bool =
+  e match {
+    case Expr.ELam(p, _, body) => inputGuardNamesErased(inputGuardPatNames(p), body)
+    case _ => false
+  }
+
+def inputGuardNamesErased(names: List[String], body: Expr): Bool =
+  if (List.isEmpty(names)) false else exprHasErasedGuardOn(body, List.at(names, 0)) || inputGuardNamesErased(List.tail(names), body)
+
+def inputGuardLamLive(lams: List[Expr], funs: Ftab, ens: List[En]): Bool =
+  if (List.isEmpty(lams)) false else inputGuardLamLiveOne(List.at(lams, 0), funs, ens) || inputGuardLamLive(List.tail(lams), funs, ens)
+
+def inputGuardLamLiveOne(e: Expr, funs: Ftab, ens: List[En]): Bool =
+  e match {
+    case Expr.ELam(p, _, body) => exprHasLiveGuard(body, inputGuardPatNames(p), funs, ens)
+    case _ => false
+  }
+
+def inputGuardLamName(lams: List[Expr]): String =
+  if (List.isEmpty(lams)) "" else inputGuardLamNameOne(List.at(lams, 0), List.tail(lams))
+
+def inputGuardLamNameOne(e: Expr, rest: List[Expr]): String =
+  e match {
+    case Expr.ELam(p, _, body) => inputGuardNameOr(inputGuardErasedName(inputGuardPatNames(p), body), rest)
+    case _ => inputGuardLamName(rest)
+  }
+
+def inputGuardNameOr(name: String, rest: List[Expr]): String =
+  if (name != "") name else inputGuardLamName(rest)
+
+def inputGuardErasedName(names: List[String], body: Expr): String =
+  if (List.isEmpty(names)) "" else if (exprHasErasedGuardOn(body, List.at(names, 0))) List.at(names, 0) else inputGuardErasedName(List.tail(names), body)
 
 def checkWheres(ps: List[Param], env: List[(String, Ty)], funs: Ftab, ens: List[En], span: (String, Int)): Out =
   if (List.isEmpty(ps)) ok("Bool") else checkWhereHd(List.at(ps, 0), List.tail(ps), env, funs, ens, span)

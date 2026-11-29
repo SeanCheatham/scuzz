@@ -6591,6 +6591,21 @@ int main(void) {
     joined = test_list_join((SzList *)sz_list_head((SzList *)r.value), "");
     assert(strcmp(sz_string_cstr(joined), "ab") == 0);
 
+    /* A group count above the signed 64-bit range still returns the short input. */
+    r = sz_io_unsafe_run(sz_stream_compile_to_list(sz_stream_take(
+        sz_stream_grouped(sz_stream_emits(xs), INT64_C(4611686018427387904)),
+        4)));
+    assert(r.ok);
+    assert(sz_list_len((SzList *)r.value) == 1);
+    joined = test_list_join((SzList *)sz_list_head((SzList *)r.value), "");
+    assert(strcmp(sz_string_cstr(joined), "abc") == 0);
+
+    /* A sliding window limit at the top of the signed range still returns each window. */
+    r = sz_io_unsafe_run(sz_stream_compile_to_list(
+        sz_stream_take(sz_stream_sliding(sz_stream_emits(xs), 2), INT64_MAX)));
+    assert(r.ok);
+    assert(sz_list_len((SzList *)r.value) == 2);
+
     r = sz_io_unsafe_run(sz_stream_compile_to_list(sz_stream_range(3, 6)));
     assert(r.ok);
     assert(sz_list_len((SzList *)r.value) == 3);
