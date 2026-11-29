@@ -10,7 +10,7 @@ private def request(path: String, n: Int, entered: Deferred[Unit], released: Ref
   result <- IO.attempt(Fs.write(path, payload))
   _ <- result match {
   case Result.Ok(_) => Ref.update(writes, count => count + 1)
-  case Result.Err(error) => Fs.read(path).flatMap(current => Property.assert("write error retains complete bytes", if (error == "Fs: error after replacement") current == payload else current == previous).flatMap(_ => IO.fail(error)))
+  case Result.Err(error) => Fs.read(path).flatMap(current => if (if (error == "Fs: error after replacement") current == payload else current == previous) Property.assert("write error retains complete bytes", true).flatMap(_ => IO.fail(error)) else Property.assert("write error retains complete bytes", false).flatMap(_ => IO.fail("write error loses bytes")))
 }
 } yield ())
 

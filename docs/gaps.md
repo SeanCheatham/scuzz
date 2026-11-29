@@ -256,7 +256,10 @@ A nested list of `Option` stays open.
 A record field whose type is a map stays open.
 `Json.field` omits the field name.
 Verification assumptions do not validate live input.
+The checker rejects an erased check that is the only guard of external input in live code.
+A direct `.require`, a `map` or `flatMap`, and an irrefutable `match` are that guard.
 An indirect flow across separate functions or mutable state can bypass a local guard.
+An `if` or `match` that selects the input source can bypass a local guard.
 A private record whose fields are Int or String is constructed only in a function that returns Result for that record.
 A copy outside that function can replace a field only from the same field of an existing value.
 The Result function checks the input.
