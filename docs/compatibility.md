@@ -91,6 +91,11 @@ A native GET to a peer that accepts and sends no response fails within one secon
 In-memory HTTP responses keep a 2 MiB body cap.
 A native TCP client reads until the peer closes.
 The bytes can include a value that is not valid UTF-8.
+A native UDP program sends bytes to a local peer and reads one reply.
+The bytes can include a value that is not valid UTF-8.
+The existing read timeout still applies.
+A native UDP read fails within one second when no reply arrives.
+A browser cannot send a datagram.
 iOS and macOS GUI clients use URLSession with platform certificate trust.
 Android clients use HttpURLConnection with platform certificate trust.
 Platform HTTP clients verify loopback certificates.
@@ -134,6 +139,7 @@ A cross-origin POST does not leave the page.
 Each call keeps the 2 MiB body cap and does not follow a redirect.
 Simulation rejects a live external host.
 Other Net calls fail at the call (`Net: not available on web`).
+A browser cannot send a datagram.
 A process effect fails at `fork` (`Sys.exec: fork failed`).
 The web build links every def in the package and its path dependencies.
 The linker drops the defs `@main` does not reach.

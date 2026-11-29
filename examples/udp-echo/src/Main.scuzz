@@ -1,0 +1,38 @@
+def payload(): String =
+  Hex.decode("6869ff")
+
+def echo(sock: Udp): IO[Unit] =
+  for {
+    got <- Net.udpRecv(sock, 16)
+    _ <- sendBack(sock, got)
+  } yield ()
+
+def sendBack(sock: Udp, got: (String, Int, String)): IO[Unit] =
+  got match {
+    case (host, port, data) => Net.udpSend(sock, host, port, data)
+  }
+
+def readReply(sock: Udp): IO[String] =
+  Net.udpRecv(sock, 16).map(got => got match {
+  case (_, _, data) => data
+})
+
+def client(sock: Udp): IO[String] =
+  for {
+    _ <- Net.udpSend(sock, "127.0.0.1", 19181, payload())
+    got <- readReply(sock)
+  } yield got
+
+def lineFor(got: String): String =
+  if (got == payload() && Str.byteLen(got) == 3) Str.concat("udp:echo:match:", Hex.encode(got)) else "udp:echo:bad"
+
+@main def main: IO[Unit] =
+  for {
+    peer <- Net.udpBind(19181)
+    mine <- Net.udpBind(19182)
+    pair <- IO.both(echo(peer), client(mine))
+    _ <- Net.udpClose(peer)
+    _ <- Net.udpClose(mine)
+    line = lineFor(pair._2)
+    _ <- if (line == "udp:echo:match:6869ff") IO.println(line) else IO.fail(line)
+  } yield ()

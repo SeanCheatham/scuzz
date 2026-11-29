@@ -1839,6 +1839,33 @@ grep -Fxq 'tcp:echo:match:6869ff' /tmp/tcp-echo-fuzz.out
 "$SCUZZ" check examples/tcp-echo
 python3 - <<'PY'
 from pathlib import Path
+text = Path("examples/udp-echo/src/Main.scuzz").read_text()
+if "Net.udpBind" not in text or "Net.udpSend" not in text or "Net.udpRecv" not in text or "Net.udpClose" not in text:
+    raise SystemExit("udp echo proof missing")
+if "6869ff" not in text or "127.0.0.1" not in text or "Net.udpRecv(sock, 16)" not in text:
+    raise SystemExit("udp echo bytes or host missing")
+if "example.com" in text or "https://" in text or "224." in text or "255.255.255.255" in text:
+    raise SystemExit("udp echo leaves loopback")
+raw = bytes.fromhex("6869ff")
+try:
+    raw.decode("utf-8")
+except UnicodeDecodeError:
+    pass
+else:
+    raise SystemExit("udp echo payload is valid UTF-8")
+if raw[-1] != 0xFF:
+    raise SystemExit("udp echo payload has no 0xFF")
+print("udp echo", len(raw))
+PY
+"$SCUZZ" run examples/udp-echo | tee /tmp/udp-echo.out
+grep -Fxq 'udp:echo:match:6869ff' /tmp/udp-echo.out
+"$SCUZZ" eval examples/udp-echo | tee /tmp/udp-echo-eval.out
+diff <(grep -vx ok /tmp/udp-echo.out) /tmp/udp-echo-eval.out
+"$SCUZZ" fuzz --iterations 0 examples/udp-echo | tee /tmp/udp-echo-fuzz.out
+grep -Fxq 'udp:echo:match:6869ff' /tmp/udp-echo-fuzz.out
+"$SCUZZ" check examples/udp-echo
+python3 - <<'PY'
+from pathlib import Path
 text = Path("examples/http-body/src/Main.scuzz").read_text()
 if "Net.httpGet" not in text or "Net.httpPost" not in text or "1048576" not in text:
     raise SystemExit("http body proof missing")
