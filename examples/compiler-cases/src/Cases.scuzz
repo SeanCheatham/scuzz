@@ -372,8 +372,72 @@ private def moduleSide(seed: Int, reverse: Bool): Bool =
 def moduleEvaluatedAndFormatted(seed: Int): Bool =
   if (moduleSide(seed % 6, false)) moduleSide(seed % 6, true) else false
 
+def behaviorSeeds(): List[Int] =
+  [0, 1, 2, 3, 4, 5, 20, 80, 100, 320, 321, 400, 405]
+
+private def behaviorPick(seed: Int): Int =
+  seed % 5
+
+private def behaviorTag(seed: Int): Int =
+  seed / 5 % 4
+
+private def behaviorValue(seed: Int): Int =
+  seed / 20 % 4
+
+private def behaviorExtra(seed: Int): Int =
+  seed / 80 % 4
+
+private def behaviorShift(seed: Int): Int =
+  seed / 320 % 4
+
+private def behaviorSmall(pick: Int): Int =
+  if (pick == 0) 1 else if (pick == 1) 1 else 0
+
+private def behaviorGuarded(pick: Int): Int =
+  if (pick > 1) if (pick == 2) 1 else if (pick == 4) 1 else 0 else 0
+
+private def behaviorWord(pick: Int): Int =
+  if (pick == 0) 1 else if (pick == 1) 1 else if (pick == 2) 1 else 0
+
+private def behaviorText(shift: Int, tag: Int, shown: Int, nested: String, closed: Int, small: Int, guarded: Int, side: Int, word: Int): String =
+  Str.concat("t:", Str.concat(Str.fromInt(shift), Str.concat(":f:", Str.concat(Str.fromInt(tag), Str.concat(":s:", Str.concat(Str.fromInt(shown), Str.concat(":n:", Str.concat(nested, Str.concat(":c:", Str.concat(Str.fromInt(closed), Str.concat(":o:", Str.concat(Str.fromInt(small), Str.concat(":g:", Str.concat(Str.fromInt(guarded), Str.concat(":b:1:d:", Str.concat(Str.fromInt(side), Str.concat(":w:", Str.concat(Str.fromInt(word), ":l:1"))))))))))))))))))
+
+private def behaviorModel(seed: Int): String =
+  for {
+    pick = behaviorPick(seed)
+    tag = behaviorTag(seed)
+    value = behaviorValue(seed)
+    extra = behaviorExtra(seed)
+    shift = behaviorShift(seed)
+    shown = shift + value + extra
+    nested = Str.concat(Str.fromInt(value), Str.fromInt(extra))
+    closed = shift + value + shift + extra
+  } yield behaviorText(shift, tag, shown, nested, closed, behaviorSmall(pick), behaviorGuarded(pick), pick, behaviorWord(pick))
+
+private def behaviorTemplate(): String =
+  "enum Side:\n  case Left(n: Int)\n  case Right(n: Int)\n\nenum Bit:\n  case Off\n  case On\n\nrecord Box[T](tag: Int, value: T)\n\ntrait Show[T]:\n  def render(extra: Int): Int\n\nimpl Show[Int] for Box:\n  def render(extra: Int): Int =\n    self.tag + self.value + extra\n\ndef run(): String =\n  for {\n    tag = @tag@\n    value = @value@\n    extra = @extra@\n    shift = @shift@\n    pick = @pick@\n    made = Box(tag, value)\n    box = made.copy(tag = shift)\n    shown = box.render(extra)\n    nested = s\"${s\"$value\"}$extra\"\n    step = (n: Int) => box.tag + value + n\n    closed = step(shift + extra)\n    small = pick match {\n      case 0 | 1 => 1\n      case _ => 0\n    }\n    guarded = pick match {\n      case 0 | 2 | 4 if pick > 1 => 1\n      case _ => 0\n    }\n    bit = (if (pick % 2 == 0) Bit.Off else Bit.On) match {\n      case Bit.Off | Bit.On => 1\n    }\n    side = (if (pick % 2 == 0) Side.Left(pick) else Side.Right(pick)) match {\n      case Side.Left(n) | Side.Right(n) => n\n    }\n    word = (pick match {\n      case 0 => \"a\"\n      case 1 => \"b\"\n      case 2 => \"x | y\"\n      case _ => \"c\"\n    }) match {\n      case \"a\" | \"b\" | \"x | y\" => 1\n      case _ => 0\n    }\n    flag = (pick % 2 == 0) match {\n      case false | true => 1\n    }\n  } yield s\"t:${box.tag}:f:${made.tag}:s:$shown:n:$nested:c:$closed:o:$small:g:$guarded:b:$bit:d:$side:w:$word:l:$flag\"\n"
+
+private def behaviorSource(seed: Int): String =
+  Str.replace(Str.replace(Str.replace(Str.replace(Str.replace(behaviorTemplate(), "@pick@", Str.fromInt(behaviorPick(seed))), "@tag@", Str.fromInt(behaviorTag(seed))), "@value@", Str.fromInt(behaviorValue(seed))), "@extra@", Str.fromInt(behaviorExtra(seed))), "@shift@", Str.fromInt(behaviorShift(seed)))
+
+def behaviorExported(seed: Int): Json =
+  Json.Obj([("seed", Json.Int(seed)), ("body", Json.Str(behaviorSource(seed))), ("result", Json.Str(behaviorModel(seed)))])
+
+def behaviorEvaluated(seed: Int): Bool =
+  for {
+    src = behaviorSource(seed)
+    program = Eval.load([("Main", src)])
+    got = Eval.show(Eval.callPure(program, "Main", "run", []))
+  } yield if (Check.check(src) == "[]") got == Eval.show(Value.VStr(behaviorModel(seed))) else false
+
 @main def main: IO[Unit] =
-  Json.stringify(Json.Arr(List.map(Cases.caseSeeds(), seed => Cases.exported(seed)))) match {
-    case Result.Ok(text) => IO.println(text)
-    case Result.Err(error) => IO.fail(error)
-  }
+  for {
+    _ <- Json.stringify(Json.Arr(List.map(Cases.caseSeeds(), seed => Cases.exported(seed)))) match {
+  case Result.Ok(text) => IO.println(text)
+  case Result.Err(error) => IO.fail(error)
+}
+    _ <- Json.stringify(Json.Arr(List.map(Cases.behaviorSeeds(), seed => Cases.behaviorExported(seed)))) match {
+  case Result.Ok(text) => IO.println(text)
+  case Result.Err(error) => IO.fail(error)
+}
+  } yield ()

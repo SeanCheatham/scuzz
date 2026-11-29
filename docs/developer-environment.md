@@ -292,6 +292,9 @@ This slice uses one bounded source generator.
 It checks 54 fixed cases across six source families, three input signs, and three expression depths.
 It compares evaluator and native output with an independent host model.
 It rejects invalid types and proves that the model rejects a wrong result when both engines agree.
+It also checks 13 behavior seeds.
+Those seeds cover nested interpolation, record copy, trait calls, closures, and or-patterns.
+The same host model supplies the expected line for evaluator output, native output, and compiled corpus replay.
 It runs 16-iteration search and mutation campaigns on the generated programs and the generator.
 The generator campaign derives its seed from the mutation sites in `Cases.evaluated`.
 Native subprocesses run outside simulation.

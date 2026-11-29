@@ -626,6 +626,8 @@ An exhaustive application check must retain every scheduler choice for exact rep
 
   Module cases check separate declarations with repeated names in both file orders. They check qualified generic types, imports, traits, and nested verification inputs. Regular CI compares evaluator and native output with an independent host model. It checks invalid types, formatter stability, search, mutation, and rejection of a shared wrong result. Native subprocesses stay in CI. Simulation stays hermetic.
 
+  Behavior cases cover nested interpolation, record copy, trait calls, closures, and or-patterns. Or-patterns cover Int, Bool, String, and enum values. A guard can reject one alternative and select the next arm. The host model computes each expected line from the seed. It does not parse the source. It does not call either engine. Evaluator output, native output, and compiled corpus replay use that line. A wrong result fails when both engines agree.
+
   These finite checks do not prove every program correct.
 
 - **Runtime undefined behavior checks.** The native CI slice runs the C IO and UI checks with UBSan. Compile and link with the undefined behavior check group. Stop at the first detected error. Reject a known signed overflow before the runtime checks. Missing support or disabled instrumentation fails the requested check. Keep binaries separate from the normal build.

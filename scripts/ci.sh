@@ -674,8 +674,9 @@ import sys
 cli = pathlib.Path(sys.argv[1]).resolve()
 root = pathlib.Path(sys.argv[2])
 rows = [json.loads(line) for line in (root / 'export.log').read_text().splitlines() if line.startswith('[')]
-assert len(rows) == 1
+assert len(rows) == 2
 cases = rows[0]
+behaviors = rows[1]
 assert len(cases) == 54 and len({c['seed'] for c in cases}) == 54
 assert {c['family'] for c in cases} == set(range(6))
 assert {c['input'] for c in cases} == {-8, 0, 8}
@@ -824,7 +825,92 @@ for label, actual in [('evaluator', ev), ('native', compiled)]:
 command(['fuzz', '--iterations', '0', mutant], 'mutant-campaign', success=False)
 rejected = json.loads((mutant / 'build/fuzz/summary.json').read_text())
 assert not rejected['fuzz']['ok'] and rejected['corpus']['failures'] == 1
-print('Generated compiler checks: 54 cases, six families, three input signs, three depths, invalid types and binding patterns, 12 module checks, evaluator/native models, search, mutation, and wrong-result rejection')
+
+# The host model does not parse source or call either execution engine.
+def behavior_reference(seed):
+    pick = seed % 5
+    tag = (seed // 5) % 4
+    value = (seed // 20) % 4
+    extra = (seed // 80) % 4
+    shift = (seed // 320) % 4
+    shown = shift + value + extra
+    nested = f'{value}{extra}'
+    closed = shift + value + shift + extra
+    small = 1 if pick in (0, 1) else 0
+    guarded = 1 if pick > 1 and pick in (2, 4) else 0
+    word = 1 if pick in (0, 1, 2) else 0
+    return f't:{shift}:f:{tag}:s:{shown}:n:{nested}:c:{closed}:o:{small}:g:{guarded}:b:1:d:{pick}:w:{word}:l:1'
+
+assert [c['seed'] for c in behaviors] == [0, 1, 2, 3, 4, 5, 20, 80, 100, 320, 321, 400, 405]
+
+def behavior_field(text, name):
+    body = text if text.startswith(':') else f':{text}'
+    return body.split(f':{name}:', 1)[1].split(':', 1)[0]
+
+expected_lines = [behavior_reference(c['seed']) for c in behaviors]
+assert {int(behavior_field(line, 'd')) for line in expected_lines} == set(range(5))
+assert any(behavior_field(line, 't') != behavior_field(line, 'f') for line in expected_lines)
+assert any(behavior_field(line, 'n') == '11' for line in expected_lines)
+assert any(behavior_field(line, 'g') == '1' for line in expected_lines)
+assert any(behavior_field(line, 'g') == '0' for line in expected_lines)
+assert any(behavior_field(line, 'w') == '1' for line in expected_lines)
+assert any(behavior_field(line, 'w') == '0' for line in expected_lines)
+
+behavior = root / 'behavior'
+(behavior / 'src').mkdir(parents=True)
+(behavior / 'scuzz.toml').write_text('[package]\nname="generated"\n')
+behavior_main = []
+behavior_claims = []
+behavior_expected = ''
+for i, case in enumerate(behaviors):
+    value = behavior_reference(case['seed'])
+    assert case['result'] == value, case
+    assert 's"${s"$value"}$extra"' in case['body']
+    assert '.copy(tag = shift)' in case['body']
+    assert 'case 0 | 1 =>' in case['body']
+    assert 'case Bit.Off | Bit.On =>' in case['body']
+    assert 'case Side.Left(n) | Side.Right(n) =>' in case['body']
+    assert 'case "a" | "b" | "x | y" =>' in case['body']
+    assert 'case false | true =>' in case['body']
+    (behavior / f'src/Case{i}.scuzz').write_text(case['body'])
+    behavior_main.append(f'    _ <- IO.println(Case{i}.run())')
+    behavior_claims.append(f'oracle behavior{i}(): Bool =\n  Case{i}.run() == {json.dumps(value)}\n')
+    behavior_expected += value + '\n'
+(behavior / 'src/Main.scuzz').write_text('@main def main: IO[Unit] =\n  for {\n' + '\n'.join(behavior_main) + '\n  } yield ()\n')
+(behavior / 'behavior.scuzz_verify').write_text('\n'.join(behavior_claims))
+command(['fmt', behavior], 'behavior-format')
+command(['check', behavior], 'behavior-check')
+require_output(command(['eval', behavior], 'behavior-eval').stdout, behavior_expected, 'behavior evaluator model')
+require_output(native(behavior, 'behavior'), behavior_expected, 'behavior native model')
+command(['fuzz', '--iterations', '0', behavior], 'behavior-replay')
+behavior_summary = json.loads((behavior / 'build/fuzz/summary.json').read_text())
+assert behavior_summary['fuzz']['ok']
+compiled_replay = [row for row in behavior_summary['scope']['workloads'] if row['required'] and row['engine'] == 'compiled' and row['status'] == 'passed']
+assert compiled_replay, behavior_summary['scope']['workloads']
+
+behavior_mutant = root / 'behavior-mutant'
+(behavior_mutant / 'src').mkdir(parents=True)
+(behavior_mutant / 'scuzz.toml').write_text('[package]\nname="generated"\n')
+mutated = behaviors[0]['body'].replace('yield s"t:', 'yield s"bad:', 1)
+assert mutated != behaviors[0]['body']
+(behavior_mutant / 'src/Case0.scuzz').write_text(mutated)
+(behavior_mutant / 'src/Main.scuzz').write_text('@main def main: IO[Unit] =\n  IO.println(Case0.run())\n')
+(behavior_mutant / 'behavior.scuzz_verify').write_text(behavior_claims[0])
+command(['fmt', behavior_mutant], 'behavior-mutant-format')
+behavior_ev = command(['eval', behavior_mutant], 'behavior-mutant-eval').stdout
+behavior_native = native(behavior_mutant, 'behavior-mutant')
+assert behavior_ev == behavior_native
+for label, actual in [('evaluator', behavior_ev), ('native', behavior_native)]:
+    try:
+        require_output(actual, behavior_reference(behaviors[0]['seed']) + '\n', label)
+    except AssertionError:
+        pass
+    else:
+        raise AssertionError(f'{label}: model accepts a wrong behavior result')
+command(['fuzz', '--iterations', '0', behavior_mutant], 'behavior-mutant-replay', success=False)
+behavior_rejected = json.loads((behavior_mutant / 'build/fuzz/summary.json').read_text())
+assert not behavior_rejected['fuzz']['ok'] and behavior_rejected['corpus']['failures'] == 1
+print('Generated compiler checks: 54 cases, six families, three input signs, three depths, invalid types and binding patterns, 12 module checks, 13 behavior seeds, evaluator/native models, compiled replay, search, mutation, and wrong-result rejection')
 PY_CASES
   mkdir -p "$cases_dir/generator/src"
   cp examples/compiler-cases/src/*.scuzz "$cases_dir/generator/src/"
