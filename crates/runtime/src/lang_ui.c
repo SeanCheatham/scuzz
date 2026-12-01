@@ -51,108 +51,194 @@ static void fill_cfg(SzUiConfig *cfg, int width, int height) {
 /* --- View builders ------------------------------------------------------- */
 
 SzView *sz_lang_view_text(SzString *text) {
-  return sz_view_text(text ? sz_string_cstr(text) : "");
+  SzView *view = sz_view_text(text ? sz_string_cstr(text) : "");
+  sz_view_set_graph_n(view, "View.text", 0, 1, sz_view_graph_string(text));
+  return view;
 }
 
 SzView *sz_lang_view_button(SzString *label, SzViewTapFn tap, void *env) {
-  return sz_view_button(label ? sz_string_cstr(label) : "", tap, env);
+  SzView *view = sz_view_button(label ? sz_string_cstr(label) : "", tap, env);
+  sz_view_set_graph_n(view, "View.button", 0, 2, sz_view_graph_string(label),
+                      sz_view_graph_handle());
+  return view;
 }
 
 SzView *sz_lang_view_icon_button(SzString *label, SzViewTapFn tap, void *env) {
-  return sz_view_icon_button(label ? sz_string_cstr(label) : "", tap, env);
+  SzView *view = sz_view_icon_button(label ? sz_string_cstr(label) : "", tap, env);
+  sz_view_set_graph_n(view, "View.iconButton", 0, 2, sz_view_graph_string(label),
+                      sz_view_graph_handle());
+  return view;
 }
 
 SzView *sz_lang_view_fab(SzString *label, SzViewTapFn tap, void *env) {
-  return sz_view_fab(label ? sz_string_cstr(label) : "", tap, env);
+  SzView *view = sz_view_fab(label ? sz_string_cstr(label) : "", tap, env);
+  sz_view_set_graph_n(view, "View.fab", 0, 2, sz_view_graph_string(label),
+                      sz_view_graph_handle());
+  return view;
 }
 
 SzView *sz_lang_view_outlined_button(SzString *label, SzViewTapFn tap,
                                     void *env) {
-  return sz_view_outlined_button(label ? sz_string_cstr(label) : "", tap, env);
+  SzView *view = sz_view_outlined_button(label ? sz_string_cstr(label) : "", tap, env);
+  sz_view_set_graph_n(view, "View.outlinedButton", 0, 2, sz_view_graph_string(label),
+                      sz_view_graph_handle());
+  return view;
 }
 
 SzView *sz_lang_view_text_button(SzString *label, SzViewTapFn tap, void *env) {
-  return sz_view_text_button(label ? sz_string_cstr(label) : "", tap, env);
+  SzView *view = sz_view_text_button(label ? sz_string_cstr(label) : "", tap, env);
+  sz_view_set_graph_n(view, "View.textButton", 0, 2, sz_view_graph_string(label),
+                      sz_view_graph_handle());
+  return view;
 }
 
 SzView *sz_lang_view_action_text(const SzText *text, SzViewTapFn tap, void *env) {
-  return sz_view_action_text(text, tap, env);
+  SzView *view = sz_view_action_text(text, tap, env);
+  sz_view_set_graph_n(view, "View.actionText", 0, 2, sz_view_graph_handle(),
+                      sz_view_graph_handle());
+  return view;
 }
 
-SzView *sz_lang_view_vertical_divider(void) { return sz_view_vertical_divider(); }
+SzView *sz_lang_view_vertical_divider(void) {
+  SzView *view = sz_view_vertical_divider();
+  sz_view_set_graph_n(view, "View.verticalDivider", 0, 0);
+  return view;
+}
 
 SzView *sz_lang_view_checkbox(SzSignalInt *sig, SzString *label) {
-  return sz_view_checkbox(sig, label ? sz_string_cstr(label) : "");
+  SzView *view = sz_view_checkbox(sig, label ? sz_string_cstr(label) : "");
+  sz_view_set_graph_n(view, "View.checkbox", 0, 2, sz_view_graph_handle(),
+                      sz_view_graph_string(label));
+  return view;
 }
 
 SzView *sz_lang_view_radio(SzSignalInt *sig, int64_t value, SzString *label) {
-  return sz_view_radio(sig, value, label ? sz_string_cstr(label) : "");
+  SzView *view = sz_view_radio(sig, value, label ? sz_string_cstr(label) : "");
+  sz_view_set_graph_n(view, "View.radio", 0, 3, sz_view_graph_handle(),
+                      sz_view_graph_i64(value), sz_view_graph_string(label));
+  return view;
 }
 
 SzView *sz_lang_view_slider(SzSignalInt *sig, SzString *label, int64_t minimum, int64_t maximum, int64_t step) {
-  return sz_view_slider(sig, sz_string_cstr(label), minimum, maximum, step);
+  SzView *view = sz_view_slider(sig, sz_string_cstr(label), minimum, maximum, step);
+  sz_view_set_graph_n(view, "View.slider", 0, 5, sz_view_graph_handle(),
+                      sz_view_graph_string(label), sz_view_graph_i64(minimum),
+                      sz_view_graph_i64(maximum), sz_view_graph_i64(step));
+  return view;
 }
 
 SzView *sz_lang_view_progress(SzSignalInt *sig, SzString *label) {
-  return sz_view_progress(sig, sz_string_cstr(label));
+  SzView *view = sz_view_progress(sig, sz_string_cstr(label));
+  sz_view_set_graph_n(view, "View.progress", 0, 2, sz_view_graph_handle(),
+                      sz_view_graph_string(label));
+  return view;
 }
 
 SzView *sz_lang_view_circular_progress(SzSignalInt *sig, SzString *label) {
-  return sz_view_circular_progress(sig, sz_string_cstr(label));
+  SzView *view = sz_view_circular_progress(sig, sz_string_cstr(label));
+  sz_view_set_graph_n(view, "View.circularProgress", 0, 2, sz_view_graph_handle(),
+                      sz_view_graph_string(label));
+  return view;
 }
 
 SzView *sz_lang_view_busy(SzSignalInt *value, SzSignalInt *mode, SzString *label) {
-  return sz_view_busy(value, mode, label ? sz_string_cstr(label) : "");
+  SzView *view = sz_view_busy(value, mode, label ? sz_string_cstr(label) : "");
+  sz_view_set_graph_n(view, "View.busy", 0, 3, sz_view_graph_handle(),
+                      sz_view_graph_handle(), sz_view_graph_string(label));
+  return view;
 }
 
 SzView *sz_lang_view_avatar(SzString *label) {
-  return sz_view_avatar(label ? sz_string_cstr(label) : "");
+  SzView *view = sz_view_avatar(label ? sz_string_cstr(label) : "");
+  sz_view_set_graph_n(view, "View.avatar", 0, 1, sz_view_graph_string(label));
+  return view;
 }
 
 SzView *sz_lang_view_switch(SzSignalInt *sig, SzString *label) {
-  return sz_view_switch(sig, label ? sz_string_cstr(label) : "");
+  SzView *view = sz_view_switch(sig, label ? sz_string_cstr(label) : "");
+  sz_view_set_graph_n(view, "View.switch", 0, 2, sz_view_graph_handle(),
+                      sz_view_graph_string(label));
+  return view;
 }
 
 SzView *sz_lang_view_chip(SzSignalInt *sig, SzString *label) {
-  return sz_view_chip(sig, label ? sz_string_cstr(label) : "");
+  SzView *view = sz_view_chip(sig, label ? sz_string_cstr(label) : "");
+  sz_view_set_graph_n(view, "View.chip", 0, 2, sz_view_graph_handle(),
+                      sz_view_graph_string(label));
+  return view;
 }
 
 SzView *sz_lang_view_filter_chip(SzSignalInt *sig, SzString *label) {
-  return sz_view_filter_chip(sig, label ? sz_string_cstr(label) : "");
+  SzView *view = sz_view_filter_chip(sig, label ? sz_string_cstr(label) : "");
+  sz_view_set_graph_n(view, "View.filterChip", 0, 2, sz_view_graph_handle(),
+                      sz_view_graph_string(label));
+  return view;
 }
 
 SzView *sz_lang_view_choice_chip(SzSignalInt *sig, int64_t value,
                                 SzString *label) {
-  return sz_view_choice_chip(sig, value, label ? sz_string_cstr(label) : "");
+  SzView *view = sz_view_choice_chip(sig, value, label ? sz_string_cstr(label) : "");
+  sz_view_set_graph_n(view, "View.choiceChip", 0, 3, sz_view_graph_handle(),
+                      sz_view_graph_i64(value), sz_view_graph_string(label));
+  return view;
 }
 
 SzView *sz_lang_view_action_chip(SzString *label, SzViewTapFn tap, void *env) {
-  return sz_view_action_chip(label ? sz_string_cstr(label) : "", tap, env);
+  SzView *view = sz_view_action_chip(label ? sz_string_cstr(label) : "", tap, env);
+  sz_view_set_graph_n(view, "View.actionChip", 0, 2, sz_view_graph_string(label),
+                      sz_view_graph_handle());
+  return view;
 }
 
 SzView *sz_lang_view_input_chip(SzSignalInt *sig, SzString *label) {
-  return sz_view_input_chip(sig, label ? sz_string_cstr(label) : "");
+  SzView *view = sz_view_input_chip(sig, label ? sz_string_cstr(label) : "");
+  sz_view_set_graph_n(view, "View.inputChip", 0, 2, sz_view_graph_handle(),
+                      sz_view_graph_string(label));
+  return view;
 }
 
 SzView *sz_lang_view_list_tile(SzString *title, SzView *trailing) {
-  return sz_view_list_tile(title ? sz_string_cstr(title) : "", trailing);
+  SzView *view = sz_view_list_tile(title ? sz_string_cstr(title) : "", trailing);
+  if (trailing)
+    sz_view_set_graph_n(view, "View.listTile", 0, 2, sz_view_graph_string(title),
+                        sz_view_graph_view(trailing));
+  else
+    sz_view_set_graph_n(view, "View.listTile", 0, 1, sz_view_graph_string(title));
+  return view;
 }
 
 SzView *sz_lang_view_checkbox_list_tile(SzSignalInt *sig, SzString *title) {
-  return sz_view_checkbox_list_tile(sig, title ? sz_string_cstr(title) : "");
+  SzView *view = sz_view_checkbox_list_tile(sig, title ? sz_string_cstr(title) : "");
+  sz_view_set_graph_n(view, "View.checkboxListTile", 0, 2, sz_view_graph_handle(),
+                      sz_view_graph_string(title));
+  return view;
 }
 
 SzView *sz_lang_view_switch_list_tile(SzSignalInt *sig, SzString *title) {
-  return sz_view_switch_list_tile(sig, title ? sz_string_cstr(title) : "");
+  SzView *view = sz_view_switch_list_tile(sig, title ? sz_string_cstr(title) : "");
+  sz_view_set_graph_n(view, "View.switchListTile", 0, 2, sz_view_graph_handle(),
+                      sz_view_graph_string(title));
+  return view;
 }
 
 SzView *sz_lang_view_radio_list_tile(SzSignalInt *sig, int64_t value,
                                     SzString *title) {
-  return sz_view_radio_list_tile(sig, value, title ? sz_string_cstr(title) : "");
+  SzView *view = sz_view_radio_list_tile(sig, value, title ? sz_string_cstr(title) : "");
+  sz_view_set_graph_n(view, "View.radioListTile", 0, 3, sz_view_graph_handle(),
+                      sz_view_graph_i64(value), sz_view_graph_string(title));
+  return view;
 }
 
 SzView *sz_lang_view_select(SzSignalInt *sig, SzString *label, SzSignalList *choices, SzSignalStr *text) {
-  return sz_view_select(sig, sz_string_cstr(label), choices, text);
+  SzView *view = sz_view_select(sig, sz_string_cstr(label), choices, text);
+  if (text)
+    sz_view_set_graph_n(view, "View.select", 0, 4, sz_view_graph_handle(),
+                        sz_view_graph_string(label), sz_view_graph_handle(),
+                        sz_view_graph_handle());
+  else
+    sz_view_set_graph_n(view, "View.select", 0, 3, sz_view_graph_handle(),
+                        sz_view_graph_string(label), sz_view_graph_handle());
+  return view;
 }
 
 SzView *sz_lang_view_segmented(SzSignalInt *sig, SzString *label, SzList *choices) {
@@ -164,179 +250,363 @@ SzView *sz_lang_view_segmented(SzSignalInt *sig, SzString *label, SzList *choice
     labels[i++] = sz_string_cstr(cell->head);
   SzView *view = sz_view_segmented(sig, sz_string_cstr(label), labels, (int)count);
   sz_free(labels);
+  sz_view_set_graph_n(view, "View.segmented", 0, 3, sz_view_graph_handle(),
+                      sz_view_graph_string(label), sz_view_graph_list(choices));
   return view;
 }
 
 SzView *sz_lang_view_badge(SzSignalInt *sig, SzView *child) {
-  return sz_view_badge(sig, child);
+  SzView *view = sz_view_badge(sig, child);
+  sz_view_set_graph_n(view, "View.badge", 0, 2, sz_view_graph_handle(),
+                      sz_view_graph_view(child));
+  return view;
 }
 
 SzView *sz_lang_view_section(SzString *id, SzString *title, SzView *child) {
-  return sz_view_section(id ? sz_string_cstr(id) : "", title ? sz_string_cstr(title) : "", child);
+  SzView *view = sz_view_section(id ? sz_string_cstr(id) : "",
+                                title ? sz_string_cstr(title) : "", child);
+  sz_view_set_graph_n(view, "View.section", 0, 3, sz_view_graph_string(id),
+                      sz_view_graph_string(title), sz_view_graph_view(child));
+  return view;
 }
 
 SzView *sz_lang_view_index_book(SzSignalInt *selected, SzView *sections) {
-  return sz_view_index_book(selected, sections);
+  SzView *column = sz_view_column_graph(sections);
+  SzView *view = sz_view_index_book(selected, sections);
+  sz_view_set_graph_n(view, "View.indexBook", 0, 2, sz_view_graph_handle(), column);
+  return view;
 }
 
 SzView *sz_lang_view_app_shell(SzView *bar, SzView *body) {
-  return sz_view_app_shell(bar, body);
+  SzView *view = sz_view_app_shell(bar, body);
+  sz_view_set_graph_n(view, "View.appShell", 0, 2, sz_view_graph_view(bar),
+                      sz_view_graph_view(body));
+  return view;
 }
 
 SzView *sz_lang_view_app_bar(SzView *title, SzView *actions) {
-  return sz_view_app_bar(title, actions);
+  SzView *view = sz_view_app_bar(title, actions);
+  sz_view_set_graph_n(view, "View.appBar", 0, 2, sz_view_graph_view(title),
+                      sz_view_graph_view(actions));
+  return view;
 }
 
 SzView *sz_lang_view_tabs(SzSignalInt *selected, SzView *sections) {
-  return sz_view_tabs(selected, sections);
+  SzView *column = sz_view_column_graph(sections);
+  SzView *view = sz_view_tabs(selected, sections);
+  sz_view_set_graph_n(view, "View.tabs", 0, 2, sz_view_graph_handle(), column);
+  return view;
 }
 
-SzView *sz_lang_view_card(SzView *child) { return sz_view_card(child); }
+SzView *sz_lang_view_card(SzView *child) {
+  SzView *view = sz_view_card(child);
+  sz_view_set_graph_n(view, "View.card", 0, 1, sz_view_graph_view(child));
+  return view;
+}
 
 SzView *sz_lang_view_tooltip(SzString *message, SzView *child) {
-  return sz_view_tooltip(message ? sz_string_cstr(message) : "", child);
+  SzView *view = sz_view_tooltip(message ? sz_string_cstr(message) : "", child);
+  sz_view_set_graph_n(view, "View.tooltip", 0, 2, sz_view_graph_string(message),
+                      sz_view_graph_view(child));
+  return view;
 }
 
 SzView *sz_lang_view_on_secondary(SzView *child, SzViewTapFn tap, void *env) {
-  return sz_view_on_secondary(child, tap, env);
+  SzView *view = sz_view_on_secondary(child, tap, env);
+  sz_view_set_graph_n(view, "View.onSecondary", 0, 2, sz_view_graph_view(child),
+                      sz_view_graph_handle());
+  return view;
 }
 
 SzView *sz_lang_view_focus_group(SzView *child) {
-  return sz_view_focus_group(child);
+  SzView *view = sz_view_focus_group(child);
+  sz_view_set_graph_n(view, "View.focusGroup", 0, 1, sz_view_graph_view(child));
+  return view;
 }
 
 SzView *sz_lang_view_placeholder(SzView *child) {
-  return sz_view_placeholder(child);
+  SzView *view = sz_view_placeholder(child);
+  sz_view_set_graph_n(view, "View.placeholder", 0, 1, sz_view_graph_view(child));
+  return view;
 }
 
 SzView *sz_lang_view_radio_group(SzString *label, SzView *child) {
-  return sz_view_radio_group(label ? sz_string_cstr(label) : "", child);
+  SzView *view = sz_view_radio_group(label ? sz_string_cstr(label) : "", child);
+  sz_view_set_graph_n(view, "View.radioGroup", 0, 2, sz_view_graph_string(label),
+                      sz_view_graph_view(child));
+  return view;
 }
 
 SzView *sz_lang_view_semantics(SzString *label, SzView *child) {
-  return sz_view_semantics(label ? sz_string_cstr(label) : "", child);
+  SzView *view = sz_view_semantics(label ? sz_string_cstr(label) : "", child);
+  sz_view_set_graph_n(view, "View.semantics", 0, 2, sz_view_graph_string(label),
+                      sz_view_graph_view(child));
+  return view;
 }
 
 SzView *sz_lang_view_merge_semantics(SzString *label, SzView *child) {
-  return sz_view_merge_semantics(label ? sz_string_cstr(label) : "", child);
+  SzView *view = sz_view_merge_semantics(label ? sz_string_cstr(label) : "", child);
+  sz_view_set_graph_n(view, "View.mergeSemantics", 0, 2, sz_view_graph_string(label),
+                      sz_view_graph_view(child));
+  return view;
 }
 
 SzView *sz_lang_view_ink_well(SzString *label, SzViewTapFn tap, void *env,
                              SzView *child) {
-  return sz_view_ink_well(label ? sz_string_cstr(label) : "", tap, env, child);
+  SzView *view = sz_view_ink_well(label ? sz_string_cstr(label) : "", tap, env, child);
+  sz_view_set_graph_n(view, "View.inkWell", 0, 3, sz_view_graph_string(label),
+                      sz_view_graph_handle(), sz_view_graph_view(child));
+  return view;
 }
 
 SzView *sz_lang_view_visibility(SzSignalInt *sig, SzView *child) {
-  return sz_view_visibility(sig, child);
+  SzView *view = sz_view_visibility(sig, child);
+  sz_view_set_graph_n(view, "View.visibility", 0, 2, sz_view_graph_handle(),
+                      sz_view_graph_view(child));
+  return view;
 }
 
 SzView *sz_lang_view_offstage(SzSignalInt *sig, SzView *child) {
-  return sz_view_offstage(sig, child);
+  SzView *view = sz_view_offstage(sig, child);
+  sz_view_set_graph_n(view, "View.offstage", 0, 2, sz_view_graph_handle(),
+                      sz_view_graph_view(child));
+  return view;
 }
 
 SzView *sz_lang_view_unconstrained_box(SzView *child) {
-  return sz_view_unconstrained_box(child);
+  SzView *view = sz_view_unconstrained_box(child);
+  sz_view_set_graph_n(view, "View.unconstrainedBox", 0, 1, sz_view_graph_view(child));
+  return view;
 }
 
-SzView *sz_lang_view_divider(void) { return sz_view_divider(); }
+SzView *sz_lang_view_divider(void) {
+  SzView *view = sz_view_divider();
+  sz_view_set_graph_n(view, "View.divider", 0, 0);
+  return view;
+}
 
 SzView *sz_lang_view_expansion_tile(SzSignalInt *sig, SzString *title,
                                    SzView *child) {
-  return sz_view_expansion_tile(sig, title ? sz_string_cstr(title) : "", child);
+  SzView *view = sz_view_expansion_tile(sig, title ? sz_string_cstr(title) : "", child);
+  sz_view_set_graph_n(view, "View.expansionTile", 0, 3, sz_view_graph_handle(),
+                      sz_view_graph_string(title), sz_view_graph_view(child));
+  return view;
 }
 
-SzView *sz_lang_view_column(void) { return sz_view_column(); }
+SzView *sz_lang_view_column(void) {
+  SzView *view = sz_view_column();
+  sz_view_set_graph_n(view, "View.column", 1, 0);
+  return view;
+}
 
-SzView *sz_lang_view_row(void) { return sz_view_row(); }
+SzView *sz_lang_view_row(void) {
+  SzView *view = sz_view_row();
+  sz_view_set_graph_n(view, "View.row", 1, 0);
+  return view;
+}
 
-SzView *sz_lang_view_wrap(void) { return sz_view_wrap(); }
-SzView *sz_lang_view_breadcrumb(void) { return sz_view_breadcrumb(); }
-SzView *sz_lang_view_grid(int64_t cols) { return sz_view_grid((int)cols); }
+SzView *sz_lang_view_wrap(void) {
+  SzView *view = sz_view_wrap();
+  sz_view_set_graph_n(view, "View.wrap", 1, 0);
+  return view;
+}
+
+SzView *sz_lang_view_breadcrumb(void) {
+  SzView *view = sz_view_breadcrumb();
+  sz_view_set_graph_n(view, "View.breadcrumb", 1, 0);
+  return view;
+}
+
+SzView *sz_lang_view_grid(int64_t cols) {
+  SzView *view = sz_view_grid((int)cols);
+  sz_view_set_graph_n(view, "View.grid", 2, 1, sz_view_graph_i64(cols));
+  return view;
+}
+
 SzView *sz_lang_view_auto_grid(int64_t min_width) {
   int width = min_width < 1 ? 1 : min_width > INT_MAX ? INT_MAX : (int)min_width;
-  return sz_view_auto_grid(width);
+  SzView *view = sz_view_auto_grid(width);
+  sz_view_set_graph_n(view, "View.autoGrid", 2, 1, sz_view_graph_i64(min_width));
+  return view;
 }
 
-SzView *sz_lang_view_stack(void) { return sz_view_stack(); }
+SzView *sz_lang_view_stack(void) {
+  SzView *view = sz_view_stack();
+  sz_view_set_graph_n(view, "View.stack", 1, 0);
+  return view;
+}
 
-SzView *sz_lang_view_each(SzSignalList *sig) { return sz_view_each(sig); }
+SzView *sz_lang_view_each(SzSignalList *sig) {
+  SzView *view = sz_view_each(sig);
+  sz_view_set_graph_n(view, "View.each", 0, 1, sz_view_graph_handle());
+  return view;
+}
+
 SzView *sz_lang_view_each_map(SzSignalList *sig, SzViewEachFn fn, void *env) {
-  return sz_view_each_map(sig, fn, env);
+  SzView *view = sz_view_each_map(sig, fn, env);
+  sz_view_set_graph_n(view, "View.each", 0, 2, sz_view_graph_handle(),
+                      sz_view_graph_handle());
+  return view;
 }
 
-SzView *sz_lang_view_scroll(SzView *child) { return sz_view_scroll(child); }
-SzView *sz_lang_view_scroll_h(SzView *child) { return sz_view_scroll_h(child); }
+SzView *sz_lang_view_scroll(SzView *child) {
+  SzView *view = sz_view_scroll(child);
+  sz_view_set_graph_n(view, "View.scroll", 0, 1, sz_view_graph_view(child));
+  return view;
+}
+
+SzView *sz_lang_view_scroll_h(SzView *child) {
+  SzView *view = sz_view_scroll_h(child);
+  sz_view_set_graph_n(view, "View.scrollH", 0, 1, sz_view_graph_view(child));
+  return view;
+}
+
 SzView *sz_lang_view_expanded(int64_t weight, SzView *child) {
-  return sz_view_expanded(weight, child);
+  SzView *view = sz_view_expanded(weight, child);
+  sz_view_set_graph_n(view, "View.expanded", 0, 2, sz_view_graph_i64(weight),
+                      sz_view_graph_view(child));
+  return view;
 }
-SzView *sz_lang_view_center(SzView *child) { return sz_view_center(child); }
+
+SzView *sz_lang_view_center(SzView *child) {
+  SzView *view = sz_view_center(child);
+  sz_view_set_graph_n(view, "View.center", 0, 1, sz_view_graph_view(child));
+  return view;
+}
+
 SzView *sz_lang_view_positioned(int64_t x, int64_t y, SzView *child) {
-  return sz_view_positioned((int)x, (int)y, child);
+  SzView *view = sz_view_positioned((int)x, (int)y, child);
+  sz_view_set_graph_n(view, "View.positioned", 0, 3, sz_view_graph_i64(x),
+                      sz_view_graph_i64(y), sz_view_graph_view(child));
+  return view;
 }
+
 SzView *sz_lang_view_padding(int64_t pad, SzView *child) {
-  return sz_view_padding((int)pad, child);
+  SzView *view = sz_view_padding((int)pad, child);
+  sz_view_set_graph_n(view, "View.padding", 0, 2, sz_view_graph_i64(pad),
+                      sz_view_graph_view(child));
+  return view;
 }
+
 SzView *sz_lang_view_sized(int64_t w, int64_t h, SzView *child) {
-  return sz_view_sized((int)w, (int)h, child);
+  SzView *view = sz_view_sized((int)w, (int)h, child);
+  sz_view_set_graph_n(view, "View.sized", 0, 3, sz_view_graph_i64(w),
+                      sz_view_graph_i64(h), sz_view_graph_view(child));
+  return view;
 }
+
 SzView *sz_lang_view_min_size(int64_t w, int64_t h, SzView *child) {
-  return sz_view_min_size((int)w, (int)h, child);
+  SzView *view = sz_view_min_size((int)w, (int)h, child);
+  sz_view_set_graph_n(view, "View.minSize", 0, 3, sz_view_graph_i64(w),
+                      sz_view_graph_i64(h), sz_view_graph_view(child));
+  return view;
 }
 
 SzView *sz_lang_view_max_size(int64_t w, int64_t h, SzView *child) {
-  return sz_view_max_size((int)w, (int)h, child);
+  SzView *view = sz_view_max_size((int)w, (int)h, child);
+  sz_view_set_graph_n(view, "View.maxSize", 0, 3, sz_view_graph_i64(w),
+                      sz_view_graph_i64(h), sz_view_graph_view(child));
+  return view;
 }
+
 SzView *sz_lang_view_theme(const SzTheme *theme, SzView *child) {
-  return sz_view_theme(theme, child);
+  SzView *view = sz_view_theme(theme, child);
+  sz_view_set_graph_n(view, "View.theme", 0, 2, sz_view_graph_handle(),
+                      sz_view_graph_view(child));
+  return view;
 }
+
 SzView *sz_lang_view_text_color(int64_t argb, SzView *child) {
-  return sz_view_text_color((uint32_t)argb, child);
+  SzView *view = sz_view_text_color((uint32_t)argb, child);
+  sz_view_set_graph_n(view, "View.textColor", 0, 2, sz_view_graph_i64(argb),
+                      sz_view_graph_view(child));
+  return view;
 }
+
 SzView *sz_lang_view_font_size(int64_t n, SzView *child) {
-  return sz_view_font_size((int)n, child);
+  SzView *view = sz_view_font_size((int)n, child);
+  sz_view_set_graph_n(view, "View.fontSize", 0, 2, sz_view_graph_i64(n),
+                      sz_view_graph_view(child));
+  return view;
 }
+
 SzView *sz_lang_view_background(int64_t argb, SzView *child) {
-  return sz_view_background((uint32_t)argb, child);
+  SzView *view = sz_view_background((uint32_t)argb, child);
+  sz_view_set_graph_n(view, "View.background", 0, 2, sz_view_graph_i64(argb),
+                      sz_view_graph_view(child));
+  return view;
 }
+
 SzView *sz_lang_view_aspect_ratio(int64_t rw, int64_t rh, SzView *child) {
-  return sz_view_aspect_ratio((int)rw, (int)rh, child);
+  SzView *view = sz_view_aspect_ratio((int)rw, (int)rh, child);
+  sz_view_set_graph_n(view, "View.aspectRatio", 0, 3, sz_view_graph_i64(rw),
+                      sz_view_graph_i64(rh), sz_view_graph_view(child));
+  return view;
 }
+
 SzView *sz_lang_view_fraction(int64_t wpct, int64_t hpct, SzView *child) {
-  return sz_view_fraction((int)wpct, (int)hpct, child);
+  SzView *view = sz_view_fraction((int)wpct, (int)hpct, child);
+  sz_view_set_graph_n(view, "View.fraction", 0, 3, sz_view_graph_i64(wpct),
+                      sz_view_graph_i64(hpct), sz_view_graph_view(child));
+  return view;
 }
 
 SzView *sz_lang_view_text_field(SzSignalStr *text, SzString *placeholder) {
-  return sz_view_text_field(text, placeholder ? sz_string_cstr(placeholder) : "");
+  SzView *view = sz_view_text_field(text, placeholder ? sz_string_cstr(placeholder) : "");
+  sz_view_set_graph_n(view, "View.textField", 0, 2, sz_view_graph_handle(),
+                      sz_view_graph_string(placeholder));
+  return view;
 }
 
 SzView *sz_lang_view_editor(SzSignalStr *text) {
-  return sz_view_editor(text);
+  SzView *view = sz_view_editor(text);
+  sz_view_set_graph_n(view, "View.editor", 0, 1, sz_view_graph_handle());
+  return view;
 }
 
 SzView *sz_lang_view_split(SzSignalInt *frac, SzString *label, SzView *start, SzView *end) {
-  return sz_view_split(frac, sz_string_cstr(label), start, end);
+  SzView *view = sz_view_split(frac, sz_string_cstr(label), start, end);
+  sz_view_set_graph_n(view, "View.split", 0, 4, sz_view_graph_handle(),
+                      sz_view_graph_string(label), sz_view_graph_view(start),
+                      sz_view_graph_view(end));
+  return view;
 }
 
 SzView *sz_lang_view_overlay(SzSignalInt *open, SzString *label, SzView *child) {
-  return sz_view_overlay(open, sz_string_cstr(label), child);
+  SzView *view = sz_view_overlay(open, sz_string_cstr(label), child);
+  sz_view_set_graph_n(view, "View.overlay", 0, 3, sz_view_graph_handle(),
+                      sz_view_graph_string(label), sz_view_graph_view(child));
+  return view;
 }
 
 SzView *sz_lang_view_icon(int64_t glyph, int64_t argb) {
-  return sz_view_icon((char)glyph, (uint32_t)argb);
+  SzView *view = sz_view_icon((char)glyph, (uint32_t)argb);
+  sz_view_set_graph_n(view, "View.icon", 0, 2, sz_view_graph_i64(glyph),
+                      sz_view_graph_i64(argb));
+  return view;
 }
 
 SzView *sz_lang_view_image(SzImage *image, SzString *label) {
-  return sz_view_image(image, label ? sz_string_cstr(label) : "");
+  SzView *view = sz_view_image(image, label ? sz_string_cstr(label) : "");
+  sz_view_set_graph_n(view, "View.image", 0, 2, sz_view_graph_handle(),
+                      sz_view_graph_string(label));
+  return view;
 }
 
 SzView *sz_lang_view_link(SzString *label, SzString *route) {
-  return sz_view_link(label ? sz_string_cstr(label) : "",
-                      route ? sz_string_cstr(route) : "");
+  SzView *view = sz_view_link(label ? sz_string_cstr(label) : "",
+                              route ? sz_string_cstr(route) : "");
+  sz_view_set_graph_n(view, "View.link", 0, 2, sz_view_graph_string(label),
+                      sz_view_graph_string(route));
+  return view;
 }
 
 SzView *sz_lang_view_nav_tile(int64_t glyph, SzString *title, SzString *route) {
-  return sz_view_nav_tile((char)glyph, title ? sz_string_cstr(title) : "",
-                          route ? sz_string_cstr(route) : "");
+  SzView *view = sz_view_nav_tile((char)glyph, title ? sz_string_cstr(title) : "",
+                                  route ? sz_string_cstr(route) : "");
+  sz_view_set_graph_n(view, "View.navTile", 0, 3, sz_view_graph_i64(glyph),
+                      sz_view_graph_string(title), sz_view_graph_string(route));
+  return view;
 }
 
 /* Codegen declares this as returning ptr: Scuzz Unit is a null pointer.
@@ -351,10 +621,16 @@ void *sz_lang_view_add_children(SzView *parent, const SzList *children) {
 }
 
 SzView *sz_lang_view_show_when(SzSignalInt *sig, int64_t value, SzView *child) {
-  return sz_view_show_when(sig, value, child);
+  SzView *view = sz_view_show_when(sig, value, child);
+  sz_view_push_show_when(view, value);
+  return view;
 }
 
-SzView *sz_lang_view_bind_text(SzSignalStr *sig) { return sz_view_text_signal_str(sig); }
+SzView *sz_lang_view_bind_text(SzSignalStr *sig) {
+  SzView *view = sz_view_text_signal_str(sig);
+  sz_view_set_graph_n(view, "View.bindText", 0, 1, sz_view_graph_handle());
+  return view;
+}
 
 static int live_still_desktop(void) { return sz_embedder_alive(); }
 
@@ -598,25 +874,43 @@ SzIo *sz_ui_run_rebuild(SzUiRebuildFn fn, void *env, const char *schema) {
 }
 
 SzView *sz_lang_view_code(SzString *text) {
-  return sz_view_code(sz_string_cstr(text));
+  SzView *view = sz_view_code(sz_string_cstr(text));
+  sz_view_set_graph_n(view, "View.code", 0, 1, sz_view_graph_string(text));
+  return view;
 }
+
 SzView *sz_lang_view_heading(int64_t level, SzView *child) {
+  SzView *view;
   if (level < 1 || level > 6) sz_panic("Heading level must be 1 through 6");
-  return sz_view_heading((int)level, child);
+  view = sz_view_heading((int)level, child);
+  sz_view_set_graph_n(view, "View.heading", 0, 2, sz_view_graph_i64(level),
+                      sz_view_graph_view(child));
+  return view;
 }
 
 SzView *sz_lang_view_adaptive(int64_t min_width, SzView *compact, SzView *wide) {
-  return sz_view_adaptive(min_width, compact, wide);
+  SzView *view = sz_view_adaptive(min_width, compact, wide);
+  sz_view_set_graph_n(view, "View.adaptive", 0, 3, sz_view_graph_i64(min_width),
+                      sz_view_graph_view(compact), sz_view_graph_view(wide));
+  return view;
 }
 
 SzView *sz_lang_view_virtual_list(int64_t row_height, SzSignalList *items,
                                   SzViewKeyFn key, void *key_env,
                                   SzViewRowFn render, void *render_env) {
-  return sz_view_virtual_list(row_height, items, key, key_env, render, render_env);
+  SzView *view = sz_view_virtual_list(row_height, items, key, key_env, render, render_env);
+  sz_view_set_graph_n(view, "View.virtualList", 0, 4, sz_view_graph_i64(row_height),
+                      sz_view_graph_handle(), sz_view_graph_handle(),
+                      sz_view_graph_handle());
+  return view;
 }
 
 SzView *sz_lang_view_measured_list(int64_t estimate, SzSignalList *items,
                                   SzViewKeyFn key, void *key_env,
                                   SzViewRowFn render, void *render_env) {
-  return sz_view_measured_list(estimate, items, key, key_env, render, render_env);
+  SzView *view = sz_view_measured_list(estimate, items, key, key_env, render, render_env);
+  sz_view_set_graph_n(view, "View.measuredList", 0, 4, sz_view_graph_i64(estimate),
+                      sz_view_graph_handle(), sz_view_graph_handle(),
+                      sz_view_graph_handle());
+  return view;
 }
