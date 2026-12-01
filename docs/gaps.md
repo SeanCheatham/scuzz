@@ -24,7 +24,7 @@ The host runs Linux 6.12.113+ on an Intel Xeon processor (4 vCPUs) with about 16
 
 **Finite parity.** CI compares exact timelines and claims for generated type-checker and code-generation drives. An IO proof keeps user signals visible and hides internal storage. Editor idle, queue-cache, protocol, and complete-session corpus replays have equal timelines and claims on evaluator and compiled engines. The editor corpus has 261 passing entries. Its 25 claim drivers run. It reaches all 20 sometimes labels and fires all 17 UI triggers. These finite checks do not prove all programs equal. One sequential editor comparison takes 21.46 s for idle, 24.44 s for queue-cache, and 23.75 s for protocol replay on the evaluator. These intervals include host startup. The samples use Linux 6.12.113+. Compiled runs take 0.05 s, 0.18 s, and 0.18 s. One idle type-checker probe on the evaluator takes 1041 s on Linux 6.12. An empty-script evaluator probe has a 1250 s deadline. A drive probe has a 20 s deadline. The Linux memory limit applies.
 
-**Constructor and View parity.** A constructor proof checks both declaration orders, defaults, named arguments, records, and match fields. Its evaluator and native timelines and claims are equal. A Headless proof checks direct, list, and nested View signals with a button action. Its timelines and claims are equal. The Docs corpus has 11 passing entries. Docs idle and corpus runs have equal native and evaluator timelines and claims. Campaigns run on the evaluator. These finite checks do not prove all View signal graphs equal.
+**Constructor and View parity.** A constructor proof checks both declaration orders, defaults, named arguments, records, and match fields. Its evaluator and native timelines and claims are equal. A Headless proof checks a View-valued list signal. The list holds text, a column with padding, and a button. The proof also checks a direct View signal and a nested tuple. A dump writes each View as its constructor kind and arguments. Evaluator and native timelines and claims are equal. The Docs corpus has 18 passing entries. Docs idle and corpus runs have equal native and evaluator timelines and claims. Campaigns run on the evaluator. These finite checks do not prove all View signal graphs equal. A negative color passed through View.border can still differ. The native dump records the unsigned color.
 
 **Compiler scope proof.** Inline bindings use names from their expression scopes. Renaming includes local function calls. Nested matches use the checked scalar result type. Generated compiler proofs check repeated names in separate match arms, nested expressions, closure captures, aliases, and heap results. The generated proofs also check generic record access and wildcard fields with heap values. Thirteen behavior seeds compare evaluator output, native output, and compiled corpus replay with an independent host model. The seeds cover nested interpolation, record copy, trait calls, closures, and or-patterns on Int, Bool, String, and enum values. Module proofs compare both file orders on the same model. These finite checks do not prove all binding scopes correct.
 
@@ -56,8 +56,9 @@ The type-checker and CLI campaigns stay on the evaluator.
 The code-generation idle timeline differs from the compiled timeline.
 That campaign runs compiled.
 They do not prove evaluator parity.
-View signals use the native handle form in dumps.
-This form does not describe pixels.
+View signal dumps write constructor kind and arguments.
+A function, signal, text value, image, or theme argument stays a handle.
+These dumps do not describe pixels.
 Do not hide other parity failures with a successful card.
 
 **Proof.** Replay selected UI and IO witnesses compiled. Keep the existing campaign parity checks. Measure cold readiness, warm readiness, and cached navigation separately. Target cached navigation below 250 ms. Report an unmet target. Optimize demonstrated costs without reducing evidence. Semantic timeline alignment stays later.

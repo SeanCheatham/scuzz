@@ -4436,7 +4436,8 @@ if name == 'codegen':
     (target / 'src').mkdir(parents=True)
     (target / 'work').mkdir()
     (target / 'scuzz.toml').write_text('[package]\nname="view-parity"\n[ui]\ndefault_runtime="headless"\nheadless_size=[960, 560]\nheadless_scale=1.0\n')
-    (target / 'src/Main.scuzz').write_text('@main def main: IO[Unit] =\n  for {\n    view = Signal.makeN("view", View.text("a"))\n    views = Signal.makeN("views", [View.text("b")])\n    nested = Signal.makeN("nested", (View.text("c"), [View.text("d")]))\n    _ <- Ui.run(_ => View.button("replace", _ => Signal.set(view, View.text("updated"))))\n  } yield ()\n')
+    (target / 'src/Main.scuzz').write_text('@main def main: IO[Unit] =\n  for {\n    view = Signal.makeN("view", View.text("a"))\n    views = Signal.makeN("views", [View.text("b"), View.column([View.padding(4, View.text("c"))]), View.button("row", _ => Signal.set(view, View.text("row")))])\n    nested = Signal.makeN("nested", (View.text("d"), [View.text("e")]))\n    _ <- Ui.run(_ => View.button("replace", _ => Signal.set(views, [View.text("updated")])))\n  } yield ()\n')
+    (target / 'views.scuzz_verify').write_text('def viewsStayPresent(t: Timeline): Verdict =\n  Verdict.every(t, i => Timeline.signalListLen(t, i, "views") >= 1)\n\ndef viewsStartAtThree(t: Timeline): Verdict =\n  Verdict.every(t, i => i != 0 || Timeline.signalListLen(t, i, "views") == 3)\n')
     subprocess.run([str(cli), 'fmt', str(target)], env=base_env, check=True,
                    capture_output=True, text=True, timeout=30)
     result = subprocess.run([str(cli), 'fuzz', '--iterations', '0', str(target)],
@@ -4445,11 +4446,28 @@ if name == 'codegen':
     (target / 'campaign.log').write_text(result.stdout + result.stderr)
     assert result.returncode == 0, result.stdout + result.stderr
     out = replay(target, 'view-parity', 'view-signals', None, ui=True)
-    signals = json.loads((out / 'eval.timeline').read_text().split('signals:\n', 1)[1].split('\n', 1)[0])
-    assert [(s['name'], s['value']) for s in signals] == [
-        ('view', '<handle>'), ('views', ['<handle>']),
-        ('nested', ['<handle>', ['<handle>']])], signals
-    print('View signals: direct, list, and nested tuple values match native handles', flush=True)
+    def signal_blocks(path):
+        blocks = []
+        for part in path.read_text().split('signals:\n')[1:]:
+            line = part.split('\n', 1)[0]
+            if line.startswith('['):
+                blocks.append(json.loads(line))
+        return blocks
+    def text_view(label):
+        return {'kind': 'View.text', 'args': [label]}
+    blocks = signal_blocks(out / 'eval.timeline')
+    assert blocks, 'view signal timeline has no signal dump'
+    padding = {'kind': 'View.padding', 'args': [4, text_view('c')]}
+    column = {'kind': 'View.column', 'args': [[padding]]}
+    button = {'kind': 'View.button', 'args': ['row', '<handle>']}
+    assert [(s['name'], s['value']) for s in blocks[0]] == [
+        ('view', text_view('a')),
+        ('views', [text_view('b'), column, button]),
+        ('nested', [text_view('d'), [text_view('e')]])], blocks[0]
+    updated = next(s for s in blocks[-1] if s['name'] == 'views')
+    assert updated['value'] == [text_view('updated')], updated
+    assert '<handle>' not in json.dumps(blocks[0][0]['value']), blocks[0]
+    print('View signals: list, direct, and nested constructor graphs match', flush=True)
 
     target = ui_fixture('accessibility-input', '''@main def main: IO[Unit] =
   for {

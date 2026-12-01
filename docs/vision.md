@@ -63,6 +63,8 @@ Equivalent-mutant detection beyond timeline comparison remains open.
 7. Check compiler and runtime behavior independently.
 Generated compiler checks compare evaluator results with an independent model for matches, closures, records, traits, nested interpolation, copy, or-patterns, and both module orders.
 Extend native replay.
+A View-valued list signal dump writes each View as its constructor kind and arguments.
+A Headless proof compares native and evaluator timelines and claims for that graph.
 Use independent expected results.
 Run undefined behavior checks on the C runtime.
 Keep live platform proof limits explicit.

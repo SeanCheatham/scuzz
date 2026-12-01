@@ -15,6 +15,7 @@ static SzView *web_modal_scope;
 #include <limits.h>
 #include <float.h>
 #include <math.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -109,6 +110,11 @@ struct SzView {
   /* showWhen: when show_when_sig != NULL, visible iff signal == show_when_value */
   SzSignalInt *show_when_sig;
   int64_t show_when_value;
+  /* Constructor graph for signal dumps. kind is a literal. */
+  const char *graph_kind;
+  SzList *graph_args;
+  int graph_child_mode;
+  SzList *graph_show;
 
   /* Reactive list content retains the last list cell. */
   SzSignalList *each_sig;
@@ -789,6 +795,7 @@ SzView *sz_view_rich_text(const SzText *text) {
   SzView *view = sz_view_text(sz_text_source(text));
   view->styled = (SzText *)text;
   sz_retain(view->styled);
+  sz_view_set_graph_n(view, "View.richText", 0, 1, sz_view_graph_handle());
   return view;
 }
 
@@ -2576,6 +2583,7 @@ SzView *sz_view_list(void) {
   SzView *v = view_new(SZ_VIEW_LIST);
   v->a11y_role = SZ_A11Y_LIST;
   v->a11y_label = sz_strdup("list");
+  sz_view_set_graph_n(v, "View.list", 0, 0);
   return v;
 }
 
@@ -2731,6 +2739,7 @@ SzView *sz_view_stretch(SzView *child) {
   SzView *v = view_new(SZ_VIEW_STRETCH);
   if (child)
     sz_view_add_child(v, child);
+  sz_view_set_graph_n(v, "View.stretch", 0, 1, sz_view_graph_view(child));
   return v;
 }
 
@@ -2755,6 +2764,8 @@ SzView *sz_view_align(int ax, int ay, SzView *child) {
   v->align_y = clamp_align(ay);
   if (child)
     sz_view_add_child(v, child);
+  sz_view_set_graph_n(v, "View.align", 0, 3, sz_view_graph_i64(ax),
+                      sz_view_graph_i64(ay), sz_view_graph_view(child));
   return v;
 }
 
@@ -2806,10 +2817,12 @@ SzView *sz_view_clip(SzView *child) {
   SzView *v = view_new(SZ_VIEW_CLIP);
   if (child)
     sz_view_add_child(v, child);
+  sz_view_set_graph_n(v, "View.clip", 0, 1, sz_view_graph_view(child));
   return v;
 }
 
 SzView *sz_view_opacity(int pct, SzView *child) {
+  int given = pct;
   SzView *v = view_new(SZ_VIEW_OPACITY);
   if (pct < 0)
     pct = 0;
@@ -2818,6 +2831,8 @@ SzView *sz_view_opacity(int pct, SzView *child) {
   v->img_w = pct;
   if (child)
     sz_view_add_child(v, child);
+  sz_view_set_graph_n(v, "View.opacity", 0, 2, sz_view_graph_i64(given),
+                      sz_view_graph_view(child));
   return v;
 }
 
@@ -2825,6 +2840,8 @@ SzView *sz_view_scale(int64_t percent, SzView *child) {
   SzView *view = view_new(SZ_VIEW_SCALE);
   view->img_w = percent < 0 ? 0 : percent > INT_MAX ? INT_MAX : (int)percent;
   if (child) sz_view_add_child(view, child);
+  sz_view_set_graph_n(view, "View.scale", 0, 2, sz_view_graph_i64(percent),
+                      sz_view_graph_view(child));
   return view;
 }
 
@@ -2835,6 +2852,8 @@ SzView *sz_view_animated_scale(SzSignalInt *value, int64_t pumps, SzView *child)
   view->sig_int = value;
   view->animation_duration = (int)pumps;
   sz_view_add_child(view, child);
+  sz_view_set_graph_n(view, "View.animatedScale", 0, 3, sz_view_graph_handle(),
+                      sz_view_graph_i64(pumps), sz_view_graph_view(child));
   return view;
 }
 
@@ -2842,6 +2861,8 @@ SzView *sz_view_rotate(int64_t degrees, SzView *child) {
   SzView *view = view_new(SZ_VIEW_ROTATE);
   view->img_w = degrees < INT_MIN ? INT_MIN : degrees > INT_MAX ? INT_MAX : (int)degrees;
   if (child) sz_view_add_child(view, child);
+  sz_view_set_graph_n(view, "View.rotate", 0, 2, sz_view_graph_i64(degrees),
+                      sz_view_graph_view(child));
   return view;
 }
 
@@ -2852,6 +2873,8 @@ SzView *sz_view_animated_rotation(SzSignalInt *value, int64_t pumps, SzView *chi
   view->sig_int = value;
   view->animation_duration = (int)pumps;
   sz_view_add_child(view, child);
+  sz_view_set_graph_n(view, "View.animatedRotation", 0, 3, sz_view_graph_handle(),
+                      sz_view_graph_i64(pumps), sz_view_graph_view(child));
   return view;
 }
 
@@ -2862,6 +2885,8 @@ SzView *sz_view_animated_opacity(SzSignalInt *value, int64_t pumps, SzView *chil
   view->sig_int = value;
   view->animation_duration = (int)pumps;
   sz_view_add_child(view, child);
+  sz_view_set_graph_n(view, "View.animatedOpacity", 0, 3, sz_view_graph_handle(),
+                      sz_view_graph_i64(pumps), sz_view_graph_view(child));
   return view;
 }
 
@@ -2873,6 +2898,9 @@ SzView *sz_view_animated_size(SzSignalInt *width, SzSignalInt *height, int64_t p
   view->animation_axis2_signal = height;
   view->animation_duration = (int)pumps;
   sz_view_add_child(view, child);
+  sz_view_set_graph_n(view, "View.animatedSize", 0, 4, sz_view_graph_handle(),
+                      sz_view_graph_handle(), sz_view_graph_i64(pumps),
+                      sz_view_graph_view(child));
   return view;
 }
 
@@ -2882,6 +2910,8 @@ SzView *sz_view_animated_content_size(int64_t pumps, SzView *child) {
   SzView *view = view_new(SZ_VIEW_ANIMATED_CONTENT_SIZE);
   view->animation_duration = (int)pumps;
   sz_view_add_child(view, child);
+  sz_view_set_graph_n(view, "View.animatedContentSize", 0, 2, sz_view_graph_i64(pumps),
+                      sz_view_graph_view(child));
   return view;
 }
 
@@ -2893,6 +2923,9 @@ SzView *sz_view_animated_position(SzSignalInt *x, SzSignalInt *y, int64_t pumps,
   view->animation_axis2_signal = y;
   view->animation_duration = (int)pumps;
   sz_view_add_child(view, child);
+  sz_view_set_graph_n(view, "View.animatedPosition", 0, 4, sz_view_graph_handle(),
+                      sz_view_graph_handle(), sz_view_graph_i64(pumps),
+                      sz_view_graph_view(child));
   return view;
 }
 
@@ -2973,6 +3006,8 @@ SzView *sz_view_reduced_motion(SzSignalInt *reduced, SzView *child) {
   SzView *view = view_new(SZ_VIEW_REDUCED_MOTION);
   view->sig_int = reduced;
   sz_view_add_child(view, child);
+  sz_view_set_graph_n(view, "View.reducedMotion", 0, 2, sz_view_graph_handle(),
+                      sz_view_graph_view(child));
   return view;
 }
 
@@ -3058,6 +3093,8 @@ SzView *sz_view_max_lines(int n, SzView *child) {
   v->img_w = n > 0 ? n : 0;
   if (child)
     sz_view_add_child(v, child);
+  sz_view_set_graph_n(v, "View.maxLines", 0, 2, sz_view_graph_i64(n),
+                      sz_view_graph_view(child));
   return v;
 }
 
@@ -3065,6 +3102,7 @@ SzView *sz_view_ignore_pointer(SzView *child) {
   SzView *v = view_new(SZ_VIEW_IGNORE_POINTER);
   if (child)
     sz_view_add_child(v, child);
+  sz_view_set_graph_n(v, "View.ignorePointer", 0, 1, sz_view_graph_view(child));
   return v;
 }
 
@@ -3072,6 +3110,7 @@ SzView *sz_view_absorb_pointer(SzView *child) {
   SzView *v = view_new(SZ_VIEW_ABSORB_POINTER);
   if (child)
     sz_view_add_child(v, child);
+  sz_view_set_graph_n(v, "View.absorbPointer", 0, 1, sz_view_graph_view(child));
   return v;
 }
 
@@ -3079,6 +3118,7 @@ SzView *sz_view_exclude_semantics(SzView *child) {
   SzView *v = view_new(SZ_VIEW_EXCLUDE_SEMANTICS);
   if (child)
     sz_view_add_child(v, child);
+  sz_view_set_graph_n(v, "View.excludeSemantics", 0, 1, sz_view_graph_view(child));
   return v;
 }
 
@@ -3086,6 +3126,7 @@ SzView *sz_view_ellipsis(SzView *child) {
   SzView *v = view_new(SZ_VIEW_ELLIPSIS);
   if (child)
     sz_view_add_child(v, child);
+  sz_view_set_graph_n(v, "View.ellipsis", 0, 1, sz_view_graph_view(child));
   return v;
 }
 
@@ -3109,6 +3150,8 @@ SzView *sz_view_gap(int n, SzView *child) {
   v->img_w = n > 0 ? n : 0;
   if (child)
     sz_view_add_child(v, child);
+  sz_view_set_graph_n(v, "View.gap", 0, 2, sz_view_graph_i64(n),
+                      sz_view_graph_view(child));
   return v;
 }
 
@@ -3126,6 +3169,8 @@ SzView *sz_view_border(int n, uint32_t argb, SzView *child) {
   v->bg_argb = argb;
   if (child)
     sz_view_add_child(v, child);
+  sz_view_set_graph_n(v, "View.border", 0, 3, sz_view_graph_i64(n),
+                      sz_view_graph_i64((int64_t)argb), sz_view_graph_view(child));
   return v;
 }
 
@@ -3134,6 +3179,8 @@ SzView *sz_view_radius(int n, SzView *child) {
   v->img_w = n > 0 ? n : 0;
   if (child)
     sz_view_add_child(v, child);
+  sz_view_set_graph_n(v, "View.radius", 0, 2, sz_view_graph_i64(n),
+                      sz_view_graph_view(child));
   return v;
 }
 
@@ -3239,6 +3286,120 @@ SzView *sz_view_show_when(SzSignalInt *sig, int64_t value, SzView *child) {
   return child;
 }
 
+/* An empty list has no cell. This marker dumps as []. */
+static const uintptr_t k_empty_graph_list = 1;
+
+void sz_view_set_graph_n(SzView *view, const char *kind, int child_mode, int count, ...) {
+  void *slots[8];
+  SzList *args = NULL;
+  va_list ap;
+  int i;
+  if (!view)
+    return;
+  if (count < 0 || count > 8)
+    sz_panic("View graph has too many arguments");
+  va_start(ap, count);
+  for (i = 0; i < count; i++)
+    slots[i] = va_arg(ap, void *);
+  va_end(ap);
+  for (i = count - 1; i >= 0; i--) {
+    SzList *next = sz_list_cons(slots[i], args);
+    sz_release(args);
+    sz_release(slots[i]);
+    args = next;
+  }
+  sz_release(view->graph_args);
+  view->graph_kind = kind;
+  view->graph_child_mode = child_mode;
+  view->graph_args = args;
+}
+
+void *sz_view_graph_i64(int64_t n) { return sz_box_i64(n); }
+
+void *sz_view_graph_cstr(const char *text) {
+  return sz_string_from_cstr(text ? text : "");
+}
+
+void *sz_view_graph_string(SzString *text) {
+  return sz_view_graph_cstr(text ? sz_string_cstr(text) : "");
+}
+
+void *sz_view_graph_view(SzView *view) {
+  if (view)
+    sz_retain(view);
+  return view;
+}
+
+void *sz_view_graph_list(SzList *xs) {
+  if (!xs)
+    return (void *)k_empty_graph_list;
+  sz_retain(xs);
+  return xs;
+}
+
+void *sz_view_graph_handle(void) { return sz_string_from_cstr("<handle>"); }
+
+int sz_view_graph_is_empty_list(const void *value) {
+  return value == (const void *)k_empty_graph_list;
+}
+
+void sz_view_push_show_when(SzView *view, int64_t value) {
+  void *box;
+  SzList *next;
+  if (!view)
+    return;
+  box = sz_box_i64(value);
+  next = sz_list_cons(box, view->graph_show);
+  sz_release(box);
+  sz_release(view->graph_show);
+  view->graph_show = next;
+}
+
+SzView *sz_view_column_graph(const SzView *column) {
+  SzList *xs = NULL;
+  SzView *ghost;
+  int i;
+  if (column) {
+    for (i = column->child_count - 1; i >= 0; i--) {
+      SzList *next = sz_list_cons(column->children[i], xs);
+      sz_release(xs);
+      xs = next;
+    }
+  }
+  ghost = sz_view_column();
+  if (xs)
+    sz_view_set_graph_n(ghost, "View.column", 0, 1, xs);
+  else
+    sz_view_set_graph_n(ghost, "View.column", 1, 0);
+  return ghost;
+}
+
+const char *sz_view_graph_kind(const SzView *view) {
+  return view ? view->graph_kind : NULL;
+}
+
+int sz_view_graph_child_mode(const SzView *view) {
+  return view ? view->graph_child_mode : 0;
+}
+
+const SzList *sz_view_graph_args(const SzView *view) {
+  return view ? view->graph_args : NULL;
+}
+
+const SzList *sz_view_graph_show(const SzView *view) {
+  return view ? view->graph_show : NULL;
+}
+
+int sz_view_child_count(const SzView *view) {
+  return view ? view->child_count : 0;
+}
+
+const SzView *sz_view_child_at(const SzView *view, int index) {
+  if (!view || index < 0 || index >= view->child_count)
+    return NULL;
+  return view->children[index];
+}
+
 static void view_drop(void *ptr) {
   SzView *view = (SzView *)ptr;
   int i, n;
@@ -3290,6 +3451,10 @@ static void view_drop(void *ptr) {
   if (view->each_seen && view->each_seen != (SzList *)(uintptr_t)1)
     sz_release(view->each_seen);
   view->each_seen = NULL;
+  sz_release(view->graph_args);
+  view->graph_args = NULL;
+  sz_release(view->graph_show);
+  view->graph_show = NULL;
   {
     int u;
     for (u = 0; u < view->undo_n; u++)

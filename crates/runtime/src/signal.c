@@ -230,9 +230,17 @@ static int sig_head_str(const void *head) {
 
 /* Typed session schema v=2: a value payload as JSON. A String is a string.
  * A boxed Int is a number. An ADT is {"tag":N,"payload":...}. A pair is a
- * two-slot array. A List is an array. A handle stays "<handle>". */
+ * two-slot array. A List is an array. A View is its constructor graph.
+ * A handle stays "<handle>". */
+static void fputs_json_value(FILE *f, const void *value);
+static void fputs_native_view(FILE *f, const SzView *view);
+
 static void fputs_json_value(FILE *f, const void *value) {
   uint32_t kind;
+  if (sz_view_graph_is_empty_list(value)) {
+    fputs("[]", f);
+    return;
+  }
   if (!value) {
     fputs("null", f);
     return;
@@ -265,9 +273,79 @@ static void fputs_json_value(FILE *f, const void *value) {
       fputs_json_value(f, p->head);
     }
     fputc(']', f);
+  } else if (kind == SZ_RC_VIEW) {
+    fputs_native_view(f, (const SzView *)value);
   } else {
     fputs("\"<handle>\"", f);
   }
+}
+
+static void fputs_view_children(FILE *f, const SzView *view) {
+  int i;
+  int n = sz_view_child_count(view);
+  fputc('[', f);
+  for (i = 0; i < n; i++) {
+    if (i)
+      fputc(',', f);
+    fputs_native_view(f, sz_view_child_at(view, i));
+  }
+  fputc(']', f);
+}
+
+static void fputs_graph_args(FILE *f, const SzList *args) {
+  int first = 1;
+  for (; args; args = args->tail) {
+    if (!first)
+      fputc(',', f);
+    first = 0;
+    fputs_json_value(f, args->head);
+  }
+}
+
+static void fputs_native_body(FILE *f, const SzView *view) {
+  const char *kind = sz_view_graph_kind(view);
+  int mode;
+  const SzList *args;
+  if (!kind) {
+    fputs("\"<handle>\"", f);
+    return;
+  }
+  mode = sz_view_graph_child_mode(view);
+  args = sz_view_graph_args(view);
+  fputs("{\"kind\":\"", f);
+  sz_json_fputs_escaped(f, kind);
+  fputs("\",\"args\":[", f);
+  if (mode == 1) {
+    fputs_view_children(f, view);
+  } else if (mode == 2) {
+    fputs_graph_args(f, args);
+    if (args)
+      fputc(',', f);
+    fputs_view_children(f, view);
+  } else {
+    fputs_graph_args(f, args);
+  }
+  fputs("]}", f);
+}
+
+static void fputs_native_show(FILE *f, const SzView *view, const SzList *shows) {
+  if (shows) {
+    fputs("{\"kind\":\"View.showWhen\",\"args\":[\"<handle>\",", f);
+    fputs_json_value(f, shows->head);
+    fputc(',', f);
+    fputs_native_show(f, view, shows->tail);
+    fputs("]}", f);
+    return;
+  }
+  fputs_native_body(f, view);
+}
+
+static void fputs_native_view(FILE *f, const SzView *view) {
+  if (!view) {
+    fputs("\"<handle>\"", f);
+    return;
+  }
+  fputs_native_show(f, view, sz_view_graph_show(view));
 }
 
 /* Value case tags from examples/compiler/src/Eval.scuzz. Keep this list
@@ -479,6 +557,36 @@ static void fputs_mirror_con(FILE *f, const void *value, const void *pay) {
   fputc('}', f);
 }
 
+static void fputs_eval_view(FILE *f, const void *value) {
+  const void *pay = sz_adt_payload((const SzAdt *)value);
+  const SzList *xs;
+  const SzList *args;
+  const char *kind;
+  int first = 1;
+  if (!pay || sz_rc_kind(pay) != SZ_RC_LIST) {
+    fputs("\"<handle>\"", f);
+    return;
+  }
+  xs = (const SzList *)pay;
+  if (!xs->head || sz_rc_kind(xs->head) != SZ_RC_STRING || !xs->tail ||
+      (xs->tail->head && sz_rc_kind(xs->tail->head) != SZ_RC_LIST)) {
+    fputs("\"<handle>\"", f);
+    return;
+  }
+  kind = sz_string_cstr((const SzString *)xs->head);
+  args = (const SzList *)xs->tail->head;
+  fputs("{\"kind\":\"", f);
+  sz_json_fputs_escaped(f, kind);
+  fputs("\",\"args\":[", f);
+  for (; args; args = args->tail) {
+    if (!first)
+      fputc(',', f);
+    first = 0;
+    fputs_mirror_value(f, args->head);
+  }
+  fputs("]}", f);
+}
+
 /* Rewrite interpreter Value ADTs into the compiled dump shape. */
 static void fputs_mirror_value(FILE *f, const void *value) {
   int tag;
@@ -492,7 +600,7 @@ static void fputs_mirror_value(FILE *f, const void *value) {
     return;
   }
   if (sz_adt_tag((const SzAdt *)value) == sz_eval_view_tag) {
-    fputs("\"<handle>\"", f);
+    fputs_eval_view(f, value);
     return;
   }
   tag = sz_adt_tag((const SzAdt *)value) - eval_value_base();

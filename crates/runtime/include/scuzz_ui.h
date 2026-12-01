@@ -572,6 +572,27 @@ SzView *sz_view_nav_tile(char glyph, const char *title, const char *route);
 int sz_view_navigate(SzView *root, const char *id);
 /* Visible iff Signal.get(sig) == value; returns child. */
 SzView *sz_view_show_when(SzSignalInt *sig, int64_t value, SzView *child);
+/* Signal dumps read this constructor graph.
+ * child_mode 0 stores the arguments in order.
+ * child_mode 1 stores one live child list.
+ * child_mode 2 stores prefix arguments, then the live child list.
+ * The call takes one reference for each argument. */
+void sz_view_set_graph_n(SzView *view, const char *kind, int child_mode, int count, ...);
+void *sz_view_graph_i64(int64_t n);
+void *sz_view_graph_cstr(const char *text);
+void *sz_view_graph_string(SzString *text);
+void *sz_view_graph_view(SzView *view);
+void *sz_view_graph_list(SzList *xs);
+void *sz_view_graph_handle(void);
+void sz_view_push_show_when(SzView *view, int64_t value);
+SzView *sz_view_column_graph(const SzView *column);
+const char *sz_view_graph_kind(const SzView *view);
+int sz_view_graph_child_mode(const SzView *view);
+const SzList *sz_view_graph_args(const SzView *view);
+const SzList *sz_view_graph_show(const SzView *view);
+int sz_view_child_count(const SzView *view);
+const SzView *sz_view_child_at(const SzView *view, int index);
+int sz_view_graph_is_empty_list(const void *value);
 
 void sz_view_add_child(SzView *parent, SzView *child);
 void sz_view_clear_children(SzView *parent);
