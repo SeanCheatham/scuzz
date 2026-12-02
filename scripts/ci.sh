@@ -1575,25 +1575,25 @@ shutil.rmtree(root, ignore_errors=True)
 (root / "src").mkdir(parents=True)
 cache = root / "scuzz-models"
 cache.mkdir()
-env = dict(os.environ, SCUZZ_MODEL_CACHE=str(cache))
+env = dict(os.environ, HF_HUB_CACHE=str(cache))
 listed = subprocess.run([str(cli), "models", "list", "--message-format=json"], env=env, check=True, capture_output=True, text=True, timeout=30)
 models = json.loads(listed.stdout)["models"]
-assert [m["id"] for m in models] == ["qwen3.5-4b", "qwen3.5-9b"]
+assert [m["id"] for m in models] == ["inkling-2-mini"]
 assert all(m["status"] == "unavailable" for m in models)
 assert not list(cache.iterdir())
-no_tools = dict(env, PATH="")
-for key in ("SCUZZ_MODEL_CACHE", "XDG_CACHE_HOME", "HOME"):
+no_tools = dict(env)
+for key in ("HF_HUB_CACHE", "HUGGINGFACE_HUB_CACHE", "HF_HOME", "XDG_CACHE_HOME", "HOME", "SCUZZ_MODEL_CACHE"):
  no_tools.pop(key, None)
-for locations, expected in (({"SCUZZ_MODEL_CACHE": str(cache), "XDG_CACHE_HOME": str(root / "xdg"), "HOME": str(root / "home")}, cache), ({"XDG_CACHE_HOME": str(root / "xdg"), "HOME": str(root / "home")}, root / "xdg/scuzz/models"), ({"HOME": str(root / "home")}, root / "home/.cache/scuzz/models")):
+for locations, expected in (({"HF_HUB_CACHE": str(cache), "XDG_CACHE_HOME": str(root / "xdg"), "HOME": str(root / "home")}, cache), ({"HUGGINGFACE_HUB_CACHE": str(cache), "HF_HOME": str(root / "hfhome"), "XDG_CACHE_HOME": str(root / "xdg"), "HOME": str(root / "home")}, cache), ({"HF_HOME": str(root / "hfhome"), "XDG_CACHE_HOME": str(root / "xdg"), "HOME": str(root / "home")}, root / "hfhome/hub"), ({"XDG_CACHE_HOME": str(root / "xdg"), "HOME": str(root / "home")}, root / "xdg/huggingface/hub"), ({"HOME": str(root / "home")}, root / "home/.cache/huggingface/hub")):
  offline = subprocess.run([str(cli), "models", "list", "--message-format=json"], env=dict(no_tools, **locations), capture_output=True, text=True, check=True, timeout=30)
  rows = json.loads(offline.stdout)["models"]
- assert [m["id"] for m in rows] == ["qwen3.5-4b", "qwen3.5-9b"]
+ assert [m["id"] for m in rows] == ["inkling-2-mini"]
  assert all(m["cache"] == str(expected) and m["status"] == "unavailable" for m in rows)
  assert not list(cache.iterdir())
 missing_cache = subprocess.run([str(cli), "models", "list", "--message-format=json"], env=no_tools, capture_output=True, text=True, timeout=30)
 assert missing_cache.returncode != 0 and not missing_cache.stdout and "user cache location is unavailable" in missing_cache.stderr
 default = subprocess.run([str(cli), "models", "list", "--message-format=json"], env=dict(no_tools, HOME=str(root / "home")), capture_output=True, text=True, check=True, timeout=30)
-assert all(m["cache"] == str(root / "home/.cache/scuzz/models") for m in json.loads(default.stdout)["models"])
+assert all(m["cache"] == str(root / "home/.cache/huggingface/hub") for m in json.loads(default.stdout)["models"])
 partial = pathlib.Path(models[0]["path"])
 partial.parent.mkdir(parents=True)
 partial.write_bytes(b"incomplete")
@@ -1672,7 +1672,7 @@ def transport(): IO[Unit] =
   } yield ()
 ''')
 # Build once. Each native run owns a fresh process and private key.
-subprocess.run([str(cli), "run", str(root)], env=dict(env, GENERATION_PROOF_ROOT=str(root), GENERATION_PROOF_MODE="ok", GENERATION_PROOF_MODEL="qwen3.5-4b", GENERATION_PROOF_PORT=free_port()), check=True, timeout=240, stdout=subprocess.DEVNULL)
+subprocess.run([str(cli), "run", str(root)], env=dict(env, GENERATION_PROOF_ROOT=str(root), GENERATION_PROOF_MODE="ok", GENERATION_PROOF_MODEL="inkling-2-mini", GENERATION_PROOF_PORT=free_port()), check=True, timeout=240, stdout=subprocess.DEVNULL)
 exe = root / "build/generation-contract"
 subprocess.run([str(exe)], env=dict(env, GENERATION_PROOF_ROOT=str(root), GENERATION_PROOF_MODE="request", COMMAND_PROOF_COMPILER=hashlib.sha256(cli.read_bytes()).hexdigest()), check=True, timeout=30)
 request = json.loads((root / "build/command-request.json").read_text())
@@ -1684,8 +1684,8 @@ cases = []
 for name, key, value in (("version", "v", 2), ("baseline", "baseline", "0" * 64), ("compiler", "compiler", "0" * 64), ("scope", "allowed", ["../Main.scuzz"]), ("limits", "limits", {}), ("feedback", "feedback", {}), ("unknown-field", "extra", 1)):
  changed = dict(request)
  changed[key] = value
- cases.append((name, changed, "qwen3.5-4b", root / "build/proposals" / name))
-cases.extend((("unknown-model", request, "unlisted", root / "build/proposals/unknown-model"), ("existing", request, "qwen3.5-4b", existing), ("source-output", request, "qwen3.5-4b", root / "src/forbidden"), ("build-output", request, "qwen3.5-4b", root / "build/forbidden"), ("unavailable", request, "qwen3.5-4b", root / "build/proposals/unavailable")))
+ cases.append((name, changed, "inkling-2-mini", root / "build/proposals" / name))
+cases.extend((("unknown-model", request, "unlisted", root / "build/proposals/unknown-model"), ("existing", request, "inkling-2-mini", existing), ("source-output", request, "inkling-2-mini", root / "src/forbidden"), ("build-output", request, "inkling-2-mini", root / "build/forbidden"), ("unavailable", request, "inkling-2-mini", root / "build/proposals/unavailable")))
 for name, body, model, out in cases:
  file = root / "build" / (name + ".json")
  file.write_text(json.dumps(body))
@@ -1703,7 +1703,7 @@ def alive(pid):
  except (ProcessLookupError,FileNotFoundError): return False
 unrelated = subprocess.Popen(["sleep", "120"])
 try:
- for model in ("qwen3.5-4b", "qwen3.5-9b"):
+ for model in ("inkling-2-mini",):
   for sig in (signal.SIGINT, signal.SIGTERM):
    (root / "pid").unlink(missing_ok=True)
    runenv = dict(env, GENERATION_PROOF_ROOT=str(root), GENERATION_PROOF_MODE="interrupt", GENERATION_PROOF_MODEL=model, GENERATION_PROOF_PORT=free_port())
@@ -1724,7 +1724,7 @@ try:
    finally:
     if child.poll() is None:
      child.kill();child.wait(timeout=5)
- for model in ("qwen3.5-4b", "qwen3.5-9b"):
+ for model in ("inkling-2-mini",):
   for mode in ("ok", "stale", "truncated", "reasoning", "context", "timeout"):
    (root / "pid").unlink(missing_ok=True)
    runenv = dict(env, GENERATION_PROOF_ROOT=str(root), GENERATION_PROOF_MODE=mode, GENERATION_PROOF_MODEL=model, GENERATION_PROOF_PORT=free_port())
@@ -1869,7 +1869,7 @@ stale_dir = pkg / "build/proposals/08-stale-base"
 c_stale = run_crank(1)
 assert c_stale["published"] == 0 and c_stale["rejected"] == 1 and c_stale["results"][0]["diagnostic"] == "stale-proposal-baseline", c_stale
 assert (pkg / "src/Main.scuzz").read_text() == v2_src
-print("Generation: offline catalog, finite command refusals, both controlled profiles, strict schema, context, timeout, signals, private HTTP, inbox hardening, and owned cleanup")
+print("Generation: offline catalog, finite command refusals, the pinned local profile, strict schema, context, timeout, signals, private HTTP, inbox hardening, and owned cleanup")
 PYGENERATION
   # Controlled artifacts exercise the shared finite command without weights.
   python3 - <<'PYGENCOMMAND'
@@ -1893,7 +1893,7 @@ shutil.copytree(repo / 'examples/editor/generation', generation, ignore=shutil.i
 server = b'''#!/usr/bin/env python3
 import http.server,json,os,pathlib,sys,time
 if '--version' in sys.argv:
- print('build 11146, commit 7fe450e19');sys.exit(0)
+ print('build 12898, commit a3f7cb2b9');sys.exit(0)
 if '--list-devices' in sys.argv:
  print('Available devices:\\n  Vulkan0: Controlled GPU');sys.exit(0)
 def arg(name): return sys.argv[sys.argv.index(name)+1]
@@ -1924,7 +1924,7 @@ http.server.HTTPServer(('127.0.0.1',int(arg('--port'))),Handler).serve_forever()
 '''
 archive = io.BytesIO()
 with tarfile.open(fileobj=archive, mode='w:gz') as tar:
- entry = tarfile.TarInfo('llama-b11146/llama-server')
+ entry = tarfile.TarInfo('llama-b12898/llama-server')
  entry.size = len(server)
  entry.mode = 0o700
  tar.addfile(entry, io.BytesIO(server))
@@ -1932,7 +1932,7 @@ artifact = archive.getvalue()
 weights = b'controlled weights'
 models = generation / 'src/Models.scuzz'
 source = models.read_text()
-for count, digest in ((2740937888, '00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4'), (5680522464, '03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8')):
+for count, digest in ((9138716608, 'b42841608ea380ddde5a3f1125081357128a3c71b80d006246de4e31292fc6c1'), (13631779296, 'e2d03e8c92ac21cff0e3309b95f40dfd27d1825184f0d2bc09db249797273639'), (17629760736, 'e64276656f072e9b2197a61723667cbdb71da66a716ffd966e572c21088f3cd3'), (22867452896, '2da51788d43a17e1f033bec420fa83ba9cb87ac1f0130dc9135a4d2ed2678b68')):
  source = source.replace(str(count), str(len(weights))).replace(digest, hashlib.sha256(weights).hexdigest())
 source = re.sub(r'Backend\("([^"]+)", "([^"]+)", [0-9]+, "[a-f0-9]+"\)', lambda m: 'Backend("' + m[1] + '", "' + m[2] + '", ' + str(len(artifact)) + ', "' + hashlib.sha256(artifact).hexdigest() + '")', source)
 models.write_text(source)
@@ -1943,13 +1943,14 @@ generate.write_text(gen_source.replace('port <- Random.nextInt(30000)', 'port <-
 cache = root / 'cache'
 backend_platform = platform.system() + '-' + platform.machine()
 if backend_platform in ('Linux-x86_64', 'Linux-aarch64'): backend_platform += '-vulkan'
-backend = cache / 'scuzz/tools/llama/b11146' / backend_platform
+backend = cache / 'scuzz/tools/llama/b12898' / backend_platform
 backend.mkdir(parents=True)
 (backend / 'release.tar.gz').write_bytes(artifact)
 model_cache = root / 'models-cache'
-for model_id, revision, filename in [('qwen3.5-4b','e87f176479d0855a907a41277aca2f8ee7a09523','Qwen3.5-4B-Q4_K_M.gguf'),('qwen3.5-9b','3885219b6810b007914f3a7950a8d1b469d598a5','Qwen3.5-9B-Q4_K_M.gguf')]:
- path = model_cache / model_id / revision / filename
- path.parent.mkdir(parents=True)
+rev = '8078d149286eec7193795413b9e0643da6d11fa1'
+for filename in ('Mainline_Support/Inkling-2-Mini-UD-Q2_K_XL.gguf_file', 'Mainline_Support/Inkling-2-Mini-UD-Q3_K_XL.gguf_file', 'Mainline_Support/Inkling-2-Mini-UD-Q4_K_XL.gguf_file', 'Mainline_Support/Inkling-2-Mini-UD-Q8_K_XL.gguf_file'):
+ path = model_cache / 'models--unsloth--Inkling-2-Mini-GGUF' / 'snapshots' / rev / filename
+ path.parent.mkdir(parents=True, exist_ok=True)
  path.write_bytes(weights)
 (root / 'src').mkdir()
 (root / 'scuzz.toml').write_text('[package]\nname="controlled-command"\n[dependencies]\ngeneration={path="generation"}\n')
@@ -1976,12 +1977,12 @@ real_awk = shutil.which('awk')
 assert real_awk
 (tools / 'awk').write_text('#!/bin/sh\ncase "$1" in *MemAvailable:*) printf \'34359738368\\n\';; *"Pages free:"*) printf \'34359738368\\n\';; *) exec ' + shlex.quote(real_awk) + ' "$@";; esac\n')
 (tools / 'awk').chmod(0o700)
-env = dict(os.environ, PATH=str(tools)+os.pathsep+os.environ['PATH'], XDG_CACHE_HOME=str(cache), SCUZZ_MODEL_CACHE=str(model_cache), CONTROLLED_ROOT=str(target), CONTROLLED_PID=str(root/'pid'), CONTROLLED_RECEIVED=str(root/'received'), CONTROLLED_MODEL='qwen3.5-4b')
+env = dict(os.environ, PATH=str(tools)+os.pathsep+os.environ['PATH'], XDG_CACHE_HOME=str(cache), HF_HUB_CACHE=str(model_cache), CONTROLLED_ROOT=str(target), CONTROLLED_PID=str(root/'pid'), CONTROLLED_RECEIVED=str(root/'received'), CONTROLLED_MODEL='inkling-2-mini')
 subprocess.run([str(cli), 'run', str(root)], env=dict(env, CONTROLLED_MODEL=''), check=True, timeout=240)
 exe = root / 'build/controlled-command'
 unrelated = subprocess.Popen(['sleep','120'])
 try:
- for model in ('qwen3.5-4b','qwen3.5-9b'):
+ for model in ('inkling-2-mini',):
   result = subprocess.run([str(exe)], env=dict(env, CONTROLLED_MODEL=model, CONTROLLED_PORT=free_port()), check=True, capture_output=True, text=True, timeout=30)
   output = json.loads(result.stdout)
   assert output['result']=='published' and output['model']==model and output['behavioral_review']=='pending' and not output['accepted']
@@ -1997,7 +1998,7 @@ try:
   assert unrelated.poll() is None and not list((cache/'scuzz/requests').iterdir())
   print('Controlled finite command:',model,'structured publication, no source writes, pending review, owned cleanup',flush=True)
   shutil.rmtree(candidate)
- for model in ('qwen3.5-4b','qwen3.5-9b'):
+ for model in ('inkling-2-mini',):
   for sig in (signal.SIGINT, signal.SIGTERM):
    (root / 'received').unlink(missing_ok=True)
    child = subprocess.Popen([str(exe)], env=dict(env, CONTROLLED_MODEL=model, CONTROLLED_ACTION='hang', CONTROLLED_PORT=free_port()), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -2048,7 +2049,7 @@ stage = root / "build/p1.stage"
 (stage / "src/Main.scuzz").write_text(prop)
 session_dir = root / ".scuzz/ide"
 session_dir.mkdir(parents=True, exist_ok=True)
-(session_dir / "session.json").write_text(json.dumps({"v": 1, "objective": "Review behavior", "allowed": ["src/Main.scuzz", "src/Other.scuzz"], "mode": "external", "model": "qwen3.5-4b", "requests": 0}))
+(session_dir / "session.json").write_text(json.dumps({"v": 1, "objective": "Review behavior", "allowed": ["src/Main.scuzz", "src/Other.scuzz"], "mode": "external", "model": "inkling-2-mini", "requests": 0}))
 records = [{"path": "src/" + p.name, "content": p.read_text()} for p in sorted((root / "src").glob("*.scuzz"))]
 baseline = hashlib.sha256(json.dumps(records, ensure_ascii=False, separators=(',', ':')).encode()).hexdigest()
 
@@ -2179,7 +2180,7 @@ def publish(where, files):
     (stage / "src").mkdir(parents=True, exist_ok=True)
     session_dir = where / ".scuzz/ide"
     session_dir.mkdir(parents=True, exist_ok=True)
-    (session_dir / "session.json").write_text(json.dumps({"v": 1, "objective": "Review behavior", "allowed": ["src/Main.scuzz", "src/Other.scuzz"], "mode": "external", "model": "qwen3.5-4b", "requests": 0}))
+    (session_dir / "session.json").write_text(json.dumps({"v": 1, "objective": "Review behavior", "allowed": ["src/Main.scuzz", "src/Other.scuzz"], "mode": "external", "model": "inkling-2-mini", "requests": 0}))
     for path, content in files:
         (stage / path).write_text(content)
 
@@ -2567,7 +2568,7 @@ shutil.copytree(repo / "examples/counter", paused_root, ignore=shutil.ignore_pat
 paused_storage = paused_root / ".scuzz/ide"
 paused_storage.mkdir(parents=True)
 paused_metadata = paused_storage / "session.json"
-paused_metadata.write_text(json.dumps({"v": 1, "baseline_epoch": "restored-paused-source", "objective": "Review paused settings", "allowed": ["src/Main.scuzz"], "mode": "external", "model": "qwen3.5-4b", "requests": 0}))
+paused_metadata.write_text(json.dumps({"v": 1, "baseline_epoch": "restored-paused-source", "objective": "Review paused settings", "allowed": ["src/Main.scuzz"], "mode": "external", "model": "inkling-2-mini", "requests": 0}))
 paused_source = (paused_root / "src/Main.scuzz").read_text()
 paused_inject = write_ops(paused_root, [{"op": "tap", "id": "choicechip:Session"}])
 paused_env = dict(os.environ, SCUZZ_HOME=str(repo), SCUZZ_UI_RUNTIME="headless", SCUZZ_UI_WIDTH="960", SCUZZ_UI_HEIGHT="560", SCUZZ_UI_SERVE="1", SCUZZ_LIVE_FRAMES="15000", SCUZZ_UI_SCRIPT=str(paused_inject), SCUZZ_UI_INJECT=str(paused_inject), SCUZZ_UI_DEBUG_DUMP=str(paused_root / "debug.json"))

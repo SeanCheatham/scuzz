@@ -549,7 +549,7 @@ def ideDone(json: Bool, path: String, outDir: String, target: String): Cmd =
   if (!okRunTarget(target)) Cmd.Fail(badRunTarget(target)) else gateJson(Cmd.Ide(orDot(path), outDir, target), json)
 
 def parseIdeTok(args: List[String], i: Int, json: Bool, path: String, outDir: String, target: String, a: String): Cmd =
-  if ((a == "export-request" || a == "review-suggestion") && path == "" && outDir == "build" && target == "") parseGenerationIO(args, i + 1, "", "", "", a == "review-suggestion") else if (a == "generate-suggestion" && path == "" && outDir == "build" && target == "") parseGenerate(args, i + 1, "", "", "", "", false) else if (a == "serve" && path == "" && outDir == "build" && target == "") parseIdeServe(args, i + 1, json, "", 8787, false, "", false, false, false, 0, false, "qwen3.5-4b", false, false) else if (a == "crank" && path == "" && outDir == "build" && target == "") parseIdeCrank(args, i + 1, json, "", 1, false, "qwen3.5-4b", false, false) else if (isHelp(a)) gateJson(Cmd.Help("ide"), json) else if (a == "--target" || flagPref(a, "--target")) parseIdeTarget(takeVal(args, i, "--target"), args, json, path, outDir) else if (a == "--out-dir" || flagPref(a, "--out-dir")) parseIdeOut(takeVal(args, i, "--out-dir"), args, json, path, target) else if (a == "--message-format" || flagPref(a, "--message-format")) parseIdeMsg(takeVal(args, i, "--message-format"), args, path, outDir, target) else if (isFlag(a)) Cmd.Fail(unexp(a, "scuzz ide [OPTIONS] [PATH]")) else if (path != "") Cmd.Fail(extraArg(a, "scuzz ide [OPTIONS] [PATH]")) else parseIde(args, i + 1, json, a, outDir, target)
+  if ((a == "export-request" || a == "review-suggestion") && path == "" && outDir == "build" && target == "") parseGenerationIO(args, i + 1, "", "", "", a == "review-suggestion") else if (a == "generate-suggestion" && path == "" && outDir == "build" && target == "") parseGenerate(args, i + 1, "", "", "", "", false) else if (a == "serve" && path == "" && outDir == "build" && target == "") parseIdeServe(args, i + 1, json, "", 8787, false, "", false, false, false, 0, false, "inkling-2-mini", false, false) else if (a == "crank" && path == "" && outDir == "build" && target == "") parseIdeCrank(args, i + 1, json, "", 1, false, "inkling-2-mini", false, false) else if (isHelp(a)) gateJson(Cmd.Help("ide"), json) else if (a == "--target" || flagPref(a, "--target")) parseIdeTarget(takeVal(args, i, "--target"), args, json, path, outDir) else if (a == "--out-dir" || flagPref(a, "--out-dir")) parseIdeOut(takeVal(args, i, "--out-dir"), args, json, path, target) else if (a == "--message-format" || flagPref(a, "--message-format")) parseIdeMsg(takeVal(args, i, "--message-format"), args, path, outDir, target) else if (isFlag(a)) Cmd.Fail(unexp(a, "scuzz ide [OPTIONS] [PATH]")) else if (path != "") Cmd.Fail(extraArg(a, "scuzz ide [OPTIONS] [PATH]")) else parseIde(args, i + 1, json, a, outDir, target)
 
 def parseIdeServe(args: List[String], i: Int, json: Bool, path: String, port: Int, hasPort: Bool, token: String, hasToken: Bool, once: Bool, generate: Bool, rounds: Int, hasRounds: Bool, model: String, hasModel: Bool, download: Bool): Cmd =
   if (i >= List.len(args)) if (!generate && (hasRounds || hasModel || download)) Cmd.Fail("""error: --rounds, --model, and --download require --generate on `scuzz ide serve`
@@ -580,7 +580,7 @@ def parseIdeServeRounds(p: (String, Int), args: List[String], json: Bool, path: 
 
 def parseIdeServeModel(p: (String, Int), args: List[String], json: Bool, path: String, port: Int, hasPort: Bool, token: String, hasToken: Bool, once: Bool, generate: Bool, rounds: Int, hasRounds: Bool, download: Bool): Cmd =
   p match {
-    case (v, n) => if (n < 0) Cmd.Fail(needVal("--model")) else if (!modelKnown(v)) Cmd.Fail(Str.concat("error: invalid value '", Str.concat(v, """' for '--model <MODEL>'; use qwen3.5-4b or qwen3.5-9b
+    case (v, n) => if (n < 0) Cmd.Fail(needVal("--model")) else if (!modelKnown(v)) Cmd.Fail(Str.concat("error: invalid value '", Str.concat(v, """' for '--model <MODEL>'; use inkling-2-mini
 """))) else parseIdeServe(args, n, json, path, port, hasPort, token, hasToken, once, generate, rounds, hasRounds, v, true, download)
   }
 
@@ -604,7 +604,7 @@ def parseIdeCrankRounds(p: (String, Int), args: List[String], json: Bool, path: 
 
 def parseIdeCrankModel(p: (String, Int), args: List[String], json: Bool, path: String, rounds: Int, hasRounds: Bool, download: Bool): Cmd =
   p match {
-    case (v, n) => if (n < 0) Cmd.Fail(needVal("--model")) else if (!modelKnown(v)) Cmd.Fail(Str.concat("error: invalid value '", Str.concat(v, """' for '--model <MODEL>'; use qwen3.5-4b or qwen3.5-9b
+    case (v, n) => if (n < 0) Cmd.Fail(needVal("--model")) else if (!modelKnown(v)) Cmd.Fail(Str.concat("error: invalid value '", Str.concat(v, """' for '--model <MODEL>'; use inkling-2-mini
 """))) else parseIdeCrank(args, n, json, path, rounds, hasRounds, v, true, download)
   }
 
@@ -1112,7 +1112,7 @@ def parseModels(args: List[String], i: Int, json: Bool, action: String, model: S
   if (i >= List.len(args)) modelsDone(action, model, json) else parseModelsTok(args, i, json, action, model, arg(args, i))
 
 def modelsDone(action: String, model: String, json: Bool): Cmd =
-  if (action == "list" && model == "" || action == "download" && modelKnown(model)) Cmd.Models(action, model, json) else Cmd.Fail("Usage: scuzz models list [--message-format=json] | download <qwen3.5-4b|qwen3.5-9b>")
+  if (action == "list" && model == "" || action == "download" && modelKnown(model)) Cmd.Models(action, model, json) else Cmd.Fail("Usage: scuzz models list [--message-format=json] | download <inkling-2-mini>")
 
 def parseModelsTok(args: List[String], i: Int, json: Bool, action: String, model: String, a: String): Cmd =
   if (isHelp(a)) Cmd.Help("models") else if (a == "--message-format" || flagPref(a, "--message-format")) parseModelsFmt(takeVal(args, i, "--message-format"), args, action, model) else if (isFlag(a)) Cmd.Fail(unexp(a, "scuzz models list | download <MODEL>")) else if (action == "" && (a == "list" || a == "download")) parseModels(args, i + 1, json, a, model) else if (action == "download" && model == "" && modelKnown(a)) parseModels(args, i + 1, json, action, a) else Cmd.Fail(extraArg(a, "scuzz models list | download <MODEL>"))

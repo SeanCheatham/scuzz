@@ -262,8 +262,8 @@ Native file dialogs, menus, multi-window, debugger, and general editor expansion
 | A generator rewrites accepted work | Bind requests to a baseline and discard stale results |
 | An interrupted generation round drops or repeats a steer prompt | Persist active steer transitions, recover completed or interrupted items on restart, and bound retries per prompt |
 | The stream consumes unlimited work | Explicit limits, bounded queues, and cancellation |
-| Model setup expands into an inference platform | One pinned llama.cpp release, Metal and Vulkan device discovery, CPU fallback, two catalog entries, one format, and explicit setup limits |
-| Model weights duplicate or damage another tool's cache | Use a Scuzz-owned cache. Verify each temporary download before rename. Do not prune |
+| Model setup expands into an inference platform | One pinned llama.cpp release, Metal and Vulkan device discovery, CPU fallback, one model, a pinned quant ladder, one format, and explicit setup limits |
+| Model weights duplicate or damage another tool's cache | Reuse the Hugging Face hub cache. Verify size and SHA-256 before the snapshot link. Do not prune |
 | A local model cannot generate useful Scuzz changes | Measure a small model through the same behavioral gates |
 | A model consumes the target probe budget | Separate inference limits from correctness probe limits |
 | An external candidate is read before publication ends | Complete metadata, content hashes, and one importer |

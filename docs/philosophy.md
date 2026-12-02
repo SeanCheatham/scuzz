@@ -174,7 +174,7 @@ These are the target design locks. Missing behavior stays in [`gaps.md`](gaps.md
 
 - **Managed local generation.** Scuzz manages model selection, download, cache reuse, and the inference process. Use llama.cpp as the first backend and single-file GGUF text models as the first format. Pin backend archives and verify their sizes and SHA-256 digests. Prefer Metal on Apple Silicon and Vulkan on Linux when a supported GPU is available.
 
-  Use the pinned CPU archive when Linux has no usable Vulkan device. Use CPU inference when the backend reports no supported GPU. Offer a fixed model list with a Qwen3.5 4B default and a Qwen3.5 9B option. The exact catalog and profiles live in the [generation catalog](../examples/editor/generation/src/Models.scuzz). Do not accept arbitrary model names, repositories, files, or paths. Do not switch models automatically.
+  Use the pinned CPU archive when Linux has no usable Vulkan device. Use CPU inference when the backend reports no supported GPU. Offer one pinned model, Inkling 2 Mini. Choose its quant from total host memory. A host below 18 GiB uses the 2-bit quant UD-Q2_K_XL. A host with at least 18 GiB uses UD-Q3_K_XL. A host with at least 24 GiB uses UD-Q4_K_XL. A host with at least 32 GiB uses UD-Q8_K_XL. The files are the mainline GGUF builds in the pinned Hugging Face revision. The exact catalog lives in the [generation catalog](../examples/editor/generation/src/Models.scuzz). Do not accept arbitrary model names, repositories, files, or paths. Do not switch the model id automatically.
 
   Linux and macOS host support use the same process contract. Record platform proof limits. Do not embed an inference engine in the compiler. There is no configurable remote inference endpoint or OpenAI API key.
 
@@ -182,11 +182,11 @@ These are the target design locks. Missing behavior stays in [`gaps.md`](gaps.md
 
   Slow generation never weakens behavioral checks. Model sizes do not prove useful Scuzz output.
 
-- **Model cache.** Download pinned files from HTTPS with `Net.httpGetToFile`. Stream response bytes to a temporary file. Verify the exact size and SHA-256 before rename. Store files under `SCUZZ_MODEL_CACHE`, or under `~/.cache/scuzz/models` when that variable is empty. Keep model files out of packages and the workspace. Do not prune the Scuzz model cache or update a selected revision silently.
+- **Model cache.** Download pinned files from HTTPS with `Net.httpGetToFile`. Stream response bytes to a temporary file. Verify the exact size and SHA-256 before rename. Store each file in the Hugging Face hub cache. Resolve the cache from `HF_HUB_CACHE`, then `HUGGINGFACE_HUB_CACHE`, then `HF_HOME/hub`, then `$XDG_CACHE_HOME/huggingface/hub`, then `~/.cache/huggingface/hub`. Put bytes in `blobs/<sha256>`. Point `snapshots/<commit>/<file>` at that blob. Reuse a blob or snapshot that already matches the pin. Keep model files out of packages and the workspace. Do not prune the hub cache or update a selected revision silently.
 
   Record repository, resolved commit, file, content identity, and backend identity for a session.
 
-- **Explicit local setup.** Show the model identity, license link, download size, cache location, and configured resource limits before Download. Show cache state for each catalog option. Reuse only its pinned artifact. Fetch only the explicitly selected artifact. Cache backend binaries separately from model weights. Check download completion before loading.
+- **Explicit local setup.** Show the model identity, the selected quant, the license link, the download size, the cache location, and the configured resource limits before Download. Show cache state for that quant. Reuse only its pinned artifact. Fetch only the explicitly selected artifact. Cache backend binaries separately from model weights. Check download completion before loading.
 
   A missing tool, unsupported model, failed download, or insufficient resource budget gives a diagnostic and preserves the review session. Never load model bytes through source-string APIs. Gated model login and new model conversion stay later.
 
@@ -202,7 +202,7 @@ These are the target design locks. Missing behavior stays in [`gaps.md`](gaps.md
 
   Save the request, raw model reply, and generation measurements under `build/ide/generation/`. Save replies before validation. Record each sampling seed and profile. Use temperature 0.7, top_p 0.8, top_k 20, and min_p 0.0 for local generation.
 
-- **CLI model management.** `scuzz models list` shows the fixed catalog and local cache state without network access. `scuzz models download <model-id>` streams one pinned catalog artifact from Hugging Face to the Scuzz model cache and exits. Both commands share model data and cache operations with the IDE. Offer structured output for scripts.
+- **CLI model management.** `scuzz models list` shows the quant selected for this host and its cache state without network access. `scuzz models download inkling-2-mini` streams that pinned artifact from Hugging Face into the hub cache and exits. Both commands share model data and cache operations with the IDE. Offer structured output for scripts.
 
   Download does not select a session model, start inference, or fetch backend binaries. Do not add arbitrary model inputs or model-cache deletion.
 

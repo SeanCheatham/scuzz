@@ -2737,7 +2737,7 @@ with tempfile.TemporaryDirectory(prefix="scuzz-ide-e2e-") as tmp:
     server_py = b'''#!/usr/bin/env python3
 import http.server, json, os, pathlib, sys, time
 if "--version" in sys.argv:
-    print("build 11146, commit 7fe450e19")
+    print("build 12898, commit a3f7cb2b9")
     sys.exit(0)
 if "--list-devices" in sys.argv:
     print("Available devices:\\n  Vulkan0: Controlled GPU")
@@ -2775,7 +2775,7 @@ http.server.HTTPServer(("127.0.0.1", port), Handler).serve_forever()
 '''
     archive_buf = io.BytesIO()
     with tarfile.open(fileobj=archive_buf, mode="w:gz") as tar:
-        entry = tarfile.TarInfo("llama-b11146/llama-server")
+        entry = tarfile.TarInfo("llama-b12898/llama-server")
         entry.size = len(server_py)
         entry.mode = 0o700
         tar.addfile(entry, io.BytesIO(server_py))
@@ -2784,8 +2784,10 @@ http.server.HTTPServer(("127.0.0.1", port), Handler).serve_forever()
     models_scuzz = gen_pkg / "generation/src/Models.scuzz"
     msrc = models_scuzz.read_text()
     for cnt, dig in (
-        (2740937888, "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4"),
-        (5680522464, "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8"),
+        (9138716608, "b42841608ea380ddde5a3f1125081357128a3c71b80d006246de4e31292fc6c1"),
+        (13631779296, "e2d03e8c92ac21cff0e3309b95f40dfd27d1825184f0d2bc09db249797273639"),
+        (17629760736, "e64276656f072e9b2197a61723667cbdb71da66a716ffd966e572c21088f3cd3"),
+        (22867452896, "2da51788d43a17e1f033bec420fa83ba9cb87ac1f0130dc9135a4d2ed2678b68"),
     ):
         msrc = msrc.replace(str(cnt), str(len(weights))).replace(dig, hashlib.sha256(weights).hexdigest())
     msrc = re.sub(
@@ -2802,12 +2804,20 @@ http.server.HTTPServer(("127.0.0.1", port), Handler).serve_forever()
     bplat = platform.system() + "-" + platform.machine()
     if bplat in ("Linux-x86_64", "Linux-aarch64"):
         bplat += "-vulkan"
-    bdir = xdg_cache / "scuzz/tools/llama/b11146" / bplat
+    bdir = xdg_cache / "scuzz/tools/llama/b12898" / bplat
     bdir.mkdir(parents=True)
     (bdir / "release.tar.gz").write_bytes(artifact)
-    mcache = gen_pkg / "mcache/qwen3.5-4b/e87f176479d0855a907a41277aca2f8ee7a09523"
-    mcache.mkdir(parents=True)
-    (mcache / "Qwen3.5-4B-Q4_K_M.gguf").write_bytes(weights)
+    mcache = gen_pkg / "mcache"
+    rev = "8078d149286eec7193795413b9e0643da6d11fa1"
+    for filename in (
+        "Mainline_Support/Inkling-2-Mini-UD-Q2_K_XL.gguf_file",
+        "Mainline_Support/Inkling-2-Mini-UD-Q3_K_XL.gguf_file",
+        "Mainline_Support/Inkling-2-Mini-UD-Q4_K_XL.gguf_file",
+        "Mainline_Support/Inkling-2-Mini-UD-Q8_K_XL.gguf_file",
+    ):
+        path = mcache / "models--unsloth--Inkling-2-Mini-GGUF" / "snapshots" / rev / filename
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(weights)
     tools_dir = gen_pkg / "tools"
     tools_dir.mkdir()
     real_awk = shutil.which("awk")
@@ -2827,7 +2837,7 @@ http.server.HTTPServer(("127.0.0.1", port), Handler).serve_forever()
         '    req <- Sys.getenv("CONTROLLED_REQ")\n'
         '    out <- Sys.getenv("CONTROLLED_OUT")\n'
         '    mode <- Sys.getenv("CONTROLLED_MODE")\n'
-        '    _ <- if (root == "") IO.pure(()) else if (mode == "hang") IO.timeout(2500, Generate.command(root, req, "qwen3.5-4b", out, false)) else Generate.command(root, req, "qwen3.5-4b", out, false)\n'
+        '    _ <- if (root == "") IO.pure(()) else if (mode == "hang") IO.timeout(2500, Generate.command(root, req, "inkling-2-mini", out, false)) else Generate.command(root, req, "inkling-2-mini", out, false)\n'
         '  } yield ()\n'
     )
     gen_base_env = dict(
@@ -2838,7 +2848,7 @@ http.server.HTTPServer(("127.0.0.1", port), Handler).serve_forever()
         SCUZZ_HOME=str(repo),
         PATH=str(tools_dir) + os.pathsep + os.environ["PATH"],
         XDG_CACHE_HOME=str(xdg_cache),
-        SCUZZ_MODEL_CACHE=str(gen_pkg / "mcache"),
+        HF_HUB_CACHE=str(gen_pkg / "mcache"),
         CONTROLLED_ROOT="",
         CONTROLLED_REQ="",
         CONTROLLED_OUT="",

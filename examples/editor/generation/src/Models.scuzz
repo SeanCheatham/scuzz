@@ -1,15 +1,29 @@
-record Model(id: String, name: String, repo: String, revision: String, file: String, bytes: Int, sha256: String, memory: Int, license: String, template: String)
+record Model(id: String, name: String, repo: String, revision: String, file: String, bytes: Int, sha256: String, memory: Int, license: String, template: String, quant: String)
 
 record Backend(platform: String, artifact: String, bytes: Int, sha256: String)
 
+def modelId(): String =
+  "inkling-2-mini"
+
 def catalog(): List[Model] =
-  [Model("qwen3.5-4b", "Qwen3.5 4B", "unsloth/Qwen3.5-4B-GGUF", "e87f176479d0855a907a41277aca2f8ee7a09523", "Qwen3.5-4B-Q4_K_M.gguf", 2740937888, "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4", 4294967296, "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF", "jinja;reasoning=off"), Model("qwen3.5-9b", "Qwen3.5 9B", "unsloth/Qwen3.5-9B-GGUF", "3885219b6810b007914f3a7950a8d1b469d598a5", "Qwen3.5-9B-Q4_K_M.gguf", 5680522464, "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8", 8589934592, "https://huggingface.co/unsloth/Qwen3.5-9B-GGUF", "jinja;reasoning=off")]
+  [Model("inkling-2-mini", "Inkling 2 Mini", "unsloth/Inkling-2-Mini-GGUF", "8078d149286eec7193795413b9e0643da6d11fa1", "Mainline_Support/Inkling-2-Mini-UD-Q2_K_XL.gguf_file", 9138716608, "b42841608ea380ddde5a3f1125081357128a3c71b80d006246de4e31292fc6c1", 12884901888, "https://huggingface.co/unsloth/Inkling-2-Mini-GGUF", "jinja;reasoning=off", "UD-Q2_K_XL"), Model("inkling-2-mini", "Inkling 2 Mini", "unsloth/Inkling-2-Mini-GGUF", "8078d149286eec7193795413b9e0643da6d11fa1", "Mainline_Support/Inkling-2-Mini-UD-Q3_K_XL.gguf_file", 13631779296, "e2d03e8c92ac21cff0e3309b95f40dfd27d1825184f0d2bc09db249797273639", 19327352832, "https://huggingface.co/unsloth/Inkling-2-Mini-GGUF", "jinja;reasoning=off", "UD-Q3_K_XL"), Model("inkling-2-mini", "Inkling 2 Mini", "unsloth/Inkling-2-Mini-GGUF", "8078d149286eec7193795413b9e0643da6d11fa1", "Mainline_Support/Inkling-2-Mini-UD-Q4_K_XL.gguf_file", 17629760736, "e64276656f072e9b2197a61723667cbdb71da66a716ffd966e572c21088f3cd3", 25769803776, "https://huggingface.co/unsloth/Inkling-2-Mini-GGUF", "jinja;reasoning=off", "UD-Q4_K_XL"), Model("inkling-2-mini", "Inkling 2 Mini", "unsloth/Inkling-2-Mini-GGUF", "8078d149286eec7193795413b9e0643da6d11fa1", "Mainline_Support/Inkling-2-Mini-UD-Q8_K_XL.gguf_file", 22867452896, "2da51788d43a17e1f033bec420fa83ba9cb87ac1f0130dc9135a4d2ed2678b68", 34359738368, "https://huggingface.co/unsloth/Inkling-2-Mini-GGUF", "jinja;reasoning=off", "UD-Q8_K_XL")]
+
+def pick(total: Int): Model =
+  List.head(List.reverse(List.filter(catalog(), m => m.memory <= total))) match {
+    case Option.Some(found) => found
+    case Option.None => List.at(catalog(), 0)
+  }
+
+def totalMemory(): IO[Int] =
+  for {
+    os <- run("uname -s")
+    raw <- if (os == "Linux") run("awk '/MemTotal:/ {printf \"%.0f\\n\", $2 * 1024}' /proc/meminfo") else run("sysctl -n hw.memsize")
+    bytes = Str.toInt(raw, 0)
+    _ <- need(bytes > 0, "host memory size is unavailable")
+  } yield bytes
 
 def select(id: String): IO[Model] =
-  List.head(List.filter(catalog(), m => m.id == id)) match {
-    case Option.Some(m) => IO.pure(m)
-    case Option.None => IO.fail("unknown model ID; use qwen3.5-4b or qwen3.5-9b")
-  }
+  if (List.exists(catalog(), m => m.id == id)) totalMemory().map(total => pick(total)) else IO.fail("unknown model ID; use inkling-2-mini")
 
 def need(ok: Bool, why: String): IO[Unit] =
   if (ok) IO.pure(()) else IO.fail(why)
@@ -33,14 +47,44 @@ def userCache(): IO[String] =
     _ <- need(xdg != "" || home != "", "user cache location is unavailable")
   } yield if (xdg != "") xdg else Fs.join(home, ".cache")
 
+def hfHome(specified: String, xdg: String, user: String): String =
+  if (specified != "") specified else if (xdg != "") Fs.join(xdg, "huggingface") else if (user != "") Fs.join(Fs.join(user, ".cache"), "huggingface") else ""
+
 def cacheRoot(): IO[String] =
   for {
-    configured <- Sys.getenv("SCUZZ_MODEL_CACHE")
-    user <- if (configured != "") IO.pure("") else userCache()
-  } yield if (configured != "") configured else Fs.join(user, "scuzz/models")
+    hub <- Sys.getenv("HF_HUB_CACHE")
+    legacy <- Sys.getenv("HUGGINGFACE_HUB_CACHE")
+    specified <- Sys.getenv("HF_HOME")
+    xdg <- Sys.getenv("XDG_CACHE_HOME")
+    user <- Sys.getenv("HOME")
+    base = hfHome(specified, xdg, user)
+    resolved = if (hub != "") hub else if (legacy != "") legacy else if (base != "") Fs.join(base, "hub") else ""
+    _ <- need(resolved != "", "user cache location is unavailable")
+  } yield resolved
+
+def repoFolder(repo: String): String =
+  Str.concat("models--", Str.replace(repo, "/", "--"))
+
+def repeatDots(n: Int): String =
+  if (n <= 0) "" else Str.concat("../", repeatDots(n - 1))
+
+def blobLink(file: String, sha: String): String =
+  Str.concat(repeatDots(List.len(Str.split(file, "/")) + 1), Str.concat("blobs/", sha))
+
+def blobPath(cache: String, m: Model): String =
+  Fs.join(Fs.join(Fs.join(cache, repoFolder(m.repo)), "blobs"), m.sha256)
 
 def snapshot(cache: String, m: Model): String =
-  Fs.join(Fs.join(Fs.join(cache, m.id), m.revision), m.file)
+  Fs.join(Fs.join(Fs.join(Fs.join(cache, repoFolder(m.repo)), "snapshots"), m.revision), m.file)
+
+def linkSnapshot(cache: String, m: Model): IO[Unit] =
+  for {
+    dest = snapshot(cache, m)
+    flag <- Sys.getenv("HF_HUB_DISABLE_SYMLINKS")
+    off = Str.toLower(flag)
+    _ <- Fs.mkdirs(Fs.dirname(dest))
+    _ <- if (off == "1" || off == "true" || off == "yes" || off == "on") run(Str.concat("cp -f ", Str.concat(quote(blobPath(cache, m)), Str.concat(" ", quote(dest))))) else run(Str.concat("ln -sfn ", Str.concat(quote(blobLink(m.file, m.sha256)), Str.concat(" ", quote(dest)))))
+  } yield ()
 
 def hashFile(path: String): IO[String] =
   run(Str.concat("if command -v sha256sum >/dev/null 2>&1; then sha256sum ", Str.concat(quote(path), Str.concat("; else shasum -a 256 ", Str.concat(quote(path), "; fi"))))).map(s => Str.take(s, 64))
@@ -53,16 +97,24 @@ def verifyFile(path: String, bytes: Int, sha: String): IO[Unit] =
     _ <- need(digest == sha, "artifact SHA-256 does not match the pinned catalog")
   } yield ()
 
+def fileReady(path: String, bytes: Int, sha: String): IO[Bool] =
+  Fs.exists(path).flatMap(hit => if (hit == 0) IO.pure(false) else IO.timeout(60000, verifyFile(path, bytes, sha)).map(_ => true).handleErrorWith(_ => IO.pure(false)))
+
 def cached(cache: String, m: Model): IO[Bool] =
-  IO.timeout(60000, verifyFile(snapshot(cache, m), m.bytes, m.sha256)).map(_ => true).handleErrorWith(_ => IO.pure(false))
+  for {
+    snap <- fileReady(snapshot(cache, m), m.bytes, m.sha256)
+    blob <- if (snap) IO.pure(false) else fileReady(blobPath(cache, m), m.bytes, m.sha256)
+    _ <- if (blob) linkSnapshot(cache, m) else IO.pure(())
+    linked <- if (blob) fileReady(snapshot(cache, m), m.bytes, m.sha256) else IO.pure(snap)
+  } yield linked
 
 def modelJson(cache: String, m: Model, ready: Bool): Json =
-  Json.Obj([("id", Json.Str(m.id)), ("name", Json.Str(m.name)), ("repository", Json.Str(m.repo)), ("revision", Json.Str(m.revision)), ("file", Json.Str(m.file)), ("quantization", Json.Str("Q4_K_M")), ("weight_bytes", Json.Int(m.bytes)), ("sha256", Json.Str(m.sha256)), ("license", Json.Str("Apache-2.0")), ("license_url", Json.Str(m.license)), ("memory_bytes", Json.Int(m.memory)), ("context_tokens", Json.Int(4096)), ("output_tokens", Json.Int(1024)), ("template", Json.Str(m.template)), ("cache", Json.Str(cache)), ("path", Json.Str(snapshot(cache, m))), ("status", Json.Str(if (ready) "cached" else "unavailable"))])
+  Json.Obj([("id", Json.Str(m.id)), ("name", Json.Str(m.name)), ("repository", Json.Str(m.repo)), ("revision", Json.Str(m.revision)), ("file", Json.Str(m.file)), ("quantization", Json.Str(m.quant)), ("weight_bytes", Json.Int(m.bytes)), ("sha256", Json.Str(m.sha256)), ("license", Json.Str("Apache-2.0")), ("license_url", Json.Str(m.license)), ("memory_bytes", Json.Int(m.memory)), ("context_tokens", Json.Int(4096)), ("output_tokens", Json.Int(1024)), ("template", Json.Str(m.template)), ("cache", Json.Str(cache)), ("path", Json.Str(snapshot(cache, m))), ("status", Json.Str(if (ready) "cached" else "unavailable"))])
 
 def listing(): IO[Json] =
   for {
     cache <- cacheRoot()
-    models <- IO.foreach(catalog(), m => cached(cache, m).map(ready => modelJson(cache, m, ready)))
+    models <- IO.foreach(List.distinct(List.map(catalog(), m => m.id)), id => select(id).flatMap(m => cached(cache, m).map(ready => modelJson(cache, m, ready))))
   } yield Json.Obj([("v", Json.Int(1)), ("models", Json.Arr(models))])
 
 def listCommand(json: Bool): IO[Unit] =
@@ -75,7 +127,7 @@ def field(j: Json, key: String): Json =
   }
 
 def humanModel(m: Json): String =
-  List.foldLeft([Json.getStr(m, "id", ""), Json.getStr(m, "status", ""), "Q4_K_M Apache-2.0", Str.concat("Weight bytes: ", Str.fromInt(Json.getInt(m, "weight_bytes", 0))), Str.concat("Memory budget bytes: ", Str.fromInt(Json.getInt(m, "memory_bytes", 0))), Json.getStr(m, "license_url", ""), Json.getStr(m, "path", "")], "", p => Str.concat(p._1, Str.concat(p._2, """
+  List.foldLeft([Json.getStr(m, "id", ""), Json.getStr(m, "status", ""), Str.concat(Json.getStr(m, "quantization", ""), " Apache-2.0"), Str.concat("Weight bytes: ", Str.fromInt(Json.getInt(m, "weight_bytes", 0))), Str.concat("Memory budget bytes: ", Str.fromInt(Json.getInt(m, "memory_bytes", 0))), Json.getStr(m, "license_url", ""), Json.getStr(m, "path", "")], "", p => Str.concat(p._1, Str.concat(p._2, """
 """)))
 
 def existingParent(path: String): IO[String] =
@@ -94,15 +146,17 @@ def download(id: String): IO[Json] =
     cache <- cacheRoot()
     ready <- cached(cache, m)
     _ <- if (ready) IO.pure(()) else IO.timeout(3600000, for {
+  blob = blobPath(cache, m)
   _ <- diskRoom(cache, m.bytes)
-  _ <- Fs.mkdirs(Fs.dirname(snapshot(cache, m)))
+  _ <- Fs.mkdirs(Fs.dirname(blob))
   nonce <- Uuid.v4()
-  target = snapshot(cache, m)
-  pending = Str.concat(target, Str.concat(".partial-", nonce))
+  pending = Str.concat(blob, Str.concat(".incomplete-", nonce))
   _ <- IO.ensure(for {
   _ <- fetchFile(modelUrl(m), pending, 5)
   _ <- verifyFile(pending, m.bytes, m.sha256)
-  _ <- Fs.rename(pending, target)
+  _ <- Fs.delete(blob).handleErrorWith(_ => IO.pure(()))
+  _ <- Fs.rename(pending, blob)
+  _ <- linkSnapshot(cache, m)
 } yield (), Fs.delete(pending).handleErrorWith(_ => IO.pure(())))
 } yield ())
   } yield Json.Obj([("v", Json.Int(1)), ("result", Json.Str("complete")), ("reused", Json.Bool(ready)), ("model", modelJson(cache, m, true))])
@@ -137,13 +191,13 @@ def downloadCommand(id: String, json: Bool): IO[Unit] =
 """, humanModel(field(j, "model")))))
 
 def backendBuild(): String =
-  "b11146"
+  "b12898"
 
 def backendLicense(): String =
-  "https://github.com/ggml-org/llama.cpp/blob/b11146/LICENSE"
+  "https://github.com/ggml-org/llama.cpp/blob/b12898/LICENSE"
 
 def backends(): List[Backend] =
-  [Backend("Linux-x86_64-vulkan", "llama-b11146-bin-ubuntu-vulkan-x64.tar.gz", 30598492, "d3ce40fce7403cc93bcf5718fc46c6efb61ed9709f8e5d9f10c86bf0e30e8fb3"), Backend("Linux-aarch64-vulkan", "llama-b11146-bin-ubuntu-vulkan-arm64.tar.gz", 24410274, "5dcebe3ecbcb43a1ed85e3284453f9edf54dcca833e1cb1f54b4022b753c1da5"), Backend("Linux-x86_64", "llama-b11146-bin-ubuntu-x64.tar.gz", 16998357, "c150306eb16b5ab696f76a8bdf810c35fd98a24e82158742e6fa28f420ff8410"), Backend("Linux-aarch64", "llama-b11146-bin-ubuntu-arm64.tar.gz", 13598346, "4aeda6fe68831547e49b7fa87607383ca5352b3d72ca5f70d52ed265f58c131f"), Backend("Darwin-arm64", "llama-b11146-bin-macos-arm64.tar.gz", 11189714, "1ad3f9eff80edb9dbef4259ad564d1720612ef7eea48fa4afed0e54f5f3d5711"), Backend("Darwin-x86_64", "llama-b11146-bin-macos-x64.tar.gz", 11237237, "305f0e3a17d2c01eb205cd0a62128357f1ec3b55329cb084d94e5ec0115d7a3b")]
+  [Backend("Linux-x86_64-vulkan", "llama-b12898-bin-ubuntu-vulkan-x64.tar.gz", 38180850, "5ac9dfaa6babf43ac43230d92a5e37b47e1421bf11c441c589e3f87c11ad7df9"), Backend("Linux-aarch64-vulkan", "llama-b12898-bin-ubuntu-vulkan-arm64.tar.gz", 31006677, "fbdce9d0c1caab9d6a752f4613f441020e79bf00818672d624ff14b869b77b7e"), Backend("Linux-x86_64", "llama-b12898-bin-ubuntu-x64.tar.gz", 23627750, "515fdae0045de69d888887a8f33129d9a3ec2d00bab38283d3707b52e5a54b39"), Backend("Linux-aarch64", "llama-b12898-bin-ubuntu-arm64.tar.gz", 19166199, "8a8a8e4f40367a0acd0a761c5c5e8d606984d2e675920a408e827ba40a6543bc"), Backend("Darwin-arm64", "llama-b12898-bin-macos-arm64.tar.gz", 16988348, "7ad37bb18ab64fd415a5e82792cd05a43ed51f012ba153e1b694b5222b7d5343"), Backend("Darwin-x86_64", "llama-b12898-bin-macos-x64.tar.gz", 12714564, "285a2a5ec7951c6e683e5e2060a1bdbf57c8dc42b9ac1d34f6e2a6721f1897c7")]
 
 def hostBackend(): IO[Backend] =
   for {
@@ -198,7 +252,7 @@ def backendDir(cache: String, b: Backend): String =
   Fs.join(Fs.join(cache, Fs.join("scuzz/tools/llama", backendBuild())), b.platform)
 
 def backendExe(dir: String): String =
-  Fs.join(dir, "llama-b11146/llama-server")
+  Fs.join(dir, "llama-b12898/llama-server")
 
 def installBackend(allowDownload: Bool, b: Backend): IO[String] =
   for {
@@ -212,7 +266,7 @@ def installBackend(allowDownload: Bool, b: Backend): IO[String] =
   _ <- Fs.mkdirs(dir)
   nonce <- Uuid.v4()
   pending = Fs.join(dir, Str.concat("release.partial-", nonce))
-  url = Str.concat("https://github.com/ggml-org/llama.cpp/releases/download/b11146/", b.artifact)
+  url = Str.concat("https://github.com/ggml-org/llama.cpp/releases/download/b12898/", b.artifact)
   _ <- IO.ensure(IO.timeout(3600000, for {
   _ <- run(Str.concat("curl -fL --connect-timeout 30 --max-time 3600 --output ", Str.concat(quote(pending), Str.concat(" ", quote(url)))))
   _ <- verifyFile(pending, b.bytes, b.sha256)
@@ -227,12 +281,12 @@ def installBackend(allowDownload: Bool, b: Backend): IO[String] =
   _ <- Fs.mkdirs(stage)
   _ <- run(Str.concat("tar -xzf ", Str.concat(quote(archive), Str.concat(" -C ", quote(stage)))))
   _ <- verifyBackend(archive, stage)
-  _ <- Fs.rename(Fs.join(stage, "llama-b11146"), Fs.join(dir, "llama-b11146"))
+  _ <- Fs.rename(Fs.join(stage, "llama-b12898"), Fs.join(dir, "llama-b12898"))
 } yield (), Fs.delete(stage).handleErrorWith(_ => IO.pure(())))
 } yield ()
     _ <- verifyBackend(archive, dir)
     version <- run(Str.concat(quote(backendExe(dir)), " --version 2>&1"))
-    _ <- need(Str.contains(version, "build 11146, commit 7fe450e19"), "pinned backend version does not match")
+    _ <- need(Str.contains(version, "build 12898, commit a3f7cb2b9"), "pinned backend version does not match")
   } yield backendExe(dir)
 
 def setupBackend(allowDownload: Bool): IO[String] =
@@ -257,7 +311,7 @@ def verifyBackend(archive: String, dir: String): IO[Unit] =
     members <- run(Str.concat("tar -tvzf ", Str.concat(quote(archive), " | awk '$1 ~ /^-/ {print $NF}'")))
     files = List.filter(Str.split(members, """
 """), path => path != "")
-    _ <- need(List.nonEmpty(files) && List.len(files) <= 128 && List.forall(files, path => Str.startsWith(path, "llama-b11146/") && !Str.contains(path, "..")), "invalid backend archive files")
+    _ <- need(List.nonEmpty(files) && List.len(files) <= 128 && List.forall(files, path => Str.startsWith(path, "llama-b12898/") && !Str.contains(path, "..")), "invalid backend archive files")
     _ <- IO.foreachDiscard(files, path => for {
   expected <- run(Str.concat("tar -xOf ", Str.concat(quote(archive), Str.concat(" ", Str.concat(quote(path), " | if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi")))))
   actual <- hashFile(Fs.join(dir, path))
