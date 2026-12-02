@@ -6,10 +6,44 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import ssl
 import tempfile
 import time
 import urllib.parse
 import urllib.request
+
+
+def ca_bundle():
+    # python.org macOS builds omit the OpenSSL CA file until certificate setup runs.
+    paths = ssl.get_default_verify_paths()
+    if paths.cafile and os.path.isfile(paths.cafile):
+        return None
+    try:
+        import certifi
+    except ImportError:
+        certifi = None
+    else:
+        bundle = certifi.where()
+        if os.path.isfile(bundle):
+            return bundle
+    for candidate in (
+        "/etc/ssl/cert.pem",
+        "/etc/ssl/certs/ca-certificates.crt",
+        "/etc/pki/tls/certs/ca-bundle.crt",
+        "/opt/homebrew/etc/ca-certificates/cert.pem",
+        "/opt/homebrew/etc/openssl@3/cert.pem",
+        "/usr/local/etc/openssl@3/cert.pem",
+    ):
+        if os.path.isfile(candidate):
+            return candidate
+    return None
+
+
+def fetch(url):
+    bundle = ca_bundle()
+    context = ssl.create_default_context(cafile=bundle) if bundle else ssl.create_default_context()
+    with urllib.request.urlopen(url, timeout=90, context=context) as response:
+        return response.read()
 
 
 def install(target, data):
@@ -53,8 +87,7 @@ def main():
             url = font.get("url") or ("https://raw.githubusercontent.com/google/fonts/" + font["revision"] + "/" + urllib.parse.quote(font["path"]))
             for attempt in range(4):
                 try:
-                    with urllib.request.urlopen(url, timeout=90) as response:
-                        data = response.read()
+                    data = fetch(url)
                     if hashlib.sha256(data).hexdigest() != font["sha256"]:
                         raise SystemExit("Font hash differs: " + font["name"])
                     install(target, data)
