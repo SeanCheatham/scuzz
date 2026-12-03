@@ -431,7 +431,7 @@ static AndroidHttpState *android_http_prepare(SzPair *parameters) {
   int64_t wait_ms = sz_net_http_wait_ms(headers, 30000);
   int descriptors[2];
   char host[256];
-  char path[1024];
+  char path[SZ_NET_HTTP_TARGET_CAP];
   int port = 80;
   int is_v6 = 0;
   int tls = 0;

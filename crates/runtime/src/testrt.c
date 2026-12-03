@@ -1589,7 +1589,7 @@ static SzIo *after_stub_http(void *value, void *env) {
   if (r && r->is_err && r->as.err) {
     const char *msg = sz_string_cstr(r->as.err->message);
     int64_t port = 0;
-    char path[1024];
+    char path[SZ_NET_HTTP_TARGET_CAP];
     if (msg && strstr(msg, "no stub for URL") &&
         sz_testrt_net_parse_loopback(sz_string_cstr(url), &port, path,
                                     sizeof path)) {

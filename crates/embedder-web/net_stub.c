@@ -167,7 +167,7 @@ static int web_is_post(const WebReq *req) {
 static void *web_fetch_thunk(void *env) {
   WebReq *req = env;
   char host[256];
-  char path[1024];
+  char path[SZ_NET_HTTP_TARGET_CAP];
   char *blob;
   char *body;
   char *hdr;

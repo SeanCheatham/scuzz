@@ -3498,6 +3498,36 @@ static void test_next_link(void) {
   check_next_link("https://[::1]:443/a", "<https://[0:0:0:0:0:0:0:1]/b>; rel=next", "https://[::1]:443/b");
 }
 
+static void test_http_long_target(void) {
+  char host[256];
+  char path[SZ_NET_HTTP_TARGET_CAP];
+  char url[SZ_NET_HTTP_TARGET_CAP + 64];
+  int port = 0, v6 = 0, tls = 0;
+  const char *head = "https://cdn.example/file?";
+  size_t head_len = strlen(head);
+  size_t i;
+  size_t query = 1100;
+  memcpy(url, head, head_len);
+  for (i = 0; i < query; i++)
+    url[head_len + i] = 'A';
+  url[head_len + query] = '\0';
+  assert(sz_net_parse_http_url(url, host, sizeof host, path, sizeof path, &port, &v6, &tls) == 1);
+  assert(strcmp(host, "cdn.example") == 0);
+  assert(strlen(path) == strlen("/file?") + query);
+  assert(port == 443 && tls == 1 && v6 == 0);
+  assert(sz_net_parse_http_url(url, host, sizeof host, path, 1024, &port, &v6, &tls) == 0);
+  query = SZ_NET_HTTP_TARGET_CAP - 1 - strlen("/file?");
+  memcpy(url, head, head_len);
+  for (i = 0; i < query; i++)
+    url[head_len + i] = 'B';
+  url[head_len + query] = '\0';
+  assert(sz_net_parse_http_url(url, host, sizeof host, path, sizeof path, &port, &v6, &tls) == 1);
+  assert(strlen(path) == SZ_NET_HTTP_TARGET_CAP - 1);
+  url[head_len + query] = 'C';
+  url[head_len + query + 1] = '\0';
+  assert(sz_net_parse_http_url(url, host, sizeof host, path, sizeof path, &port, &v6, &tls) == 0);
+}
+
 static void test_http_url(void) {
   static const struct {
     const char *url, *host, *path;
@@ -3695,6 +3725,7 @@ int main(void) {
   test_hmac();
   test_next_link();
   test_http_url();
+  test_http_long_target();
   test_retry_after();
   test_atomic_fs_write();
   test_concurrent_fs_walk();

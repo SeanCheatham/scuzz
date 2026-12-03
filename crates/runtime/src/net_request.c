@@ -58,7 +58,7 @@ static SzIo *http_after_dispatch(void *value, void *env) {
   SzMap *headers = payload ? (SzMap *)payload->left : NULL;
   SzString *body = payload ? (SzString *)payload->right : NULL;
   const char *method = ms ? sz_string_cstr(ms) : "GET";
-  char host[256], path[1024];
+  char host[256], path[SZ_NET_HTTP_TARGET_CAP];
   int port, v6, tls;
   if (!url || sz_net_url_has_bad_bytes(sz_string_cstr(url), (size_t)sz_string_len(url)) ||
       !sz_net_parse_http_url(sz_string_cstr(url), host, sizeof host, path, sizeof path,

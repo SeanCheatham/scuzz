@@ -123,7 +123,7 @@ typedef struct HttpSt {
   socklen_t peer6_len;
   char host[256];
   char dns_name[256];
-  char path[1024];
+  char path[SZ_NET_HTTP_TARGET_CAP];
   char *req;
   size_t req_len;
   size_t req_off;
@@ -804,7 +804,7 @@ static int http_build_req(HttpSt *st) {
   size_t blen = st->req_body ? (size_t)sz_string_len(st->req_body) : 0;
   int has_body = strcmp(method, "POST") == 0 || strcmp(method, "PUT") == 0 ||
                  strcmp(method, "PATCH") == 0;
-  char hdr[2048];
+  char hdr[SZ_NET_HTTP_TARGET_CAP + 512];
   int hn;
   size_t nreq;
   size_t extra = 0;
