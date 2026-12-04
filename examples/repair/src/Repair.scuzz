@@ -4,8 +4,114 @@ record Taken(ok: Bool, cond: List[Tok], rest: List[Tok])
 
 record Span(toks: List[Tok], rest: List[Tok])
 
+record Fld(name: String, ty: String)
+
 def elaborate(src: String): String =
-  render(fixPlus(fixCalls(fixColon(dropRecord(dropThen(fixIf(scan(src))))))))
+  render(addRecords(fixPlus(fixAlias(fixCalls(fixColon(dropRecord(dropThen(fixIf(scan(src))))))))))
+
+def addRecords(ts: List[Tok]): List[Tok] =
+  List.concat(recPrelude(ts, ctorNames(ts, declared(ts, true, []))), ts)
+
+def declared(ts: List[Tok], col0: Bool, acc: List[String]): List[String] =
+  if (List.isEmpty(ts)) acc else declaredOne(List.tail(ts), col0, acc, List.at(ts, 0))
+
+def declaredOne(rest: List[Tok], col0: Bool, acc: List[String], t: Tok): List[String] =
+  if (isId(t, "record") && col0) declaredName(rest, acc) else if (t.k == "w") declared(rest, col0After(t.s), acc) else declared(rest, false, acc)
+
+def declaredName(ts: List[Tok], acc: List[String]): List[String] =
+  declaredName2(splitWs(ts)._2, acc)
+
+def declaredName2(ts: List[Tok], acc: List[String]): List[String] =
+  if (List.isEmpty(ts) || List.at(ts, 0).k != "i") declared(ts, false, acc) else declared(List.tail(ts), false, List.at(ts, 0).s :: acc)
+
+def ctorNames(ts: List[Tok], known: List[String]): List[String] =
+  List.reverse(ctorAt(ts, known, []))
+
+def ctorAt(ts: List[Tok], known: List[String], acc: List[String]): List[String] =
+  if (List.isEmpty(ts)) acc else ctorOne(List.tail(ts), known, acc, List.at(ts, 0))
+
+def ctorOne(rest: List[Tok], known: List[String], acc: List[String], t: Tok): List[String] =
+  if (t.k == "i" && isUpper(t.s) && !isKit(t.s) && !hasName(known, t.s) && !hasName(acc, t.s) && callNext(rest)) ctorAt(rest, known, t.s :: acc) else ctorAt(rest, known, acc)
+
+def isUpper(s: String): Bool =
+  Str.len(s) > 0 && Str.charAt(s, 0) >= 65 && Str.charAt(s, 0) <= 90
+
+def hasName(xs: List[String], name: String): Bool =
+  if (List.isEmpty(xs)) false else if (List.at(xs, 0) == name) true else hasName(List.tail(xs), name)
+
+def callNext(ts: List[Tok]): Bool =
+  callNext2(splitWs(ts)._2)
+
+def callNext2(ts: List[Tok]): Bool =
+  !List.isEmpty(ts) && isSym(List.at(ts, 0), "(")
+
+def recPrelude(ts: List[Tok], names: List[String]): List[Tok] =
+  if (List.isEmpty(names)) [] else recOne(ts, names, fieldsOf(ts, List.at(names, 0)))
+
+def recOne(ts: List[Tok], names: List[String], fields: List[Fld]): List[Tok] =
+  if (ready(fields)) List.concat(recToks(List.at(names, 0), fields), recPrelude(ts, List.tail(names))) else recPrelude(ts, List.tail(names))
+
+def ready(xs: List[Fld]): Bool =
+  if (List.isEmpty(xs)) false else readyAll(xs)
+
+def readyAll(xs: List[Fld]): Bool =
+  if (List.isEmpty(xs)) true else if (List.at(xs, 0).ty == "" || List.at(xs, 0).ty == "?") false else readyAll(List.tail(xs))
+
+def recToks(name: String, fields: List[Fld]): List[Tok] =
+  List.concat([Tok("i", "record"), Tok("w", " "), Tok("i", name), Tok("y", "(")], List.concat(fldToks(fields, true), [Tok("y", ")"), Tok("w", """
+
+""")]))
+
+def fldToks(xs: List[Fld], first: Bool): List[Tok] =
+  if (List.isEmpty(xs)) [] else List.concat(if (first) [] else [Tok("y", ","), Tok("w", " ")], List.concat([Tok("i", List.at(xs, 0).name), Tok("y", ":"), Tok("w", " "), Tok("i", List.at(xs, 0).ty)], fldToks(List.tail(xs), false)))
+
+def fieldsOf(ts: List[Tok], rec: String): List[Fld] =
+  fieldsAt(ts, rec, [])
+
+def fieldsAt(ts: List[Tok], rec: String, acc: List[Fld]): List[Fld] =
+  if (List.isEmpty(ts)) acc else fieldsOne(List.tail(ts), rec, acc, List.at(ts, 0))
+
+def fieldsOne(rest: List[Tok], rec: String, acc: List[Fld], t: Tok): List[Fld] =
+  if (isId(t, rec) && callNext(rest)) fieldsAt(afterCall(rest), rec, mergeFlds(acc, readFlds(dropLeadWs(rest)))) else fieldsAt(rest, rec, acc)
+
+def afterCall(ts: List[Tok]): List[Tok] =
+  afterCall2(splitWs(ts)._2)
+
+def afterCall2(ts: List[Tok]): List[Tok] =
+  if (List.isEmpty(ts) || !isSym(List.at(ts, 0), "(")) ts else takeBal(ts).rest
+
+def readFlds(ts: List[Tok]): List[Fld] =
+  if (List.isEmpty(ts) || !isSym(List.at(ts, 0), "(")) [] else readFld(dropLeadWs(List.tail(ts)), [])
+
+def readFld(ts: List[Tok], acc: List[Fld]): List[Fld] =
+  if (List.isEmpty(ts) || isSym(List.at(ts, 0), ")")) acc else readEq(dropLeadWs(List.tail(ts)), acc, List.at(ts, 0))
+
+def readEq(ts: List[Tok], acc: List[Fld], name: Tok): List[Fld] =
+  if (name.k != "i" || List.isEmpty(ts) || !isSym(List.at(ts, 0), "=")) acc else readVal(dropLeadWs(List.tail(ts)), acc, name.s)
+
+def readVal(ts: List[Tok], acc: List[Fld], name: String): List[Fld] =
+  readMore(skipVal(ts, 0), mergeFld(acc, Fld(name, valTy(ts))))
+
+def readMore(ts: List[Tok], acc: List[Fld]): List[Fld] =
+  if (List.isEmpty(ts)) acc else if (isSym(List.at(ts, 0), ",")) readFld(dropLeadWs(List.tail(ts)), acc) else acc
+
+def valTy(ts: List[Tok]): String =
+  if (List.isEmpty(ts)) "" else if (List.at(ts, 0).k == "n") "Int" else if (List.at(ts, 0).k == "q") "String" else ""
+
+def skipVal(ts: List[Tok], depth: Int): List[Tok] =
+  if (List.isEmpty(ts)) [] else skipValOne(List.tail(ts), depth, List.at(ts, 0))
+
+def skipValOne(rest: List[Tok], depth: Int, t: Tok): List[Tok] =
+  if (depth == 0 && (isSym(t, ",") || isSym(t, ")"))) t :: rest else if (opens(t)) skipVal(rest, depth + 1) else if (closes(t)) skipVal(rest, depth - 1) else skipVal(rest, depth)
+
+def mergeFlds(acc: List[Fld], more: List[Fld]): List[Fld] =
+  if (List.isEmpty(more)) acc else mergeFlds(mergeFld(acc, List.at(more, 0)), List.tail(more))
+
+def mergeFld(xs: List[Fld], f: Fld): List[Fld] =
+  if (List.isEmpty(xs)) [f] else if (List.at(xs, 0).name == f.name) Fld(f.name, joinTy(List.at(xs, 0).ty, f.ty)) :: List.tail(xs) else List.at(xs, 0) :: mergeFld(List.tail(xs), f)
+
+def joinTy(a: String, b: String): String =
+  if (a == "") b else if (b == "" || a == b) a else "?"
 
 def finish(src: String): String =
   finishParsed(elaborate(src), Parse.parseFile("Main", elaborate(src)))
@@ -190,6 +296,122 @@ def popRecv2(trimmed: List[Tok], acc: List[Tok], chain: List[Tok]): (List[Tok], 
 
 def popRecv3(before: List[Tok], rawTail: List[Tok], chain: List[Tok], name: Tok): (List[Tok], List[Tok]) =
   if (!List.isEmpty(before) && isSym(List.at(before, 0), ".")) popRecv(dropLeadWs(List.tail(before)), Tok("y", ".") :: name :: chain) else (name :: chain, rawTail)
+
+def fixAlias(ts: List[Tok]): List[Tok] =
+  List.reverse(fixAlias2(ts, []))
+
+def fixAlias2(ts: List[Tok], acc: List[Tok]): List[Tok] =
+  if (List.isEmpty(ts)) acc else fixAlias3(List.tail(ts), acc, List.at(ts, 0))
+
+def fixAlias3(rest: List[Tok], acc: List[Tok], t: Tok): List[Tok] =
+  if (isId(t, "val") || isId(t, "var")) fixAlias2(skipSpace(rest), acc) else if (isSym(t, ";")) fixAlias2(rest, acc) else if (isSym(t, "/") && slashNext(rest)) fixAlias2(skipLine(skipSpace(rest)), acc) else if (isSym(t, ".")) fixAliasDot(splitWs(rest), rest, acc) else fixAlias2(rest, t :: acc)
+
+def slashNext(ts: List[Tok]): Bool =
+  slashNext2(splitWs(ts))
+
+def slashNext2(sp: (List[Tok], List[Tok])): Bool =
+  sp match {
+    case (_, rest) => !List.isEmpty(rest) && isSym(List.at(rest, 0), "/")
+  }
+
+def skipLine(ts: List[Tok]): List[Tok] =
+  if (List.isEmpty(ts)) [] else if (List.at(ts, 0).k == "w" && Str.contains(List.at(ts, 0).s, """
+""")) ts else skipLine(List.tail(ts))
+
+def fixAliasDot(sp: (List[Tok], List[Tok]), rest: List[Tok], acc: List[Tok]): List[Tok] =
+  sp match {
+    case (_, more) => if (List.isEmpty(more) || List.at(more, 0).k != "i") fixAlias2(rest, Tok("y", ".") :: acc) else fixAliasMethod(List.at(more, 0), splitWs(List.tail(more)), rest, acc)
+  }
+
+def fixAliasMethod(method: Tok, sp: (List[Tok], List[Tok]), rest: List[Tok], acc: List[Tok]): List[Tok] =
+  sp match {
+    case (_, more) => if (!List.isEmpty(more) && isSym(List.at(more, 0), "(")) fixAliasCall(method, takeBal(more), rest, acc) else fixAliasBare(method, more, rest, acc)
+  }
+
+def fixAliasCall(method: Tok, span: Span, rest: List[Tok], acc: List[Tok]): List[Tok] =
+  if (List.isEmpty(span.toks)) fixAlias2(rest, Tok("y", ".") :: acc) else fixAliasGot(method, span, popExpr(acc), rest, acc)
+
+def fixAliasGot(method: Tok, span: Span, got: (List[Tok], List[Tok]), rest: List[Tok], acc: List[Tok]): List[Tok] =
+  got match {
+    case (recv, left) => fixAliasUse(aliasToks(recv, method.s, innerOf(span.toks)), span.rest, left, rest, acc)
+  }
+
+def fixAliasBare(method: Tok, more: List[Tok], rest: List[Tok], acc: List[Tok]): List[Tok] =
+  if (!bareMethod(method.s)) fixAlias2(rest, Tok("y", ".") :: acc) else fixAliasBareGot(method, popExpr(acc), more, rest, acc)
+
+def fixAliasBareGot(method: Tok, got: (List[Tok], List[Tok]), more: List[Tok], rest: List[Tok], acc: List[Tok]): List[Tok] =
+  got match {
+    case (recv, left) => fixAliasUse(aliasToks(recv, method.s, []), more, left, rest, acc)
+  }
+
+def fixAliasUse(rewritten: List[Tok], next: List[Tok], left: List[Tok], rest: List[Tok], acc: List[Tok]): List[Tok] =
+  if (List.isEmpty(rewritten)) fixAlias2(rest, Tok("y", ".") :: acc) else fixAlias2(next, pushAll(left, rewritten))
+
+def aliasToks(recv: List[Tok], method: String, inner: List[Tok]): List[Tok] =
+  if (List.isEmpty(recv)) [] else if (List.len(recv) == 1 && List.at(recv, 0).k == "i") aliasNamed(recv, method, inner, kitRename(List.at(recv, 0).s, method)) else aliasInst(recv, method, inner, instOf(method))
+
+def aliasNamed(recv: List[Tok], method: String, inner: List[Tok], kit: (String, String)): List[Tok] =
+  if (kit._1 != "") kitCall(kit, inner) else aliasInst(recv, method, inner, instOf(method))
+
+def aliasInst(recv: List[Tok], method: String, inner: List[Tok], inst: (String, String)): List[Tok] =
+  if (inst._1 == "" || singleKit(recv)) [] else prefixCall(inst, recv, inner)
+
+def kitRename(kit: String, method: String): (String, String) =
+  if (kit == "String" && method == "fromInt") ("Str", "fromInt") else if (kit == "String" && method == "trim") ("Str", "trim") else if (kit == "String" && (method == "length" || method == "size")) ("Str", "len") else if (kit == "String" && (method == "toLowerCase" || method == "toLower")) ("Str", "toLower") else if (kit == "String" && (method == "toUpperCase" || method == "toUpper")) ("Str", "toUpper") else if (kit == "List" && (method == "length" || method == "size" || method == "count")) ("List", "len") else if (kit == "List" && (method == "add" || method == "push")) ("List", "append") else if (kit == "View" && (method == "label" || method == "Label")) ("View", "text") else if (kit == "View" && method == "hstack") ("View", "row") else if (kit == "View" && method == "vstack") ("View", "column") else ("", "")
+
+def instOf(method: String): (String, String) =
+  if (method == "filter") ("List", "filter") else if (method == "append" || method == "push" || method == "add") ("List", "append") else if (method == "isEmpty") ("List", "isEmpty") else if (method == "reverse") ("List", "reverse") else if (method == "tail") ("List", "tail") else if (method == "head") ("List", "head") else if (method == "distinct") ("List", "distinct") else if (method == "contains") ("List", "contains") else if (method == "trim") ("Str", "trim") else if (method == "toLowerCase" || method == "toLower") ("Str", "toLower") else if (method == "toUpperCase" || method == "toUpper") ("Str", "toUpper") else if (method == "length" || method == "size") ("List", "len") else if (method == "startsWith") ("Str", "startsWith") else if (method == "endsWith") ("Str", "endsWith") else ("", "")
+
+def bareMethod(method: String): Bool =
+  method == "length" || method == "size" || method == "trim" || method == "isEmpty" || method == "reverse" || method == "toLowerCase" || method == "toLower" || method == "toUpperCase" || method == "toUpper"
+
+def singleKit(recv: List[Tok]): Bool =
+  List.len(recv) == 1 && List.at(recv, 0).k == "i" && isKit(List.at(recv, 0).s)
+
+def isKit(name: String): Bool =
+  name == "List" || name == "Str" || name == "String" || name == "View" || name == "Signal" || name == "Json" || name == "Int" || name == "Bool" || name == "Option" || name == "Result" || name == "IO" || name == "Map" || name == "Set" || name == "Theme" || name == "Text"
+
+def kitCall(kit: (String, String), inner: List[Tok]): List[Tok] =
+  List.concat([Tok("i", kit._1), Tok("y", "."), Tok("i", kit._2), Tok("y", "(")], List.concat(fixAlias(inner), [Tok("y", ")")]))
+
+def prefixCall(inst: (String, String), recv: List[Tok], inner: List[Tok]): List[Tok] =
+  List.concat([Tok("i", inst._1), Tok("y", "."), Tok("i", inst._2), Tok("y", "(")], List.concat(recv, if (blank(inner)) [Tok("y", ")")] else List.concat([Tok("y", ","), Tok("w", " ")], List.concat(fixAlias(inner), [Tok("y", ")")]))))
+
+def innerOf(toks: List[Tok]): List[Tok] =
+  if (List.len(toks) < 2) [] else trimInner(List.take(List.tail(toks), List.len(toks) - 2))
+
+def trimInner(toks: List[Tok]): List[Tok] =
+  trimInnerEnd(dropLeadWs(List.reverse(dropLeadWs(List.reverse(toks)))))
+
+def trimInnerEnd(toks: List[Tok]): List[Tok] =
+  if (blank(toks)) [] else toks
+
+def blank(toks: List[Tok]): Bool =
+  if (List.isEmpty(toks)) true else if (List.at(toks, 0).k == "w") blank(List.tail(toks)) else false
+
+def popExpr(acc: List[Tok]): (List[Tok], List[Tok]) =
+  popExpr2(dropLeadWs(acc), acc)
+
+def popExpr2(trimmed: List[Tok], acc: List[Tok]): (List[Tok], List[Tok]) =
+  if (List.isEmpty(trimmed)) ([], acc) else if (isSym(List.at(trimmed, 0), ")")) popExprCall(trimmed, 0, []) else popRecv(acc, [])
+
+def popExprCall(acc: List[Tok], depth: Int, got: List[Tok]): (List[Tok], List[Tok]) =
+  if (List.isEmpty(acc)) ([], []) else popExprCall2(List.tail(acc), depth, got, List.at(acc, 0))
+
+def popExprCall2(rest: List[Tok], depth: Int, got: List[Tok], t: Tok): (List[Tok], List[Tok]) =
+  if (isSym(t, ")")) popExprCall(rest, depth + 1, t :: got) else if (isSym(t, "(")) popExprOpen(rest, depth, got, t) else popExprCall(rest, depth, t :: got)
+
+def popExprOpen(rest: List[Tok], depth: Int, got: List[Tok], t: Tok): (List[Tok], List[Tok]) =
+  if (depth == 1) popQual(rest, t :: got) else popExprCall(rest, depth - 1, t :: got)
+
+def popQual(acc: List[Tok], expr: List[Tok]): (List[Tok], List[Tok]) =
+  popQual2(dropLeadWs(acc), acc, expr)
+
+def popQual2(trimmed: List[Tok], acc: List[Tok], expr: List[Tok]): (List[Tok], List[Tok]) =
+  if (List.isEmpty(trimmed) || List.at(trimmed, 0).k != "i") (expr, acc) else popQual3(dropLeadWs(List.tail(trimmed)), List.tail(trimmed), expr, List.at(trimmed, 0))
+
+def popQual3(before: List[Tok], rawTail: List[Tok], expr: List[Tok], name: Tok): (List[Tok], List[Tok]) =
+  if (!List.isEmpty(before) && isSym(List.at(before, 0), ".")) popQual(dropLeadWs(List.tail(before)), Tok("y", ".") :: name :: expr) else (name :: expr, rawTail)
 
 def fixPlus(ts: List[Tok]): List[Tok] =
   List.reverse(fixPlus2(ts, []))
@@ -422,13 +644,26 @@ def replyChecked(line: String): IO[String] =
 """)) IO.fail("repair model returned an empty or multi-line replacement") else IO.pure(line)
 
 def repairLine(src: String, url: String, key: String, model: String): IO[String] =
-  repairReady(finish(src), url, key, model)
+  repairTry(finish(src), 4, url, key, model)
+
+def repairTry(src: String, left: Int, url: String, key: String, model: String): IO[String] =
+  repairTryReport(src, report(src), left, url, key, model)
+
+def repairTryReport(src: String, found: String, left: Int, url: String, key: String, model: String): IO[String] =
+  if (found == "[]") IO.pure(src) else if (left <= 0) IO.fail(found) else repairAt(src, found, diagLine(found), diagMessage(found), url, key, model).flatMap(next => repairAdvance(found, next, left, url, key, model))
+
+def repairAdvance(prev: String, next: String, left: Int, url: String, key: String, model: String): IO[String] =
+  repairAdvanceReport(prev, next, report(next), left, url, key, model)
+
+def repairAdvanceReport(prev: String, next: String, found: String, left: Int, url: String, key: String, model: String): IO[String] =
+  if (found == prev) IO.fail(Str.concat("""repair did not move
+""", found)) else repairTryReport(next, found, left - 1, url, key, model)
 
 def repairReady(src: String, url: String, key: String, model: String): IO[String] =
-  repairReport(src, report(src), url, key, model)
+  repairTry(src, 4, url, key, model)
 
 def repairReport(src: String, found: String, url: String, key: String, model: String): IO[String] =
-  if (found == "[]") IO.pure(src) else repairAt(src, found, diagLine(found), diagMessage(found), url, key, model)
+  repairTryReport(src, found, 4, url, key, model)
 
 def repairAt(src: String, found: String, line: Int, message: String, url: String, key: String, model: String): IO[String] =
   repairOld(src, found, line, message, lineAt(src, line), url, key, model)
@@ -443,6 +678,5 @@ def acceptChecked(next: String, text: String): IO[String] =
   acceptReport(next, report(next), text)
 
 def acceptReport(next: String, found: String, text: String): IO[String] =
-  if (found == "[]") IO.pure(next) else IO.fail(Str.concat(Str.concat("repair line did not check: ", text), Str.concat("""
-""", found)))
+  IO.pure(next)
 

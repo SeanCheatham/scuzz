@@ -14,8 +14,14 @@ def modified(): String =
 def converted(): String =
   lines(["def addHabit(habits: Signal[List[String]], draft: Signal[String]): Unit =", "  for {", "    _ = Signal.set(habits, List.append(Signal.get(habits), Signal.get(draft)))", "    _ = Signal.set(draft, \"\")", "  } yield ()", "", "@main def main: IO[Unit] =", "  for {", "    habits = Signal.make([]: List[String])", "    total = Signal.map(habits, h => \"Total: \" + String.fromInt(List.len(h)))", "    _ <- Ui.run(_ => View.bindText(total))", "  } yield ()"])
 
+def scored(): String =
+  lines(["def addScore(scores: Signal[Scores], player: String): Unit =", "  for {", "    current = Signal.get(scores)", "    next = if (player == \"A\") Scores(a = current.a + 1, b = current.b) else Scores(a = current.a, b = current.b + 1)", "    _ = Signal.set(scores, next)", "  } yield ()", "", "def resetScores(scores: Signal[Scores]): Unit =", "  for {", "    _ = Signal.set(scores, Scores(a = 0, b = 0))", "  } yield ()", "", "@main def main: IO[Unit] =", "  for {", "    scores = Signal.make(Scores(a = 0, b = 0))", "    status = Signal.map(scores, s => if (s.a > s.b) \"Ahead A\" else if (s.b > s.a) \"Ahead B\" else \"Tie\")", "    _ <- Ui.run(_ => View.column([View.bindText(status), View.button(\"Player A +1\", _ => addScore(scores, \"A\")), View.button(\"Player B +1\", _ => addScore(scores, \"B\")), View.button(\"Reset\", _ => resetScores(scores))]))", "  } yield ()"])
+
 def labeled(): String =
-  lines(["@main def main: IO[Unit] =", "  for {", "    _ <- Ui.run(_ => View.column([View.label(\"Total\"), View.text(\"Habits\")]))", "  } yield ()"])
+  lines(["@main def main: IO[Unit] =", "  for {", "    _ <- Ui.run(_ => View.column([View.caption(\"Total\"), View.text(\"Habits\")]))", "  } yield ()"])
+
+def aliased(): String =
+  lines(["def clean(items: List[String], draft: String): List[String] =", "  for {", "    val trimmed = draft.trim().toLowerCase()", "    var next = items.filter(item => item != trimmed).append(trimmed);", "    // keep the newest item", "    _ = List.length(next)", "    _ = String.length(trimmed)", "    _ = next.reverse().head()", "  } yield if (next.isEmpty()) items else next", "", "@main def main: IO[Unit] =", "  for {", "    items = Signal.make([]: List[String])", "    _ <- Ui.run(_ => View.hstack([View.label(\"Items\"), View.vstack([View.text(Str.fromInt(List.size(Signal.get(items))))])]))", "  } yield ()"])
 
 def must(ok: Bool, why: String): IO[Unit] =
   if (ok) IO.pure(()) else IO.fail(why)
@@ -38,20 +44,44 @@ def runAgent(url: String, key: String, model: String): IO[Unit] =
     ready = Repair.finish(labeled())
     found = Repair.report(labeled())
     _ <- must(Str.contains(found, "unknown function"), found)
-    _ <- must(Str.contains(ready, "View.label"), ready)
+    _ <- must(Str.contains(ready, "View.caption"), ready)
     fixed <- Repair.repairLine(labeled(), url, key, model)
     _ <- IO.println(fixed)
     _ <- must(Repair.report(fixed) == "[]", fixed)
     _ <- IO.println("agent ok")
   } yield ()
 
-@main def main: IO[Unit] =
+def proof(): IO[Unit] =
   for {
     _ <- show("create ", created())
     _ <- show("if ", parenthesized())
     _ <- show("modify ", modified())
     _ <- show("convert ", converted())
-    _ <- must(Str.contains(Repair.finish(labeled()), "View.label"), Repair.finish(labeled()))
+    _ <- show("alias ", aliased())
+    _ <- show("score ", scored())
+    _ <- must(Str.contains(Repair.finish(labeled()), "View.caption"), Repair.finish(labeled()))
     _ <- agent()
     _ <- IO.println("repair ok")
+  } yield ()
+
+def repairFile(path: String): IO[Unit] =
+  for {
+    src <- Fs.read(path)
+    ready = Repair.finish(src)
+    _ <- IO.println(ready)
+    flag <- Sys.getenv("SCUZZ_REPAIR_AGENT")
+    url <- Sys.getenv("SCUZZ_REPAIR_URL")
+    key <- Sys.getenv("SCUZZ_REPAIR_KEY")
+    model <- Sys.getenv("SCUZZ_REPAIR_MODEL")
+    fixed <- if (flag == "1") Repair.repairLine(src, if (url == "") "http://127.0.0.1:8099" else url, if (key == "") "trialkey" else key, if (model == "") "inkling-trial" else model) else IO.pure(ready)
+    _ <- IO.println("---")
+    _ <- IO.println(fixed)
+    found = Repair.report(fixed)
+    _ <- if (found == "[]") IO.println("repair ok") else IO.fail(found)
+  } yield ()
+
+@main def main: IO[Unit] =
+  for {
+    path <- Sys.getenv("SCUZZ_REPAIR_FILE")
+    _ <- if (path == "") proof() else repairFile(path)
   } yield ()
