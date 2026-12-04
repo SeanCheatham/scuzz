@@ -767,6 +767,47 @@ def replyChecked(line: String): IO[String] =
   if (line == "" || Str.contains(line, """
 """)) IO.fail("repair model returned an empty or multi-line replacement") else IO.pure(line)
 
+def editSource(raw: String): IO[String] =
+  editParsed(Json.parse(raw))
+
+def editParsed(r: Result[String, Json]): IO[String] =
+  r match {
+    case Result.Ok(j) => editContent(Json.getStr(messageOf(j), "content", ""))
+    case Result.Err(e) => IO.fail(e)
+  }
+
+def editContent(content: String): IO[String] =
+  if (content == "") IO.fail("edit model returned no source") else editContentParsed(Json.parse(content))
+
+def editContentParsed(r: Result[String, Json]): IO[String] =
+  r match {
+    case Result.Ok(j) => editChecked(Json.getStr(j, "source", ""))
+    case Result.Err(e) => IO.fail(e)
+  }
+
+def editChecked(src: String): IO[String] =
+  if (src == "") IO.fail("edit model returned an empty source") else IO.pure(src)
+
+def editTool(src: String, request: String, url: String, key: String, model: String): IO[String] =
+  post(url, key, editBody(model, request, src)).flatMap(raw => editSource(raw)).flatMap(next => repairLine(next, url, key, model))
+
+def editBody(model: String, request: String, src: String): Json =
+  Json.Obj([("model", Json.Str(model)), ("messages", Json.Arr([Json.Obj([("role", Json.Str("system")), ("content", Json.Str(editRules()))]), Json.Obj([("role", Json.Str("user")), ("content", Json.Str(editUser(request, src)))])])), ("stream", Json.Bool(false)), ("max_tokens", Json.Int(2600)), ("temperature", Json.Float(0.2)), ("top_p", Json.Float(0.8)), ("top_k", Json.Int(20)), ("seed", Json.Int(1)), ("cache_prompt", Json.Bool(true)), ("reasoning_effort", Json.Str("none")), ("response_format", Json.Obj([("type", Json.Str("json_schema")), ("json_schema", Json.Obj([("name", Json.Str("tool")), ("strict", Json.Bool(true)), ("schema", toolSchema())]))]))])
+
+def editRules(): String =
+  """You edit a working Scuzz file. Return one JSON object with summary and source. summary is one short sentence. source is the full edited file. Do not explain.
+No val, var, null, methods, semicolons, or the keyword then. name = value inside for. name <- effect for IO. End with yield. if (condition) value else other. Declare record Name(field: Type) at column 0. Construct with Name(field = expr). Match with value match { case Result.Ok(x) => expr case Result.Err(_) => expr }. Str.concat joins strings. Str.fromInt converts an Int. List.map, List.filter, List.len, and List.foldLeft are prefix calls. Signal.map reads only its own signal.
+"""
+
+def editUser(request: String, src: String): String =
+  Str.concat(request, Str.concat("""
+
+Working file:
+""", src))
+
+def toolSchema(): Json =
+  Json.Obj([("type", Json.Str("object")), ("additionalProperties", Json.Bool(false)), ("required", Json.Arr([Json.Str("summary"), Json.Str("source")])), ("properties", Json.Obj([("summary", Json.Obj([("type", Json.Str("string"))])), ("source", Json.Obj([("type", Json.Str("string"))]))]))])
+
 def repairLine(src: String, url: String, key: String, model: String): IO[String] =
   repairTry(finish(src), 4, url, key, model)
 

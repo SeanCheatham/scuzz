@@ -54,6 +54,42 @@ def runAgent(url: String, key: String, model: String): IO[Unit] =
     _ <- IO.println("agent ok")
   } yield ()
 
+def cannedReply(): String =
+  Repair.text(Json.Obj([("choices", Json.Arr([Json.Obj([("message", Json.Obj([("content", Json.Str(Repair.text(Json.Obj([("summary", Json.Str("A spending total.")), ("source", Json.Str(folded()))]))))]))])]))]))
+
+def showEdit(): IO[Unit] =
+  for {
+    src <- Repair.editSource(cannedReply())
+    _ <- must(Repair.report(src) == "[]", src)
+    _ <- showKeep(src)
+  } yield ()
+
+def toolToml(): String =
+  "[package]\nname = \"tool\"\nversion = \"0.1.0\"\n\n[ui]\ndefault_runtime = \"headless\"\nheadless_size = [360, 640]\nheadless_scale = 1.0\nbundle_id = \"dev.scuzz.tool\"\n"
+
+def keepTool(dir: String, src: String): IO[Unit] =
+  if (dir == "") IO.fail("edit has no output path") else if (Repair.report(src) != "[]") IO.fail(Repair.report(src)) else writeTool(dir, src)
+
+def writeTool(dir: String, src: String): IO[Unit] =
+  for {
+    _ <- Fs.mkdirs(dir)
+    nest = Fs.join(dir, "src")
+    _ <- Fs.mkdirs(nest)
+    _ <- Fs.write(Fs.join(dir, "scuzz.toml"), toolToml())
+    _ <- Fs.write(Fs.join(nest, "Main.scuzz"), src)
+  } yield ()
+
+def showKeep(src: String): IO[Unit] =
+  for {
+    dir = "/tmp/scuzz-repair-keep"
+    _ <- keepTool(dir, src)
+    back <- Fs.read(Fs.join(Fs.join(dir, "src"), "Main.scuzz"))
+    toml <- Fs.read(Fs.join(dir, "scuzz.toml"))
+    _ <- must(back == src, "kept source differs")
+    _ <- must(Str.contains(toml, "headless"), toml)
+    _ <- must(Repair.report(back) == "[]", back)
+  } yield ()
+
 def proof(): IO[Unit] =
   for {
     _ <- show("create ", created())
@@ -63,10 +99,28 @@ def proof(): IO[Unit] =
     _ <- show("alias ", aliased())
     _ <- show("score ", scored())
     _ <- show("fold ", folded())
+    _ <- showEdit()
     _ <- must(Str.contains(Repair.finish(labeled()), "View.caption"), Repair.finish(labeled()))
     _ <- agent()
     _ <- IO.println("repair ok")
   } yield ()
+
+def editFile(path: String, request: String): IO[Unit] =
+  for {
+    src <- Fs.read(path)
+    url <- Sys.getenv("SCUZZ_REPAIR_URL")
+    key <- Sys.getenv("SCUZZ_REPAIR_KEY")
+    model <- Sys.getenv("SCUZZ_REPAIR_MODEL")
+    fixed <- Repair.editTool(src, request, if (url == "") "http://127.0.0.1:8099" else url, if (key == "") "trialkey" else key, if (model == "") "inkling-trial" else model)
+    _ <- IO.println(fixed)
+    found = Repair.report(fixed)
+    out <- Sys.getenv("SCUZZ_REPAIR_OUT")
+    _ <- if (found == "[]") keepMaybe(out, fixed) else IO.fail(found)
+    _ <- IO.println("repair ok")
+  } yield ()
+
+def keepMaybe(dir: String, src: String): IO[Unit] =
+  if (dir == "") IO.pure(()) else keepTool(dir, src)
 
 def repairFile(path: String): IO[Unit] =
   for {
@@ -87,5 +141,7 @@ def repairFile(path: String): IO[Unit] =
 @main def main: IO[Unit] =
   for {
     path <- Sys.getenv("SCUZZ_REPAIR_FILE")
-    _ <- if (path == "") proof() else repairFile(path)
+    edit <- Sys.getenv("SCUZZ_REPAIR_EDIT")
+    request <- Sys.getenv("SCUZZ_REPAIR_REQUEST")
+    _ <- if (path == "") proof() else if (edit == "1") editFile(path, request) else repairFile(path)
   } yield ()
