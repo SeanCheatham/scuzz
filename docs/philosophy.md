@@ -514,6 +514,8 @@ Locks (not an API catalog - run `scuzz docs language` and `scuzz docs kits`):
 
 Expression-only dialect. **`for` is the kernel binder**. `=` aliases a pure value. `<-` sequences an effect. No `val`. No `var`. No statement blocks. `{ case ... }` is a lambda, not a block. Surface sugar elaborates to a small core.
 
+Repair rewrites generated tool source into this dialect before check. The rewrite covers an `if` condition without parentheses, the keyword `then`, a `record` keyword in expression position, a colon in a named field, `String.fromInt`, a `toString` call, and `+` after a string literal. The rewrite does not delete a definition. A remaining diagnostic sends that diagnostic and its source line to one local model request. The request returns one replacement line. Keep the line only when check accepts the file and the line keeps the quoted text. The parser does not accept these foreign spellings.
+
 Scala **nouns**, Rust/Cargo **verbs**. No JVM packages. Direction: payload **enums** / **`record`** + thin **traits**. Monomorphize generics early. No classes. Path deps remain the unit of reuse. Do not add a package registry. Details: run `scuzz docs language`. Keep/cut: [`compatibility.md`](compatibility.md).
 
 ## Verification posture

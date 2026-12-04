@@ -1,0 +1,57 @@
+def lines(xs: List[String]): String =
+  List.join(xs, """
+""")
+
+def created(): String =
+  lines(["record Habit(name: String, count: Int)", "", "def addHabit(habits: Signal[List[Habit]], draft: Signal[String]): Unit =", "  for {", "    _ = Signal.set(habits, List.append(Signal.get(habits), record Habit(name: Signal.get(draft), count: 0)))", "    _ = Signal.set(draft, \"\")", "  } yield ()", "", "def doneHabit(habits: Signal[List[Habit]], target: Habit): Unit =", "  for {", "    _ = Signal.set(habits, List.map(Signal.get(habits), h => if h.name == target.name then record Habit(name: h.name, count: h.count + 1) else h))", "  } yield ()", "", "@main def main: IO[Unit] =", "  for {", "    habits = Signal.make([]: List[Habit])", "    draft = Signal.make(\"\")", "    _ <- Ui.run(_ => View.column([", "      View.textField(draft, \"Habit name\"),", "      View.button(\"Add\", _ => addHabit(habits, draft)),", "      View.each(habits, habit => View.row([", "        View.text(habit.name),", "        View.text(habit.count.toString()),", "        View.button(\"Done\", _ => doneHabit(habits, habit))", "      ]))", "    ]))", "  } yield ()"])
+
+def parenthesized(): String =
+  lines(["record Habit(name: String, count: Int)", "", "def doneHabit(habits: Signal[List[Habit]], target: Habit): Unit =", "  for {", "    _ = Signal.set(habits, List.map(Signal.get(habits), h => if (h.name == target.name) then Habit(name: h.name, count: h.count + 1) else h))", "  } yield ()", "", "@main def main: IO[Unit] =", "  for {", "    habits = Signal.make([]: List[Habit])", "    _ <- Ui.run(_ => View.button(\"Done\", _ => doneHabit(habits, Habit(name = \"\", count = 0))))", "  } yield ()"])
+
+def modified(): String =
+  lines(["def addHabit(habits: Signal[List[String]], draft: Signal[String]): Unit =", "  for {", "    _ = Signal.set(habits, List.append(Signal.get(habits), Signal.get(draft)))", "    _ = Signal.set(draft, \"\")", "  } yield ()", "", "def removeHabit(habits: Signal[List[String]], habit: String): Unit =", "  for {", "    _ = Signal.set(habits, List.filter(Signal.get(habits), h => h != habit))", "  } yield ()", "", "@main def main: IO[Unit] =", "  for {", "    habits = Signal.make([]: List[String])", "    draft = Signal.make(\"\")", "    total = Signal.map(habits, h => \"Total: \" + List.len(h))", "    _ <- Ui.run(_ => View.column([View.text(\"Habits\"), View.textField(draft, \"Habit\"), View.button(\"Add\", _ => addHabit(habits, draft)), View.bindText(total), View.each(habits, habit => View.row([View.text(habit), View.button(\"Remove\", _ => removeHabit(habits, habit))]))]))", "  } yield ()"])
+
+def converted(): String =
+  lines(["def addHabit(habits: Signal[List[String]], draft: Signal[String]): Unit =", "  for {", "    _ = Signal.set(habits, List.append(Signal.get(habits), Signal.get(draft)))", "    _ = Signal.set(draft, \"\")", "  } yield ()", "", "@main def main: IO[Unit] =", "  for {", "    habits = Signal.make([]: List[String])", "    total = Signal.map(habits, h => \"Total: \" + String.fromInt(List.len(h)))", "    _ <- Ui.run(_ => View.bindText(total))", "  } yield ()"])
+
+def labeled(): String =
+  lines(["@main def main: IO[Unit] =", "  for {", "    _ <- Ui.run(_ => View.column([View.label(\"Total\"), View.text(\"Habits\")]))", "  } yield ()"])
+
+def must(ok: Bool, why: String): IO[Unit] =
+  if (ok) IO.pure(()) else IO.fail(why)
+
+def show(name: String, src: String): IO[Unit] =
+  must(Repair.report(src) == "[]", Str.concat(Str.concat(name, Repair.report(src)), Str.concat("""
+""", Repair.finish(src))))
+
+def agent(): IO[Unit] =
+  for {
+    flag <- Sys.getenv("SCUZZ_REPAIR_AGENT")
+    url <- Sys.getenv("SCUZZ_REPAIR_URL")
+    key <- Sys.getenv("SCUZZ_REPAIR_KEY")
+    model <- Sys.getenv("SCUZZ_REPAIR_MODEL")
+    _ <- if (flag == "1") runAgent(if (url == "") "http://127.0.0.1:8099" else url, if (key == "") "trialkey" else key, if (model == "") "inkling-trial" else model) else IO.pure(())
+  } yield ()
+
+def runAgent(url: String, key: String, model: String): IO[Unit] =
+  for {
+    ready = Repair.finish(labeled())
+    found = Repair.report(labeled())
+    _ <- must(Str.contains(found, "unknown function"), found)
+    _ <- must(Str.contains(ready, "View.label"), ready)
+    fixed <- Repair.repairLine(labeled(), url, key, model)
+    _ <- IO.println(fixed)
+    _ <- must(Repair.report(fixed) == "[]", fixed)
+    _ <- IO.println("agent ok")
+  } yield ()
+
+@main def main: IO[Unit] =
+  for {
+    _ <- show("create ", created())
+    _ <- show("if ", parenthesized())
+    _ <- show("modify ", modified())
+    _ <- show("convert ", converted())
+    _ <- must(Str.contains(Repair.finish(labeled()), "View.label"), Repair.finish(labeled()))
+    _ <- agent()
+    _ <- IO.println("repair ok")
+  } yield ()
