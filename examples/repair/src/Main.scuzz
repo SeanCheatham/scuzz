@@ -14,6 +14,9 @@ def modified(): String =
 def converted(): String =
   lines(["def addHabit(habits: Signal[List[String]], draft: Signal[String]): Unit =", "  for {", "    _ = Signal.set(habits, List.append(Signal.get(habits), Signal.get(draft)))", "    _ = Signal.set(draft, \"\")", "  } yield ()", "", "@main def main: IO[Unit] =", "  for {", "    habits = Signal.make([]: List[String])", "    total = Signal.map(habits, h => \"Total: \" + String.fromInt(List.len(h)))", "    _ <- Ui.run(_ => View.bindText(total))", "  } yield ()"])
 
+def folded(): String =
+  lines(["record Spend(label: String, cents: Int)", "", "def centsOf(line: String): Int =", "  for {", "    parts = Str.split(line, \"|\")", "    cents = if (List.len(parts) < 2) 0 else {", "      let raw = Str.trim(List.at(parts, 1))", "      if (raw == \"\") 0 else Str.toInt(raw, 0)", "    }", "  } yield cents", "", "def total(xs: List[Spend]): Int =", "  List.map(xs, spend => spend.cents) |> List.fold(0, (acc, c) => acc + c)", "", "@main def main: IO[Unit] =", "  for {", "    n = total([Spend(label = \"a\", cents = centsOf(\"a|2\"))])", "    _ <- IO.println(Str.fromInt(n))", "  } yield ()"])
+
 def scored(): String =
   lines(["def addScore(scores: Signal[Scores], player: String): Unit =", "  for {", "    current = Signal.get(scores)", "    next = if (player == \"A\") Scores(a = current.a + 1, b = current.b) else Scores(a = current.a, b = current.b + 1)", "    _ = Signal.set(scores, next)", "  } yield ()", "", "def resetScores(scores: Signal[Scores]): Unit =", "  for {", "    _ = Signal.set(scores, Scores(a = 0, b = 0))", "  } yield ()", "", "@main def main: IO[Unit] =", "  for {", "    scores = Signal.make(Scores(a = 0, b = 0))", "    status = Signal.map(scores, s => if (s.a > s.b) \"Ahead A\" else if (s.b > s.a) \"Ahead B\" else \"Tie\")", "    _ <- Ui.run(_ => View.column([View.bindText(status), View.button(\"Player A +1\", _ => addScore(scores, \"A\")), View.button(\"Player B +1\", _ => addScore(scores, \"B\")), View.button(\"Reset\", _ => resetScores(scores))]))", "  } yield ()"])
 
@@ -59,6 +62,7 @@ def proof(): IO[Unit] =
     _ <- show("convert ", converted())
     _ <- show("alias ", aliased())
     _ <- show("score ", scored())
+    _ <- show("fold ", folded())
     _ <- must(Str.contains(Repair.finish(labeled()), "View.caption"), Repair.finish(labeled()))
     _ <- agent()
     _ <- IO.println("repair ok")
