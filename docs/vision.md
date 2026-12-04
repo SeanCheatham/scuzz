@@ -1,8 +1,32 @@
-# Scuzz Lang vision
+# Scuzz vision
 
 Open work and implementation order. Design locks: [`philosophy.md`](philosophy.md). Ranked gaps: [`gaps.md`](gaps.md). Platforms and toolchain: [`compatibility.md`](compatibility.md). Next slice and later tune work: [`optimization.md`](optimization.md).
 
 Edit this file when the order changes. Remove completed work. Keep only the next slice in `plans.md`.
+
+## Product direction
+
+Scuzz is one language and one OS application.
+Agents write the language.
+The OS generates tools and experiences in Scuzz for a human user.
+The user and the OS create each tool together.
+The user directs the job, tries the result, and accepts or refuses the behavior.
+The first OS interface is a chat window.
+The interface can change.
+A local model is the default generator.
+Install the OS on a machine that can run that model.
+A detected host command can run headlessly only when its provider's terms permit that use.
+Peer-to-peer networking is later.
+The main network use is encrypted sync across one user's devices.
+Users can also chat with other users, share Scuzz programs, and share selected data.
+Locks: [`philosophy.md`](philosophy.md#os).
+
+The next slice stays a measured developer session.
+That session checks generated Scuzz.
+Start the chat window after that session.
+The first OS session uses a local model.
+Start host-command detection after that local session can generate and run one checked tool.
+Start the peer network after that local path works.
 
 ## Next: useful development
 
@@ -237,7 +261,7 @@ Measure changes that affect compile time and parity.
 Standard kits follow when an ordinary program or this review loop needs them.
 Ranked work: [`gaps.md`](gaps.md).
 
-Do not start FFI, a registry, plugins, provider SDKs, a remote generator service, Tailscale or external relay tunnels, model training, physical-device packaging, or `*.scuzz_tune`.
+Do not start FFI, a registry, plugins, provider SDKs, a remote generator service, host-command detection, Tailscale or external relay tunnels, the OS chat window, peer-to-peer sync, model training, physical-device packaging, or `*.scuzz_tune`.
 Keep one pinned llama.cpp release and one model format.
 Use Metal on Apple Silicon and Vulkan on Linux when a supported GPU is available.
 Fall back to CPU inference when the platform backend or GPU is unavailable.
@@ -245,6 +269,23 @@ General Hub browsing, gated-model login, model conversion, and training stay lat
 Do not add pixel preview infrastructure, semantic timeline alignment, social accounts, public feeds, ranking algorithms, or third-party gesture frameworks.
 Keep keyboard and shared Headless input as peers.
 Native file dialogs, menus, multi-window, debugger, and general editor expansion stay later.
+
+## Later arc: OS
+
+The OS chat window, host-command detection, and the peer network are not in the current slice.
+The first OS slice is a local chat window on a machine that can run a local model.
+The user and the OS create one tool in that session.
+The user tries the tool and continues from that result.
+The tool is checked Scuzz.
+A local model generates it.
+Host-command detection stays after that local path works.
+Run a detected command only when its provider's terms permit headless use.
+Keep the local model as the default.
+Peer networking stays after that local path works.
+Encrypt sync data before it leaves a device.
+The main sync use is one user and several devices.
+Later peer uses are chat between users, shared Scuzz programs, and selected data.
+Do not add an unencrypted sync path, a hosted relay, a provider SDK, a user API key, or a Scuzz-operated remote model service for this arc.
 
 ## Risks
 
@@ -271,3 +312,10 @@ Native file dialogs, menus, multi-window, debugger, and general editor expansion
 | A quick choice does not reflect a useful preference | Measure retention and obtain human evidence |
 | Evaluator and emitted behavior differ | Shared witness replay; preserve parity failures |
 | Review cost makes the loop unusable | Measure readiness separately from cached navigation |
+| A chat reply runs unchecked Scuzz | Check the program before the OS runs it |
+| A host command sends data against its terms | Check the provider terms before launch. Skip the command when the terms do not permit headless use. Record the command and the decision |
+| A host command replaces the local model without notice | Keep the local model as the default. Record which generator ran |
+| Sync sends private data in the clear | Encrypt data before it leaves the device |
+| Sync copies every local file | Share only selected data |
+| A relay can read user data | Keep peer delivery inside the OS. Do not add a hosted relay for this arc |
+| The chat window becomes the only interface | Keep the interface replaceable |

@@ -1,6 +1,6 @@
-# Scuzz Lang philosophy
+# Scuzz philosophy
 
-Scuzz Lang uses a language inspired by Scala and a UI design inspired by Flutter.
+Scuzz is a programming language and an OS application.
 This file defines product intent, fixed design decisions, and language direction.
 Edit it when a decision changes.
 
@@ -12,25 +12,45 @@ App instructions, manifests, and kits: run `scuzz docs start`, `scuzz docs manif
 
 ## Thesis
 
-Use a small functional language for native CLI, server, desktop, and mobile applications.
-Keep syntax concise. Use `for` as the primary binder.
-Effects use built-in `IO`, inspired by ZIO.
-The language and standard kits cover common application needs.
-Scala Native supplies a reference. It is not a dependency.
+Agents write the language.
+A human uses the OS application.
+The OS generates tools and experiences in Scuzz when that user needs them.
+The user and the OS create each tool together.
+The user directs the job, tries the result, and accepts or refuses the behavior.
+The OS writes and checks the Scuzz.
+The first OS interface is a chat window.
+The interface can change.
+A local model is the default generator.
+Install the OS on a machine that can run that model.
+Peer-to-peer networking comes later.
+The main network use is sync across one user's devices.
+Encrypt that data before it leaves a device.
+Users can also chat with other users, share Scuzz programs, and share selected data.
+See [OS](#os).
 
-Compile applications through LLVM to native binaries.
-GUI applications can also target WebAssembly.
+The language stays small and functional.
+Keep syntax concise.
+Use `for` as the primary binder.
+Effects use built-in `IO`.
+The language and standard kits cover common needs.
+Ship one compiler, one formatter, one linter, and one verification strategy.
+The compiler can compile itself.
+Headless mode, hot reload, and debugging tools support agents.
+
+Compile programs through LLVM to native binaries.
+GUI programs can also target WebAssembly.
 Scuzz Docs is the first browser application.
 One evaluator supports verification, `scuzz eval`, the browser playground, and IDE review.
-Deployment uses compiled applications.
+Deployment uses compiled programs.
 
 Use one UI design language and Skia through the `Ui` effect.
 Headless, Desktop, and Mobile are peer runtimes.
-Headless, hot reload, and debugging tools support automated development and CI.
 Examples in `examples/` check language behavior.
 The compiler and CLI are Scuzz source.
 
-The target development loop uses proposal review.
+The current development loop uses proposal review.
+Proposal review checks generated language changes.
+The OS chat window is a later product surface.
 A developer sets an objective.
 The laptop runs unattended local generation and checks observable effects.
 It buffers verified proposal cards and serves a local HTTP sync API.
@@ -59,7 +79,50 @@ See [Proposal review](#proposal-review) for the design and `vision.md` for remai
 
 ### Product name
 
-Brand in prose: **Scuzz Lang** (short form **Scuzz**). CLI `scuzz`; compiler package `examples/compiler`; manifest `scuzz.toml`; sources `*.scuzz` (plus `*.scuzz_scenario` and `*.scuzz_verify`); C ABI `sz_` / `Sz*` / `SZ_*`. No dual names or legacy aliases.
+Brand in prose: **Scuzz**. Scuzz names the language and the OS application. CLI `scuzz`; compiler package `examples/compiler`; manifest `scuzz.toml`; sources `*.scuzz` (plus `*.scuzz_scenario` and `*.scuzz_verify`); C ABI `sz_` / `Sz*` / `SZ_*`. Do not add a second product name.
+
+### OS
+
+The OS is the application a human uses.
+It runs on the current host.
+It generates tools and experiences in the Scuzz language.
+Do not add a second language for those tools.
+
+The user and the OS create a tool in one session.
+The user supplies the job, tries the tool, and accepts or refuses the behavior.
+The OS writes the Scuzz and checks it.
+The next step uses the user's latest decision.
+The user does not edit the language dialect.
+
+The first interface is a chat window.
+The interface can change.
+Do not treat the chat window as the only interface.
+Do not start the chat window in the current language slice.
+
+A local model is the default for every generation task.
+Install the OS on a machine that can run a local model.
+The current generator stays the pinned local catalog in [Proposal review](#proposal-review).
+The OS can also detect an installed host command.
+The first commands are `claude`, `codex`, `kimi`, `grok`, and `agy`.
+A similar installed command can join that set.
+Run a detected command headlessly only when that provider's terms of service permit the use.
+Skip the command when the terms do not permit it.
+Record the command name and the terms decision for the session.
+A local model stays the default when a host command is also available.
+Do not add a provider SDK, a user API key, or a Scuzz-operated remote model service for this path.
+Do not start host-command detection in the current slice.
+
+Peer-to-peer networking is later work.
+Build it into the OS.
+Do not add a hosted relay or a remote model service for this network.
+The main use is sync across one user's devices.
+Encrypt the data before it leaves a device.
+Other uses are chat between users, sharing Scuzz programs, and sharing selected data.
+A share names its data.
+Do not sync every local file by default.
+
+The current review loop stays [Proposal review](#proposal-review).
+Order and open limits stay in [`vision.md`](vision.md) and [`gaps.md`](gaps.md).
 
 ### Tooling
 
@@ -176,7 +239,7 @@ These are the target design locks. Missing behavior stays in [`gaps.md`](gaps.md
 
   Use the pinned CPU archive when Linux has no usable Vulkan device. Use CPU inference when the backend reports no supported GPU. Offer one pinned model, Inkling 2 Mini. Choose its quant from total host memory. A host below 18 GiB uses the 2-bit quant UD-Q2_K_XL. A host with at least 18 GiB uses UD-Q3_K_XL. A host with at least 24 GiB uses UD-Q4_K_XL. A host with at least 32 GiB uses UD-Q8_K_XL. The files are the mainline GGUF builds in the pinned Hugging Face revision. The exact catalog lives in the [generation catalog](../examples/editor/generation/src/Models.scuzz). Do not accept arbitrary model names, repositories, files, or paths. Do not switch the model id automatically.
 
-  Linux and macOS host support use the same process contract. Record platform proof limits. Do not embed an inference engine in the compiler. There is no configurable remote inference endpoint or OpenAI API key.
+  Linux and macOS host support use the same process contract. Record platform proof limits. Do not embed an inference engine in the compiler. This generator has no configurable remote inference endpoint and no API key. The OS model policy is in [OS](#os).
 
 - **Resource use.** Expect generation to take minutes on CPU. Keep progress, elapsed time, cancellation, and review navigation available. Bound CPU threads, context, output, requests, and memory. Let llama.cpp fit GPU use to available device memory. Available host memory below the model budget plus 2 GiB gives a warning. It does not block setup or generation. Measure actual latency and quality on each supported backend.
 
@@ -192,7 +255,7 @@ These are the target design locks. Missing behavior stays in [`gaps.md`](gaps.md
 
 - **Owned inference.** Start one local inference process for the selected model. Bind private transport to loopback only. A protocol-compatible HTTP route can be an internal detail; it is not a user-configured endpoint. Stop owned inference on pause, model change, and session exit. Restart on resume from the same cached snapshot. Do not run a system service or terminate unrelated model processes.
 
-  No source or preference data goes to a remote inference service.
+  This owned process sends no source or preference data to a remote inference service.
 
 - **Generation input and output.** Supply the objective, frozen sources, allowed paths, fixed verification and scenario files, corpus inputs, recent feedback, and limits to the local model. Fit the prompt and output within the model context. Reject an oversized request instead of silently omitting source or constraints. Use the objective as a long-term direction. Request one small useful addition per candidate.
 
@@ -516,7 +579,7 @@ Expression-only dialect. **`for` is the kernel binder**. `=` aliases a pure valu
 
 Repair rewrites generated tool source into this dialect before check. The rewrite covers an `if` condition without parentheses, the keyword `then`, a `record` keyword in expression position, a colon in a named field, `String.fromInt`, a `toString` call, and `+` after a string literal. It also drops `val`, `var`, semicolons, and line comments. It renames `List.length`, `List.size`, `String.trim`, `String.length`, `View.label`, `View.hstack`, and `View.vstack`. It rewrites `filter`, `append`, `isEmpty`, `reverse`, `trim`, `toLowerCase`, and `toUpperCase` calls into prefix kit calls. It inserts a missing record when every constructor field has a literal type. It rewrites a `let` binding in a brace block into a `for` expression. It rewrites a pipe into a call and renames `List.fold` to `List.foldLeft`. The rewrite does not delete a definition. A remaining diagnostic sends that diagnostic and its source line to one local model request. The request returns one replacement line. The repair repeats for at most four diagnostics. Keep a line only when later check accepts the file and the line keeps the quoted text. The parser does not accept these foreign spellings. An edit request returns one JSON object with summary and source. Repair runs on that source before check. A checked edit writes a Headless package when an output path is set.
 
-Scala **nouns**, Rust/Cargo **verbs**. No JVM packages. Direction: payload **enums** / **`record`** + thin **traits**. Monomorphize generics early. No classes. Path deps remain the unit of reuse. Do not add a package registry. Details: run `scuzz docs language`. Keep/cut: [`compatibility.md`](compatibility.md).
+Scala **nouns**, Rust/Cargo **verbs**. No JVM packages. Scala Native is not a dependency. Direction: payload **enums** / **`record`** + thin **traits**. Monomorphize generics early. No classes. Path deps remain the unit of reuse. Do not add a package registry. Details: run `scuzz docs language`. Keep/cut: [`compatibility.md`](compatibility.md).
 
 ## Verification posture
 

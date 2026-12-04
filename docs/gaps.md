@@ -71,6 +71,14 @@ Do not hide other parity failures with a successful card.
 
 The local iOS loop targets arm64 simulators on iOS 16 or later. Physical-device signing and release distribution remain open. iOS and Android support Net HTTP clients with platform certificate trust and permit local-network HTTP. Hosted iOS simulator checks cover HTTP requests, streamed downloads, cancellation, certificate trust, and reactive network UI. Native JNI HttpURLConnection checks cover Android HTTP requests, streamed downloads, headers, redirect refusal, cancellation, certificate trust, and local-network manifest rules; physical-device HTTP checks remain open. Net HTTP servers remain host-only.
 
+### 4. OS chat window and peer network
+
+**Unproven.** A person and the OS can create one tool in a shared session. The person directs the job, tries the tool, and accepts or refuses the behavior. A local model generates the checked Scuzz. A detected host command runs headlessly only when its provider's terms permit that use, and the local model stays the default. The interface can change without a second runtime. Devices of one user can sync encrypted data. Users can chat with other users, share Scuzz programs, and share selected data.
+
+**Status.** Not started. The current surfaces are the language, Headless, and proposal review. The current generator is the pinned local catalog. The OS application runs on a host. It is not a machine bootloader.
+
+**Priority.** Run the measured developer session first. Start the chat window after that session, on a machine that can run a local model. Start host-command detection after that local session can generate and run one checked tool. Start peer networking after that local path works.
+
 ## Known gaps
 
 ### UI framework capability

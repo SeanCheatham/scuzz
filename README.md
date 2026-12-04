@@ -1,17 +1,29 @@
-# Scuzz Lang
+# Scuzz
 
-Scuzz is a functional programming language for native applications.
-Its syntax takes ideas from Scala. Its UI design takes ideas from Flutter.
-Scuzz does not support Scala or JVM libraries.
+Scuzz is a programming language and an OS application.
+Agents write the language.
+The OS generates tools and experiences in Scuzz for a human user.
+The user and the OS create each tool together.
+The user directs the job, tries the result, and accepts or refuses the behavior.
+The first OS interface is a chat window.
+That interface can change.
+A local model is the default generator.
+The OS is for a machine that can run that model.
+It can also run an installed host command headlessly when that provider's terms permit the use.
+Peer-to-peer networking is later work.
+The main network use is encrypted sync across one user's devices.
+Users can also chat with other users, share programs, and share selected data.
 
-One toolchain builds, runs, formats, checks, verifies, and packages applications.
+The current release is the language and its tools.
+One toolchain builds, runs, formats, checks, verifies, and packages programs.
 The compiler and command-line tools are written in Scuzz.
 The standard library includes IO operations and a UI toolkit.
 Use properties, fuzzing, mutation, and deterministic simulation to check behavior.
-Run UI applications without a display. Record input and replay it.
+Run a UI program without a display.
+Record input and replay it.
 Use hot reload to update a running UI.
 
-Scuzz is in active development.
+The chat window, host-command detection, and the peer network are not in this release.
 See [compatibility](docs/compatibility.md) for platforms and
 [known gaps](docs/gaps.md) for open work.
 

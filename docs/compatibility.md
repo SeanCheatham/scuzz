@@ -2,6 +2,11 @@
 
 Supported features and exclusions. Product decisions and language direction: [`philosophy.md`](philosophy.md).
 
+Scuzz is one language and one OS application.
+This file records language, runtime, and platform support.
+The OS chat window, collaborative tool sessions, host-command detection, and the peer network are not current support.
+See [`philosophy.md`](philosophy.md#os).
+
 ## Language
 
 | Feature | Decision |
@@ -33,7 +38,8 @@ Supported features and exclusions. Product decisions and language direction: [`p
 | Watch | Source rebuilds; restart for IO apps; View reload for UI apps | Flutter DevTools and VM patching |
 | Diagnostics | `scuzz check`, JSON diagnostics, and `scuzz lsp` | A second checker, a separate `lint` command, and generated `*.g.scuzz` sources |
 | IDE | One bundled UI app with shared compiler modules and evaluator probes | A separate `scuzz-ide` binary, Desktop-only editor behavior, and a second evaluator |
-| Generation | Pinned local llama.cpp, a fixed GGUF catalog, explicit limits, and complete external proposal directories | Provider SDKs, remote inference configuration, arbitrary models, conversion, telemetry, and training |
+| Generation | Pinned local llama.cpp, a fixed GGUF catalog, explicit limits, and complete external proposal directories | Provider SDKs, a user API key, a Scuzz-operated remote model service, arbitrary models, conversion, telemetry, and training. Host-command detection stays later |
+| OS application | The language toolchain and the current Headless, Desktop, and Mobile runtimes | A chat-window product, collaborative tool sessions, host-command detection, peer-to-peer sync, and hosted relays |
 | Self-hosting | One Scuzz product CLI; newest GitHub `v*` release for bootstrap; product version in `VERSION` | A second shipped toolchain or cargo as the product compiler |
 | Packaging | macOS app bundles, Android debug APKs, iOS simulator apps, and WebAssembly GUI apps | Gradle or CocoaPods as Scuzz APIs |
 
