@@ -1,0 +1,82 @@
+record Turn(role: String, text: String)
+
+record Chat(turns: Signal[List[Turn]], draft: Signal[String], count: Signal[Int], blank: Signal[Int], status: Signal[String], gate: Ref[Int], slot: Ref[List[Process]])
+
+import Generate.Process
+
+def prompt(): String =
+  "Send a message. This session keeps what you type. A local model replies. It does not generate a tool yet."
+
+def history(xs: List[Turn]): List[(String, String)] =
+  List.map(xs, t => (t.role, t.text))
+
+def failText(e: String): String =
+  if (Str.contains(e, "unavailable") || Str.contains(e, "Download")) "The pinned model is not cached. Run scuzz models download inkling-2-mini. Then open this chat again." else Str.concat("The local model did not reply. ", Str.take(e, 160))
+
+def once(c: Chat): IO[Unit] =
+  for {
+    text <- Generate.chatReply(c.slot, history(Signal.get(c.turns)), s => Signal.set(c.status, s))
+    _ = Signal.set(c.turns, List.append(Signal.get(c.turns), Turn(role = "scuzz", text = text)))
+    _ = Signal.set(c.status, "")
+  } yield ()
+
+def serve(c: Chat): IO[Unit] =
+  for {
+    seen <- Ref.get(c.gate)
+    _ <- once(c).handleErrorWith(e => IO.pure(for {
+  _ = Signal.set(c.turns, List.append(Signal.get(c.turns), Turn(role = "scuzz", text = failText(e))))
+} yield Signal.set(c.status, "")))
+    left <- Ref.updateAndGet(c.gate, n => if (n == seen) 0 else n)
+    _ <- if (left == 0) IO.pure(()) else serve(c)
+  } yield ()
+
+def kick(c: Chat): IO[Unit] =
+  for {
+    mode <- Sys.getenv("SCUZZ_TESTRT")
+    _ <- if (mode != "") IO.pure(()) else Ref.updateAndGet(c.gate, n => n + 1).flatMap(n => if (n != 1) IO.pure(()) else Fiber.fork(serve(c)).map(_ => ()))
+  } yield ()
+
+def send(c: Chat): IO[Unit] =
+  for {
+    text = Str.trim(Signal.get(c.draft))
+    _ <- if (Str.len(text) == 0) IO.pure(for {
+  _ = Signal.set(c.blank, 1)
+} yield Signal.set(c.draft, "")) else IO.pure(for {
+  _ = Property.sometimes("sent")
+  _ = Signal.set(c.blank, 0)
+  _ = Signal.set(c.turns, List.append(Signal.get(c.turns), Turn(role = "you", text = text)))
+  _ = Signal.set(c.count, Signal.get(c.count) + 1)
+} yield Signal.set(c.draft, ""))
+    _ <- if (Str.len(text) == 0) IO.pure(()) else kick(c)
+  } yield ()
+
+def bubble(turn: Turn): View =
+  if (turn.role == "you") View.align(2, 0, View.maxSize(480, 0, View.card(View.padding(8, View.column([View.text("You"), View.text(turn.text)]))))) else View.align(0, 0, View.maxSize(480, 0, View.card(View.padding(8, View.column([View.text("Scuzz"), View.text(turn.text)])))))
+
+def transcript(c: Chat, empty: Signal[Int]): View =
+  View.expanded(1, View.scroll(View.padding(16, View.gap(8, View.column([View.showWhen(empty, 1, View.padding(24, View.column([View.heading(2, View.text("Scuzz")), View.text(prompt())]))), View.each(c.turns, turn => bubble(turn))])))))
+
+def composer(c: Chat): View =
+  View.padding(12, View.wrap([View.maxSize(720, 0, View.onSubmit(View.textField(c.draft, "Message"), _ => send(c))), View.button("Send", _ => send(c))]))
+
+def session(c: Chat, empty: Signal[Int], label: Signal[String]): View =
+  View.appShell(View.appBar(View.text("Scuzz"), View.bindText(label)), View.column([transcript(c, empty), composer(c)]))
+
+def stopSlot(slot: Ref[List[Process]]): IO[Unit] =
+  Ref.get(slot).flatMap(xs => if (List.isEmpty(xs)) IO.pure(()) else Generate.stop(List.at(xs, 0)).handleErrorWith(_ => IO.pure(())))
+
+@main def main: IO[Unit] =
+  for {
+    _ <- Ui.setTitle("Scuzz")
+    turns = Signal.make([]: List[Turn])
+    draft = Signal.make("")
+    count = Signal.make(0)
+    blank = Signal.make(0)
+    status = Signal.make("")
+    label = Signal.map(status, s => if (Str.len(s) == 0) "Local" else s)
+    empty = Signal.map(count, n => if (n == 0) 1 else 0)
+    gate <- Ref.of(0)
+    slot <- Generate.chatSlot()
+    chat = Chat(turns, draft, count, blank, status, gate, slot)
+    _ <- IO.ensure(Ui.run(_ => session(chat, empty, label)).require(Signal.get(count) >= 0).require(Signal.get(count) <= List.len(Signal.get(turns))).require(Signal.get(blank) == 0 || Signal.get(blank) == 1).require(Str.len(Signal.get(draft)) >= 0), stopSlot(slot))
+  } yield ()

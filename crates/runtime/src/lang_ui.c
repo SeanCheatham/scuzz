@@ -318,6 +318,10 @@ SzView *sz_lang_view_on_secondary(SzView *child, SzViewTapFn tap, void *env) {
   return view;
 }
 
+SzView *sz_lang_view_on_submit(SzView *field, SzViewTapFn tap, void *env) {
+  return sz_view_on_submit(field, tap, env);
+}
+
 SzView *sz_lang_view_focus_group(SzView *child) {
   SzView *view = sz_view_focus_group(child);
   sz_view_set_graph_n(view, "View.focusGroup", 0, 1, sz_view_graph_view(child));

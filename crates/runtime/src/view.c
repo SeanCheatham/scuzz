@@ -1481,6 +1481,14 @@ SzView *sz_view_text_field(SzSignalStr *text, const char *placeholder) {
   return v;
 }
 
+/* Same field. Enter runs `on_tap`. The caller owns one extra retain. */
+SzView *sz_view_on_submit(SzView *field, SzViewTapFn on_tap, void *env) {
+  if (field && field->kind == SZ_VIEW_TEXT_FIELD)
+    view_set_tap(field, on_tap, env);
+  sz_retain(field);
+  return field;
+}
+
 SzView *sz_view_editor(SzSignalStr *text) {
   SzView *v = view_new(SZ_VIEW_EDITOR);
   const char *s;
@@ -10772,6 +10780,13 @@ int sz_view_handle_key(SzView *root, const char *key, const char *text,
   }
   if (is_ed && strcmp(key, "Enter") == 0) {
     (void)sz_view_handle_text_edit(root, "\n", 0);
+    return 1;
+  }
+  if (!is_ed && target && target->kind == SZ_VIEW_TEXT_FIELD &&
+      strcmp(key, "Enter") == 0 &&
+      (mods & (SZ_KEY_CTRL | SZ_KEY_CMD | SZ_KEY_ALT)) == 0) {
+    if (target->on_tap)
+      target->on_tap(target, target->tap_env);
     return 1;
   }
   if (is_ed && strcmp(key, "Tab") == 0) {

@@ -432,6 +432,9 @@ SzView *sz_view_unconstrained_box(SzView *child);
 /* 8 px slot, `control_h` tall, muted vertical hairline. Not a tap target. */
 SzView *sz_view_vertical_divider(void);
 SzView *sz_view_text_field(SzSignalStr *text, const char *placeholder);
+/* Same text field. Enter runs `on_tap`. Other views are unchanged.
+ * Returns `field` with one extra retain. */
+SzView *sz_view_on_submit(SzView *field, SzViewTapFn on_tap, void *env);
 /* Multiline buffer on `text`. Insert includes newline and a two-space soft-tab.
  * Not a TextField: omitted from `[fields]` / field inject indices. */
 SzView *sz_view_editor(SzSignalStr *text);
@@ -1010,6 +1013,7 @@ SzView *sz_lang_view_text_button(SzString *label, SzViewTapFn tap, void *env);
 SzView *sz_lang_view_action_text(const SzText *text, SzViewTapFn tap, void *env);
 SzView *sz_lang_view_tooltip(SzString *message, SzView *child);
 SzView *sz_lang_view_on_secondary(SzView *child, SzViewTapFn tap, void *env);
+SzView *sz_lang_view_on_submit(SzView *field, SzViewTapFn tap, void *env);
 SzView *sz_lang_view_focus_group(SzView *child);
 SzView *sz_lang_view_placeholder(SzView *child);
 SzView *sz_lang_view_semantics(SzString *label, SzView *child);

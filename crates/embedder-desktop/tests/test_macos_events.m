@@ -158,6 +158,12 @@ int main(void) {
     check(probe.finished == 1, "application finishes launch");
     window = [[NSApp windows] firstObject];
     check(window != nil, "window exists");
+    if (window) {
+      check((window.styleMask & NSWindowStyleMaskResizable) != 0,
+            "window is resizable");
+      check((window.collectionBehavior & NSWindowCollectionBehaviorFullScreenPrimary) != 0,
+            "window can enter full screen");
+    }
     id monitor = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskLeftMouseDown
                                                       handler:^NSEvent *(NSEvent *event) {
       native_down++;

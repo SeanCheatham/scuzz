@@ -23,7 +23,9 @@ Run a UI program without a display.
 Record input and replay it.
 Use hot reload to update a running UI.
 
-The chat window, host-command detection, and the peer network are not in this release.
+The chat window keeps messages.
+It does not generate a tool yet.
+Host-command detection and the peer network are not in this release.
 See [compatibility](docs/compatibility.md) for platforms and
 [known gaps](docs/gaps.md) for open work.
 
@@ -83,6 +85,21 @@ Omit `--exec` to keep the session active. Send input with `scuzz exec`.
 To open a desktop window, set `default_runtime = "desktop"` in `[ui]` in `scuzz.toml`.
 Then run `scuzz run`. Linux desktop applications need X11 and its development libraries.
 Close the window to exit.
+
+Open the OS chat from a checkout:
+
+```bash
+scuzz run examples/os
+```
+
+The window keeps each message.
+Enter sends the current message.
+The pinned local model replies.
+The session does not download model weights by itself.
+It does not generate a tool yet.
+Use the green window button to enter full screen.
+Package a Finder app with `scuzz package --target macos examples/os`.
+The bundle is `examples/os/build/package/host/Scuzz.app`.
 
 For a command-line application, omit `--ui`. Then use `scuzz run`.
 

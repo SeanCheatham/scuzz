@@ -50,7 +50,11 @@ The compiler and CLI are Scuzz source.
 
 The current development loop uses proposal review.
 Proposal review checks generated language changes.
-The OS chat window is a later product surface.
+The OS chat window is `examples/os`.
+That session keeps messages.
+The pinned local model replies.
+The session does not download model weights by itself.
+It does not generate a tool.
 A developer sets an objective.
 The laptop runs unattended local generation and checks observable effects.
 It buffers verified proposal cards and serves a local HTTP sync API.
@@ -97,7 +101,15 @@ The user does not edit the language dialect.
 The first interface is a chat window.
 The interface can change.
 Do not treat the chat window as the only interface.
-Do not start the chat window in the current language slice.
+The chat window is `examples/os`.
+Headless and Desktop run the same session.
+The macOS window can enter full screen.
+The session keeps each message.
+Enter in the message field sends that message.
+The pinned local model replies.
+The session does not download model weights by itself.
+When the weights are cached, the session installs the pinned inference program if it is missing.
+It does not generate a tool.
 
 A local model is the default for every generation task.
 Install the OS on a machine that can run a local model.
@@ -780,6 +792,10 @@ Pinned Noto fonts supply fallback for Arabic, Devanagari, Thai, and Simplified C
 Font selection keeps source clusters together. Text line boxes contain fallback marks.
 Web packages include the same fonts. Font loading updates layout and keeps input state.
 Text fields track leading and trailing caret affinity at bidirectional run boundaries for paint, pointer input, and visual arrow movement.
+Use `View.onSubmit(field, action)` on a text field.
+Enter runs that action.
+The field stays one line.
+Enter on a text field without that action does not change its text.
 Other contextual scripts and mark placement across font changes remain open.
 Software and OpenGL use the same font selection, script runs, clusters, and carets.
 They rasterize HarfBuzz glyph outlines inside the visible clip.

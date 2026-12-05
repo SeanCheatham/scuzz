@@ -1,0 +1,2 @@
+[fuzz]
+events = ["type 0 Hello", "key Enter", "key Enter"]

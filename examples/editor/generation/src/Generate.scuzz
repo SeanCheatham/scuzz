@@ -297,3 +297,53 @@ def reviewCommand(root: String, file: String, candidate: String): IO[Unit] =
     _ <- IO.println(report)
   } yield ()
 
+def chatSlot(): IO[Ref[List[Process]]] =
+  Ref.of([]: List[Process])
+
+private def chatMessages(history: List[(String, String)]): Json =
+  Json.Arr(List.concat([Json.Obj([("role", Json.Str("system")), ("content", Json.Str("Reply to the user. Use short sentences. This session does not generate a tool."))])], List.map(List.takeRight(history, 16), item => Json.Obj([("role", Json.Str(if (item._1 == "you") "user" else "assistant")), ("content", Json.Str(item._2))]))))
+
+private def chatBody(p: Process, history: List[(String, String)]): Json =
+  Json.Obj([("model", Json.Str(p.key)), ("messages", chatMessages(history)), ("stream", Json.Bool(false)), ("max_tokens", Json.Int(1024)), ("temperature", Json.Float(0.7)), ("top_p", Json.Float(0.8)), ("top_k", Json.Int(20)), ("min_p", Json.Float(0.0)), ("cache_prompt", Json.Bool(true)), ("reasoning_effort", Json.Str("none"))])
+
+private def bootChat(slot: Ref[List[Process]], exe: String, weights: String, m: Model, note: String => Unit): IO[Process] =
+  for {
+    _ = note("Loading the local model.")
+    p <- start(exe, weights, m)
+    readyResult <- IO.attempt(IO.timeout(300000, ready(p)))
+    out <- readyResult match {
+  case Result.Ok(_) => Ref.set(slot, [p]).map(_ => p)
+  case Result.Err(e) => stop(p).handleErrorWith(_ => IO.pure(())).flatMap(_ => IO.fail(e))
+}
+  } yield out
+
+private def holdChat(slot: Ref[List[Process]], exe: String, weights: String, m: Model, note: String => Unit): IO[Process] =
+  Ref.get(slot).flatMap(xs => if (List.isEmpty(xs)) bootChat(slot, exe, weights, m, note) else for {
+  current = List.at(xs, 0)
+  dead <- Ref.get(current.exited)
+  p <- if (!dead) IO.pure(current) else stop(current).handleErrorWith(_ => IO.pure(())).flatMap(_ => Ref.set(slot, []: List[Process])).flatMap(_ => bootChat(slot, exe, weights, m, note))
+} yield p)
+
+private def askChat(slot: Ref[List[Process]], p: Process, history: List[(String, String)], note: String => Unit): IO[String] =
+  for {
+    _ = note("The local model is replying.")
+    result <- post(p, "/v1/chat/completions", chatBody(p, history)).handleErrorWith(e => Ref.get(p.exited).flatMap(dead => (if (dead) Ref.set(slot, []: List[Process]) else IO.pure(())).flatMap(_ => IO.fail(e))))
+    choices = Json.arr(Models.field(result, "choices"))
+    _ <- Models.need(List.len(choices) == 1, "inference did not return one complete choice")
+    content = Str.trim(Json.getStr(Models.field(List.at(choices, 0), "message"), "content", ""))
+    _ <- Models.need(Str.len(content) > 0 && !Str.contains(content, "<think>"), "inference returned no reply")
+  } yield content
+
+def chatReply(slot: Ref[List[Process]], history: List[(String, String)], note: String => Unit): IO[String] =
+  for {
+    _ = note("Loading the local model.")
+    m <- Models.select(Models.modelId())
+    _ <- Models.hostBackend()
+    cache <- Models.cacheRoot()
+    hit <- Models.cached(cache, m)
+    _ <- Models.need(hit, "selected model is unavailable; use explicit Download or --download")
+    exe <- Models.setupBackend(true)
+    p <- holdChat(slot, exe, Models.snapshot(cache, m), m, note)
+    text <- askChat(slot, p, history, note)
+  } yield text
+

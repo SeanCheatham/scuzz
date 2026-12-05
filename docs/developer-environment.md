@@ -87,6 +87,10 @@ Same slices as GitHub. List them, then run the required PR path:
 ```
 
 `pr` runs macos-smoke, oracles, kernel, ui, fuzz, and delta.
+Open the OS chat with `./examples/cli/build/cli run examples/os`.
+The window keeps each message.
+Use the green button to enter full screen.
+`./examples/cli/build/cli package --target macos examples/os` writes `examples/os/build/package/host/Scuzz.app`.
 The Darwin smoke checks a macOS UI app bundle after a directory move.
 It also checks source reload.
 A local run removes example `build/` directories except `examples/cli/build`.

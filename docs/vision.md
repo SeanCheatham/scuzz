@@ -21,12 +21,19 @@ The main network use is encrypted sync across one user's devices.
 Users can also chat with other users, share Scuzz programs, and share selected data.
 Locks: [`philosophy.md`](philosophy.md#os).
 
-The next slice stays a measured developer session.
-That session checks generated Scuzz.
-Start the chat window after that session.
-The first OS session uses a local model.
+The chat window is `examples/os`.
+It keeps messages on Headless and Desktop.
+The macOS window can enter full screen.
+Enter sends the current message.
+The pinned local model replies.
+The session does not download model weights by itself.
+It does not generate a tool.
+Tool generation stays after this window.
+The first generation session uses a local model.
 Start host-command detection after that local session can generate and run one checked tool.
 Start the peer network after that local path works.
+The measured developer session remains open.
+It does not block the chat window.
 
 ## Next: useful development
 
@@ -261,7 +268,7 @@ Measure changes that affect compile time and parity.
 Standard kits follow when an ordinary program or this review loop needs them.
 Ranked work: [`gaps.md`](gaps.md).
 
-Do not start FFI, a registry, plugins, provider SDKs, a remote generator service, host-command detection, Tailscale or external relay tunnels, the OS chat window, peer-to-peer sync, model training, physical-device packaging, or `*.scuzz_tune`.
+Do not start FFI, a registry, plugins, provider SDKs, a remote generator service, tool generation from the chat window, host-command detection, Tailscale or external relay tunnels, peer-to-peer sync, model training, physical-device packaging, or `*.scuzz_tune`.
 Keep one pinned llama.cpp release and one model format.
 Use Metal on Apple Silicon and Vulkan on Linux when a supported GPU is available.
 Fall back to CPU inference when the platform backend or GPU is unavailable.
@@ -272,8 +279,13 @@ Native file dialogs, menus, multi-window, debugger, and general editor expansion
 
 ## Later arc: OS
 
-The OS chat window, host-command detection, and the peer network are not in the current slice.
-The first OS slice is a local chat window on a machine that can run a local model.
+The chat window keeps messages.
+Enter sends the current message.
+The pinned local model replies.
+The session does not download model weights by itself.
+It does not generate a tool.
+Host-command detection and the peer network are not in this slice.
+The first generation session is a local chat on a machine that can run a local model.
 The user and the OS create one tool in that session.
 The user tries the tool and continues from that result.
 The tool is checked Scuzz.

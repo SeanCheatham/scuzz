@@ -1,0 +1,13 @@
+[package]
+name = "Scuzz"
+version = "0.1.0"
+description = "OS chat window. The session keeps messages. The pinned local model replies. It does not generate a tool."
+
+[ui]
+default_runtime = "desktop"
+headless_size = [960, 720]
+headless_scale = 1.0
+bundle_id = "dev.scuzz.os"
+
+[dependencies]
+generation = { path = "../editor/generation" }

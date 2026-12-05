@@ -1,0 +1,38 @@
+def promptWhileEmpty(t: Timeline): Verdict =
+  Verdict.every(t, i => if (Timeline.signalInt(t, i, "count") == 0) Timeline.signalListLen(t, i, "turns") == 0 && Timeline.a11yHas(t, i, "text:Send a message.") && Timeline.a11yHas(t, i, "button:Send") && Timeline.a11yHas(t, i, "textfield:Message") else !Timeline.a11yHas(t, i, "text:Send a message.") && Timeline.signalListLen(t, i, "turns") == Timeline.signalInt(t, i, "count"))
+
+def sendKeepsMessage(t: Timeline): Verdict =
+  Verdict.onHit(t, "button:Send", pair => pair match {
+  case (before, after) => kept(t, before, after)
+})
+
+def sendClearsDraft(t: Timeline): Verdict =
+  Verdict.every(t, i => !Timeline.lastHitHas(t, i, "button:Send") || Timeline.signalStrHas(t, i, "draft", ""))
+
+def enterSends(t: Timeline): Verdict =
+  Verdict.every(t, i => enterDone(t, i))
+
+private def kept(t: Timeline, before: Int, after: Int): Bool =
+  keptBlank(t, before, after, Timeline.signalInt(t, after, "blank"))
+
+private def keptBlank(t: Timeline, before: Int, after: Int, blank: Int): Bool =
+  if (blank == 0) keptGrew(t, before, after) else if (blank == 1) keptSame(t, before, after) else false
+
+private def keptGrew(t: Timeline, before: Int, after: Int): Bool =
+  Timeline.signalInt(t, after, "count") == Timeline.signalInt(t, before, "count") + 1 && Timeline.signalListLen(t, after, "turns") == Timeline.signalInt(t, after, "count") && Timeline.signalStrHas(t, after, "draft", "") && keptHello(t, before, after) && keptEmpty(t, before, after)
+
+private def keptSame(t: Timeline, before: Int, after: Int): Bool =
+  Timeline.signalInt(t, after, "count") == Timeline.signalInt(t, before, "count") && Timeline.signalListLen(t, after, "turns") == Timeline.signalInt(t, after, "count") && Timeline.signalStrHas(t, after, "draft", "") && keptHello(t, before, after) && keptEmpty(t, before, after)
+
+private def keptHello(t: Timeline, before: Int, after: Int): Bool =
+  if (Timeline.signalStrHas(t, before, "draft", "Hello")) Timeline.a11yHas(t, after, "text:Hello") && Timeline.a11yHas(t, after, "text:You") && Timeline.signalInt(t, after, "blank") == 0 else true
+
+private def keptEmpty(t: Timeline, before: Int, after: Int): Bool =
+  if (Timeline.signalStrHas(t, before, "draft", "")) Timeline.signalInt(t, after, "blank") == 1 && Timeline.signalInt(t, after, "count") == Timeline.signalInt(t, before, "count") else true
+
+private def sawHello(t: Timeline, i: Int): Bool =
+  if (i < 0) false else if (Timeline.signalStrHas(t, i, "draft", "Hello") || Timeline.a11yHas(t, i, "text:Hello")) true else sawHello(t, i - 1)
+
+private def enterDone(t: Timeline, i: Int): Bool =
+  if (Timeline.len(t) != i + 1 || !sawHello(t, i)) true else Timeline.signalInt(t, i, "count") == 1 && Timeline.signalStrHas(t, i, "draft", "") && Timeline.a11yHas(t, i, "text:Hello") && Timeline.a11yHas(t, i, "text:You")
+

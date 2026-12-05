@@ -75,9 +75,9 @@ The local iOS loop targets arm64 simulators on iOS 16 or later. Physical-device 
 
 **Unproven.** A person and the OS can create one tool in a shared session. The person directs the job, tries the tool, and accepts or refuses the behavior. A local model generates the checked Scuzz. A detected host command runs headlessly only when its provider's terms permit that use, and the local model stays the default. The interface can change without a second runtime. Devices of one user can sync encrypted data. Users can chat with other users, share Scuzz programs, and share selected data.
 
-**Status.** Not started. The current surfaces are the language, Headless, and proposal review. The current generator is the pinned local catalog. The OS application runs on a host. It is not a machine bootloader.
+**Status.** The chat window is `examples/os`. It keeps each message on Headless and Desktop. The macOS window can enter full screen. Enter sends the current message. The pinned local model replies. The session does not download model weights by itself and does not generate a tool. The current generator remains the pinned local catalog. The OS application runs on a host. It is not a machine bootloader.
 
-**Priority.** Run the measured developer session first. Start the chat window after that session, on a machine that can run a local model. Start host-command detection after that local session can generate and run one checked tool. Start peer networking after that local path works.
+**Priority.** Keep the chat window usable while the measured developer session stays open. Start tool generation after that window, on a machine that can run a local model. Start host-command detection after that local session can generate and run one checked tool. Start peer networking after that local path works.
 
 ## Known gaps
 
