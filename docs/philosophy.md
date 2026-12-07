@@ -52,7 +52,7 @@ The current development loop uses proposal review.
 Proposal review checks generated language changes.
 The OS chat window is `examples/os`.
 That session keeps messages.
-The pinned local model replies.
+The pinned local model is the default provider.
 The session does not download model weights by itself.
 It does not generate a tool.
 A developer sets an objective.
@@ -106,7 +106,12 @@ Headless and Desktop run the same session.
 The macOS window can enter full screen.
 The session keeps each message.
 Enter in the message field sends that message.
-The pinned local model replies.
+The pinned local model is the default provider.
+The Settings screen also selects Kimi.
+Kimi uses the Anthropic Messages endpoint `https://api.kimi.ai/coding/v1/messages` and the `kimi-for-coding` model.
+The user enters the Kimi API key.
+The key stays in memory.
+The session does not save it or include it in UI dumps.
 The session does not download model weights by itself.
 When the weights are cached, the session installs the pinned inference program if it is missing.
 It does not generate a tool.
@@ -121,7 +126,8 @@ Run a detected command headlessly only when that provider's terms of service per
 Skip the command when the terms do not permit it.
 Record the command name and the terms decision for the session.
 A local model stays the default when a host command is also available.
-Do not add a provider SDK, a user API key, or a Scuzz-operated remote model service for this path.
+Do not add a provider SDK or a Scuzz-operated remote model service for this path.
+The direct Kimi chat provider uses the session-only key described above.
 Do not start host-command detection in the current slice.
 
 Peer-to-peer networking is later work.
@@ -322,7 +328,7 @@ The product CLI is Scuzz (`examples/cli`). `scripts/bootstrap.sh` fetches the ne
 `Eval.scuzz` in `examples/compiler` evaluates a checked program. It is Scuzz. It is one module of the one compiler, not a second toolchain.
 
 - **Scope.** `scuzz eval` runs a package on the host. `scuzz fuzz` searches, mutates, and measures coverage on the evaluator. The [Counter walkthrough](#counter-walkthrough) compiles the evaluator to WebAssembly. IDE review uses the shared evaluator server and forked probes. `scuzz run` and `scuzz package` use compiled applications.
-- **Same meaning.** A program has one meaning. A difference between evaluator output and emitted output, other than speed, is a compiler bug or an evaluator bug. Hide internal signal storage from IO and UI probe timelines. Internal storage writes do not request a UI frame. Keep user signals visible. Build each UI row in the render scope of `View.each`. `scuzz fuzz` replays the corpus on the compiled binary after an evaluator campaign. A difference fails the campaign.
+- **Same meaning.** A program has one meaning. A difference between evaluator output and emitted output, other than speed, is a compiler bug or an evaluator bug. Hide internal signal storage from IO and UI probe timelines. Internal storage writes do not request a UI frame. Keep non-secret user signals visible. A text field on a hidden Signal omits its text and preedit from UI dumps. Build each UI row in the render scope of `View.each`. `scuzz fuzz` replays the corpus on the compiled binary after an evaluator campaign. A difference fails the campaign.
 - **Child failures.** Preserve a child's error value through `Fiber.join`. The evaluator stores the child result before it crosses the native fiber interface. A join returns the child value or propagates its error. The shared native scheduler supplies cancellation errors. Check String failures, file faults, and cancellation with exact native replay.
 - **Tap timing.** A tap closure on the evaluator host runs its synchronous part at the tap and submits the IO tail to the probe scheduler, as compiled emission does. A pure tap submits nothing. A callback error fails the probe even when the callback returns no IO. Under simulation `Sys.args` returns the fake argument list. It is empty without an override.
 - **Probe readiness.** A server reports readiness after it loads the program. The client allows 30 seconds for startup. Each probe response has a separate 1250-second wait. A failed source check reports its error before a request. The client keeps invalid-source status `3`. A failed startup clears the server. One idle type-checker probe on the evaluator takes 1041 seconds on Linux 6.12. An empty-script evaluator probe has a 1250-second deadline. A drive or UI script probe has a 20-second deadline. A compiled shell probe keeps a 20-second deadline.

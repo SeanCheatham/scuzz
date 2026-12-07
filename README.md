@@ -94,7 +94,8 @@ scuzz run examples/os
 
 The window keeps each message.
 Enter sends the current message.
-The pinned local model replies.
+The pinned local model is the default provider.
+Settings can select Kimi with a session-only API key.
 The session does not download model weights by itself.
 It does not generate a tool yet.
 Use the green window button to enter full screen.

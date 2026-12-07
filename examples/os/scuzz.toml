@@ -1,7 +1,7 @@
 [package]
 name = "Scuzz"
 version = "0.1.0"
-description = "OS chat window. The session keeps messages. The pinned local model replies. It does not generate a tool."
+description = "OS chat window with Local and Kimi providers. The session keeps messages and does not generate a tool."
 
 [ui]
 default_runtime = "desktop"

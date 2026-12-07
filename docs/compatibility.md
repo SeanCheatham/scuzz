@@ -6,7 +6,9 @@ Scuzz is one language and one OS application.
 This file records language, runtime, and platform support.
 The OS chat window keeps messages on Headless and Desktop.
 Enter sends the current message.
-The pinned local model replies.
+The pinned local model is the default provider.
+Settings can select Kimi with a session-only user API key.
+Kimi uses the Anthropic Messages API at `api.kimi.ai`.
 The session does not download model weights by itself.
 Collaborative tool sessions, host-command detection, and the peer network are not current support.
 See [`philosophy.md`](philosophy.md#os).
@@ -42,8 +44,8 @@ See [`philosophy.md`](philosophy.md#os).
 | Watch | Source rebuilds; restart for IO apps; View reload for UI apps | Flutter DevTools and VM patching |
 | Diagnostics | `scuzz check`, JSON diagnostics, and `scuzz lsp` | A second checker, a separate `lint` command, and generated `*.g.scuzz` sources |
 | IDE | One bundled UI app with shared compiler modules and evaluator probes | A separate `scuzz-ide` binary, Desktop-only editor behavior, and a second evaluator |
-| Generation | Pinned local llama.cpp, a fixed GGUF catalog, explicit limits, and complete external proposal directories | Provider SDKs, a user API key, a Scuzz-operated remote model service, arbitrary models, conversion, telemetry, and training. Host-command detection stays later |
-| OS application | The language toolchain, the current Headless, Desktop, and Mobile runtimes, and the chat window in `examples/os` | Collaborative tool sessions, host-command detection, peer-to-peer sync, and hosted relays |
+| Generation | Pinned local llama.cpp, a fixed GGUF catalog, explicit limits, complete external proposal directories, and direct Kimi chat with a session-only user API key | Provider SDKs, a Scuzz-operated remote model service, arbitrary models, conversion, telemetry, and training. Host-command detection stays later |
+| OS application | The language toolchain, the current Headless, Desktop, and Mobile runtimes, and the chat window with Local and Kimi providers in `examples/os` | Collaborative tool sessions, host-command detection, peer-to-peer sync, and hosted relays |
 | Self-hosting | One Scuzz product CLI; newest GitHub `v*` release for bootstrap; product version in `VERSION` | A second shipped toolchain or cargo as the product compiler |
 | Packaging | macOS app bundles, Android debug APKs, iOS simulator apps, and WebAssembly GUI apps | Gradle or CocoaPods as Scuzz APIs |
 

@@ -1,0 +1,2 @@
+[fuzz]
+events = ["tap button:Settings", "tap combobox:Provider", "key End", "key Enter", "type 0 fake-key", "tap button:Back"]

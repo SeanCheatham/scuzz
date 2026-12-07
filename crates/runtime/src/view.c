@@ -1673,6 +1673,11 @@ void sz_view_format_hit_id(const SzView *hit, char *buf, size_t cap) {
   snprintf(buf, cap, "%s:%s", role, sz_view_a11y_label(hit));
 }
 
+int sz_view_text_field_is_secret(const SzView *view) {
+  return view && view->kind == SZ_VIEW_TEXT_FIELD &&
+         sz_signal_is_hidden(view->sig_str);
+}
+
 const char *sz_view_text_field_value(const SzView *view) {
   if (!view || view->kind != SZ_VIEW_TEXT_FIELD || !view->sig_str)
     return "";

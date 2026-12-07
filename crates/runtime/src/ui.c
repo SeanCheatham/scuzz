@@ -695,17 +695,18 @@ int sz_ui_session_write_dump(SzUiSession *session, const char *path) {
   field_target = (session && session->root) ? sz_view_edit_target(session->root)
                                             : NULL;
   for (i = 0; i < n_fields; i++) {
+    int secret = sz_view_text_field_is_secret(fields[i]);
     const char *pre = sz_view_text_field_preedit(fields[i]);
     fprintf(f, "%s{\"i\":%d,\"target\":%s,\"label\":", i ? "," : "", i,
             fields[i] == field_target ? "true" : "false");
     fputs_json_str(f, sz_view_a11y_label(fields[i]));
     fputs(",\"value\":", f);
-    fputs_json_str(f, sz_view_text_field_value(fields[i]));
+    fputs_json_str(f, secret ? "" : sz_view_text_field_value(fields[i]));
     fprintf(f, ",\"caret\":%d,\"sel_start\":%d,\"sel_end\":%d,\"preedit\":",
             sz_view_text_field_caret(fields[i]),
             sz_view_text_field_sel_start(fields[i]),
             sz_view_text_field_sel_end(fields[i]));
-    fputs_json_str(f, pre ? pre : "");
+    fputs_json_str(f, !secret && pre ? pre : "");
     fputc('}', f);
   }
   fputs("],\"editors\":[", f);

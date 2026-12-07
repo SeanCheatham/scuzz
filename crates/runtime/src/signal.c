@@ -891,6 +891,10 @@ SzSignal *sz_signal_new(void *value, int64_t kind, SzString *name) {
   return s;
 }
 
+int sz_signal_is_hidden(const SzSignal *s) {
+  return s ? s->hidden : 0;
+}
+
 void *sz_signal_read(SzSignal *s) {
   void *value = signal_value(s);
   sz_retain(value);

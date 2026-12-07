@@ -14,6 +14,7 @@ The user directs the job, tries the result, and accepts or refuses the behavior.
 The first OS interface is a chat window.
 The interface can change.
 A local model is the default generator.
+Chat Settings can select Kimi with a session-only user API key.
 Install the OS on a machine that can run that model.
 A detected host command can run headlessly only when its provider's terms permit that use.
 Peer-to-peer networking is later.
@@ -25,7 +26,7 @@ The chat window is `examples/os`.
 It keeps messages on Headless and Desktop.
 The macOS window can enter full screen.
 Enter sends the current message.
-The pinned local model replies.
+The pinned local model is the default provider.
 The session does not download model weights by itself.
 It does not generate a tool.
 Tool generation stays after this window.
@@ -281,7 +282,7 @@ Native file dialogs, menus, multi-window, debugger, and general editor expansion
 
 The chat window keeps messages.
 Enter sends the current message.
-The pinned local model replies.
+The pinned local model is the default provider.
 The session does not download model weights by itself.
 It does not generate a tool.
 Host-command detection and the peer network are not in this slice.
@@ -297,12 +298,14 @@ Peer networking stays after that local path works.
 Encrypt sync data before it leaves a device.
 The main sync use is one user and several devices.
 Later peer uses are chat between users, shared Scuzz programs, and selected data.
-Do not add an unencrypted sync path, a hosted relay, a provider SDK, a user API key, or a Scuzz-operated remote model service for this arc.
+Do not add an unencrypted sync path, a hosted relay, a provider SDK, or a Scuzz-operated remote model service for this arc.
+The direct Kimi chat provider uses a session-only user API key.
 
 ## Risks
 
 | Risk | Required control |
 | --- | --- |
+| A Kimi API key enters a session dump | Keep the key in a hidden Signal. Redact field text and preedit |
 | A blind control selects an unseen state | Select a lane by fixed card identity |
 | Acceptance writes bytes other than those reviewed | Freeze inputs and revalidate before writing |
 | An offline mobile acceptance targets an outdated baseline | Require the expected baseline hash on `accept` and return `stale` without changing files |

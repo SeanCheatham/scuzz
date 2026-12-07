@@ -1,21 +1,27 @@
 record Turn(role: String, text: String)
 
-record Chat(turns: Signal[List[Turn]], draft: Signal[String], count: Signal[Int], blank: Signal[Int], status: Signal[String], gate: Ref[Int], slot: Ref[List[Process]])
+record Chat(turns: Signal[List[Turn]], draft: Signal[String], count: Signal[Int], blank: Signal[Int], status: Signal[String], gate: Ref[Int], slot: Ref[List[Process]], page: Signal[Int], provider: Signal[Int], providers: Signal[List[String]], apiKey: Kimi.Secret)
 
 import Generate.Process
 
 def prompt(): String =
-  "Send a message. This session keeps what you type. A local model replies. It does not generate a tool yet."
+  "Send a message. This session keeps what you type. Select Local or Kimi in Settings. This session does not generate a tool yet."
 
 def history(xs: List[Turn]): List[(String, String)] =
   List.map(xs, t => (t.role, t.text))
 
-def failText(e: String): String =
-  if (Str.contains(e, "unavailable") || Str.contains(e, "Download")) "The pinned model is not cached. Run scuzz models download inkling-2-mini. Then open this chat again." else Str.concat("The local model did not reply. ", Str.take(e, 160))
+def failText(provider: Int, e: String): String =
+  if (provider == 0 && (Str.contains(e, "unavailable") || Str.contains(e, "Download"))) "The pinned model is not cached. Run scuzz models download inkling-2-mini. Then open this chat again." else Str.concat(if (provider == 0) "The local model did not reply. " else "Kimi did not reply. ", Str.take(e, 160))
+
+def reply(c: Chat): IO[String] =
+  if (Signal.get(c.provider) == 0) Generate.chatReply(c.slot, history(Signal.get(c.turns)), s => Signal.set(c.status, s)) else for {
+  _ = Signal.set(c.status, "Kimi is replying.")
+  text <- Kimi.chatReply(c.apiKey, history(Signal.get(c.turns)))
+} yield text
 
 def once(c: Chat): IO[Unit] =
   for {
-    text <- Generate.chatReply(c.slot, history(Signal.get(c.turns)), s => Signal.set(c.status, s))
+    text <- reply(c)
     _ = Signal.set(c.turns, List.append(Signal.get(c.turns), Turn(role = "scuzz", text = text)))
     _ = Signal.set(c.status, "")
   } yield ()
@@ -24,7 +30,7 @@ def serve(c: Chat): IO[Unit] =
   for {
     seen <- Ref.get(c.gate)
     _ <- once(c).handleErrorWith(e => IO.pure(for {
-  _ = Signal.set(c.turns, List.append(Signal.get(c.turns), Turn(role = "scuzz", text = failText(e))))
+  _ = Signal.set(c.turns, List.append(Signal.get(c.turns), Turn(role = "scuzz", text = failText(Signal.get(c.provider), e))))
 } yield Signal.set(c.status, "")))
     left <- Ref.updateAndGet(c.gate, n => if (n == seen) 0 else n)
     _ <- if (left == 0) IO.pure(()) else serve(c)
@@ -59,8 +65,24 @@ def transcript(c: Chat, empty: Signal[Int]): View =
 def composer(c: Chat): View =
   View.padding(12, View.wrap([View.maxSize(720, 0, View.onSubmit(View.textField(c.draft, "Message"), _ => send(c))), View.button("Send", _ => send(c))]))
 
-def session(c: Chat, empty: Signal[Int], label: Signal[String]): View =
-  View.appShell(View.appBar(View.text("Scuzz"), View.bindText(label)), View.column([transcript(c, empty), composer(c)]))
+def chatScreen(c: Chat, empty: Signal[Int]): View =
+  View.column([transcript(c, empty), composer(c)])
+
+def openSettings(c: Chat): Unit =
+  for {
+    _ = Property.sometimes("openedSettings")
+  } yield Signal.set(c.page, 1)
+
+def kimiSettings(c: Chat): View =
+  for {
+    _ = Property.sometimes("kimiSettings")
+  } yield View.column([View.text("Kimi uses the Anthropic Messages API at api.kimi.ai. The API key stays in memory and is not saved."), Kimi.secretField(c.apiKey, "API key")])
+
+def settingsScreen(c: Chat): View =
+  View.padding(24, View.maxSize(560, 0, View.column([View.heading(2, View.text("Settings")), View.select(c.provider, "Provider", c.providers), View.showWhen(c.provider, 1, kimiSettings(c)), View.button("Back", _ => Signal.set(c.page, 0))])))
+
+def session(c: Chat, empty: Signal[Int], providerLabel: Signal[String]): View =
+  View.appShell(View.appBar(View.text("Scuzz"), View.wrap([View.bindText(providerLabel), View.bindText(c.status), View.button("Settings", _ => openSettings(c))])), View.indexBook(c.page, View.column([View.section("chat", "Chat", chatScreen(c, empty)), View.section("settings", "Settings", settingsScreen(c))])))
 
 def stopSlot(slot: Ref[List[Process]]): IO[Unit] =
   Ref.get(slot).flatMap(xs => if (List.isEmpty(xs)) IO.pure(()) else Generate.stop(List.at(xs, 0)).handleErrorWith(_ => IO.pure(())))
@@ -73,10 +95,14 @@ def stopSlot(slot: Ref[List[Process]]): IO[Unit] =
     count = Signal.make(0)
     blank = Signal.make(0)
     status = Signal.make("")
-    label = Signal.map(status, s => if (Str.len(s) == 0) "Local" else s)
+    page = Signal.make(0)
+    provider = Signal.make(0)
+    providers = Signal.make(["Local", "Kimi"])
+    apiKey = Kimi.secret()
+    providerLabel = Signal.map(provider, n => if (n == 0) "Local" else "Kimi")
     empty = Signal.map(count, n => if (n == 0) 1 else 0)
     gate <- Ref.of(0)
     slot <- Generate.chatSlot()
-    chat = Chat(turns, draft, count, blank, status, gate, slot)
-    _ <- IO.ensure(Ui.run(_ => session(chat, empty, label)).require(Signal.get(count) >= 0).require(Signal.get(count) <= List.len(Signal.get(turns))).require(Signal.get(blank) == 0 || Signal.get(blank) == 1).require(Str.len(Signal.get(draft)) >= 0), stopSlot(slot))
+    chat = Chat(turns, draft, count, blank, status, gate, slot, page, provider, providers, apiKey)
+    _ <- IO.ensure(Ui.run(_ => session(chat, empty, providerLabel)).require(Signal.get(count) >= 0).require(Signal.get(count) <= List.len(Signal.get(turns))).require(Signal.get(blank) == 0 || Signal.get(blank) == 1).require(Str.len(Signal.get(draft)) >= 0), stopSlot(slot))
   } yield ()

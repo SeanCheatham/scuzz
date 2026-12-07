@@ -152,6 +152,8 @@ typedef struct SzSignal SzSignalList;
 typedef void *(*SzSignalMapFn)(void *value, void *env);
 SzSignal *sz_signal_new(void *value, int64_t kind, SzString *name);
 void *sz_signal_read(SzSignal *s);
+/* 1 when session observations omit this signal. */
+int sz_signal_is_hidden(const SzSignal *s);
 void sz_signal_free(SzSignal *s);
 void sz_signal_session_push(void);
 void sz_signal_session_pop(void);
@@ -829,6 +831,8 @@ typedef struct SzA11yRequest {
 /* Use the current visible semantic tree. Reject stale and excluded targets.
  * Call on the runtime worker after layout. */
 int sz_view_a11y_action(SzView *root, const SzA11yRequest *request);
+/* 1 when the field uses a hidden Signal. Dumps omit its text and preedit. */
+int sz_view_text_field_is_secret(const SzView *view);
 /* Live TextField string, or "" if not a field. */
 const char *sz_view_text_field_value(const SzView *view);
 /* Live editor buffer, or "" if not an editor. */
