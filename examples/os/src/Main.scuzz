@@ -1,11 +1,11 @@
 record Turn(role: String, text: String)
 
-record Chat(turns: Signal[List[Turn]], draft: Signal[String], count: Signal[Int], blank: Signal[Int], status: Signal[String], gate: Ref[Int], slot: Ref[List[Process]], page: Signal[Int], provider: Signal[Int], providers: Signal[List[String]], apiKey: Kimi.Secret)
+record Chat(turns: Signal[List[Turn]], draft: Signal[String], count: Signal[Int], blank: Signal[Int], status: Signal[String], gate: Ref[Int], slot: Ref[List[Process]], page: Signal[Int], provider: Signal[Int], providers: Signal[List[String]], apiKey: Kimi.Secret, tool: Tool.Session)
 
 import Generate.Process
 
 def prompt(): String =
-  "Send a message. This session keeps what you type. Select Local or Kimi in Settings. This session does not generate a tool yet."
+  "Send a message. Select Local or Kimi in Settings. Open Tools to create one checked Scuzz tool."
 
 def history(xs: List[Turn]): List[(String, String)] =
   List.map(xs, t => (t.role, t.text))
@@ -73,6 +73,11 @@ def openSettings(c: Chat): Unit =
     _ = Property.sometimes("openedSettings")
   } yield Signal.set(c.page, 1)
 
+def openTools(c: Chat): Unit =
+  for {
+    _ = Property.sometimes("openedTools")
+  } yield Signal.set(c.page, 2)
+
 def kimiSettings(c: Chat): View =
   for {
     _ = Property.sometimes("kimiSettings")
@@ -82,12 +87,12 @@ def settingsScreen(c: Chat): View =
   View.padding(24, View.maxSize(560, 0, View.column([View.heading(2, View.text("Settings")), View.select(c.provider, "Provider", c.providers), View.showWhen(c.provider, 1, kimiSettings(c)), View.button("Back", _ => Signal.set(c.page, 0))])))
 
 def session(c: Chat, empty: Signal[Int], providerLabel: Signal[String]): View =
-  View.appShell(View.appBar(View.text("Scuzz"), View.wrap([View.bindText(providerLabel), View.bindText(c.status), View.button("Settings", _ => openSettings(c))])), View.indexBook(c.page, View.column([View.section("chat", "Chat", chatScreen(c, empty)), View.section("settings", "Settings", settingsScreen(c))])))
+  View.appShell(View.appBar(View.text("Scuzz"), View.wrap([View.bindText(providerLabel), View.bindText(c.status), View.button("Tools", _ => openTools(c)), View.button("Settings", _ => openSettings(c))])), View.indexBook(c.page, View.column([View.section("chat", "Chat", chatScreen(c, empty)), View.section("settings", "Settings", settingsScreen(c)), View.section("tools", "Tools", Tool.screen(c.tool, c.draft))])))
 
 def stopSlot(slot: Ref[List[Process]]): IO[Unit] =
   Ref.get(slot).flatMap(xs => if (List.isEmpty(xs)) IO.pure(()) else Generate.stop(List.at(xs, 0)).handleErrorWith(_ => IO.pure(())))
 
-@main def main: IO[Unit] =
+def chat(): IO[Unit] =
   for {
     _ <- Ui.setTitle("Scuzz")
     turns = Signal.make([]: List[Turn])
@@ -103,6 +108,13 @@ def stopSlot(slot: Ref[List[Process]]): IO[Unit] =
     empty = Signal.map(count, n => if (n == 0) 1 else 0)
     gate <- Ref.of(0)
     slot <- Generate.chatSlot()
-    chat = Chat(turns, draft, count, blank, status, gate, slot, page, provider, providers, apiKey)
-    _ <- IO.ensure(Ui.run(_ => session(chat, empty, providerLabel)).require(Signal.get(count) >= 0).require(Signal.get(count) <= List.len(Signal.get(turns))).require(Signal.get(blank) == 0 || Signal.get(blank) == 1).require(Str.len(Signal.get(draft)) >= 0), stopSlot(slot))
+    tool <- Tool.make(slot)
+    chat = Chat(turns, draft, count, blank, status, gate, slot, page, provider, providers, apiKey, tool)
+    _ <- IO.ensure(Ui.run(_ => session(chat, empty, providerLabel)).require(Signal.get(count) >= 0).require(Signal.get(count) <= List.len(Signal.get(turns))).require(Signal.get(blank) == 0 || Signal.get(blank) == 1).require(Str.len(Signal.get(draft)) >= 0), Tool.close(tool).flatMap(_ => stopSlot(slot)))
+  } yield ()
+
+@main def main: IO[Unit] =
+  for {
+    proof <- Sys.getenv("SCUZZ_OS_TOOL_PROOF")
+    _ <- if (proof == "") chat() else Tool.liveProof()
   } yield ()

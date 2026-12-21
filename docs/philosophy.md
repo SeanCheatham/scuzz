@@ -54,7 +54,12 @@ The OS chat window is `examples/os`.
 That session keeps messages.
 The pinned local model is the default provider.
 The session does not download model weights by itself.
-It does not generate a tool.
+The Tools screen creates one single-file UI tool with the pinned local model.
+Scuzz repairs and checks the generated source.
+A finite Headless run must paint the candidate before Open becomes available.
+The user can open, accept, reject, or revise the candidate.
+A revision starts from the accepted source.
+A failed revision preserves the accepted tool.
 A developer sets an objective.
 The laptop runs unattended local generation and checks observable effects.
 It buffers verified proposal cards and serves a local HTTP sync API.
@@ -115,7 +120,15 @@ When Settings is empty, Kimi reads `KIMI_API_KEY` from the process environment.
 Scuzz does not save either value or include it in UI dumps.
 The session does not download model weights by itself.
 When the weights are cached, the session installs the pinned inference program if it is missing.
-It does not generate a tool.
+The Tools screen generates one `src/Main.scuzz` file through the shared local inference owner.
+Each candidate lives under `.scuzz/os/tools/<id>/`.
+The current request and raw model reply live under `build/os/generation/`.
+Scuzz resolves the CLI through `SCUZZ`, then `SCUZZ_HOME/bin/scuzz`, then `scuzz` on PATH.
+It checks the candidate and runs it on Headless before enabling Open.
+Open uses Desktop.
+Close, replacement, and session exit stop the owned tool process.
+Chat and tool generation share one local inference process.
+The owned process bounds thinking to 256 tokens and output to 1024 tokens.
 
 A local model is the default for every generation task.
 Install the OS on a machine that can run a local model.
@@ -157,6 +170,7 @@ One CLI. One typer. One formatter. One linter. One compiler. One evaluator. One 
 - **`scuzz.toml` is data** - package, path deps, `[ui]`, optional `[fuzz].score_floor`. No plugin DSL. Unknown keys rejected. `run --target` and `ide --target` take an explicit platform (`linux` / `macos` / `headless` / `android` / `ios`) and override `[ui].default_runtime`. A package without `[ui]` accepts only the host platform. No `scuzz add`. No git or registry deps. No library publishing. A hosted registry may never ship.
 - **Docs.** `scuzz docs` prints the technical manual from `examples/manual`. Kit rows come from `examples/compiler/src/Kits.scuzz`. App instructions stay in the manual. Do not add `guide.md`. `examples/docs` supplies the [Counter walkthrough](#counter-walkthrough). It uses live code and verification artifacts.
 - **Fingerprint** (incremental): miss -> rebuild. The compiler reads source modules in name order within each package. This order keeps seeded mutation sites stable across filesystems. Cache keys include the SHA-256 of the executing compiler. A compiler change invalidates live and verification artifacts. Each output directory owns its live and verification cache stamps. The runtime supplies this identity through the reserved SCUZZ_EXECUTABLE_SHA256 key in Sys.getenv. A host environment value cannot replace it. Simulation reads this key from its fake environment only. Native make stays quiet on success. Fail on the first missing tool with one install line.
+- **Build.** `scuzz build` emits LLVM IR and links the native executable. A fingerprint hit keeps the existing LLVM IR. `--full` forces emission and linking.
 - **`scuzz package`:** `--target` is linux, macos, android, ios, web, or all. linux and macos must match the host. Hardware device runs stay open ([`gaps.md`](gaps.md)).
 - **iOS local loop.** `scuzz devices` lists available iOS simulators. `scuzz run --target ios` selects or boots a simulator, builds and installs the app, and streams app output. `--device` selects an exact name or ID. `--watch` reloads Views after source changes. It preserves Signals. Manifest changes and the r command rebuild and restart. A build error or an incompatible capture preserves the running app. Restart resets app state. Host and simulator reload use the same capture checks. Native UI loops yield to the IO scheduler. IO tap handlers run as session-owned fibers. Session exit cancels their work. Native object caches shorten source rebuilds. A cold simulator boot waits up to seven minutes for data migration. A boot timeout shuts the simulator down and tries one more boot. The iOS viewport excludes safe areas and the docked keyboard. UIKit layout changes send shared resize events. Live records include viewport, keyboard, and lifecycle changes. Headless replays these events. Run `scuzz docs ios`.
 

@@ -852,7 +852,7 @@ def dispatchBuild(path: String, outDir: String, full: Bool, verify: Bool): IO[Un
   dispatchBuildOut(path, pkgOut(path, outDir), full, verify)
 
 def dispatchBuildOut(path: String, out: String, full: Bool, verify: Bool): IO[Unit] =
-  Fs.mkdirs(out).flatMap(_ => if (verify) dispatchBuildVerify(path, out) else Drive.emitDir(path, out, full))
+  Fs.mkdirs(out).flatMap(_ => if (verify) dispatchBuildVerify(path, out) else Drive.buildDir(path, out, full))
 
 def dispatchBuildVerify(path: String, out: String): IO[Unit] =
   Drive.fuzzCollect(path).flatMap(files => Drive.emitDirAlways(path, out, files))

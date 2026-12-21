@@ -4986,7 +4986,7 @@ with tempfile.TemporaryDirectory(prefix='scuzz-lexer-') as directory:
     (target / 'src').mkdir()
     (target / 'scuzz.toml').write_text(
         '[package]\nname="lexer-stack"\n[dependencies]\nsyntax={path="' +
-        os.path.relpath(repo / 'examples/syntax', target) + '"}\n')
+        str(repo / 'examples/syntax') + '"}\n')
     (target / 'src/Main.scuzz').write_text('''import Lexer.SpTok
 import Lexer.Tok
 

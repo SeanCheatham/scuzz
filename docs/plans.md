@@ -18,13 +18,13 @@ The chat does not download model weights.
 
 ## Implementation
 
-- [ ] **Share the local inference owner.**
+- [x] **Share the local inference owner.**
   Extract the setup in `Generate.chatReply` so chat and tool requests use the same `Generate.Process`.
   Reuse `holdChat`, `ready`, and `post`.
   Keep the pinned model catalog, cache checks, resource limits, and cancellation.
   Do not start a second inference process.
 
-- [ ] **Add one tool-generation path.**
+- [x] **Add one tool-generation path.**
   Add `examples/os/src/Tool.scuzz`.
   Pass the user request and a small valid starter through the existing `Repair.editTool` protocol.
   Return one JSON object with `summary` and `source`.
@@ -32,7 +32,7 @@ The chat does not download model weights.
   Keep the request and response inside the existing model context and output limits.
   Add the `repair` path dependency to `examples/os/scuzz.toml`.
 
-- [ ] **Store candidates safely.**
+- [x] **Store candidates safely.**
   Give each candidate a generated identifier.
   Write only `scuzz.toml` and `src/Main.scuzz` beneath `.scuzz/os/tools/<id>/`.
   Use a fixed UI manifest with Desktop as the user runtime.
@@ -40,8 +40,8 @@ The chat does not download model weights.
   Reject invalid source before package writes.
   Keep the accepted package unchanged until a replacement passes every gate.
 
-- [ ] **Run and own the tool.**
-  Resolve the CLI through `SCUZZ_EXECUTABLE`.
+- [x] **Run and own the tool.**
+  Resolve the CLI through `SCUZZ`, then `SCUZZ_HOME/bin/scuzz`, then `scuzz` on PATH.
   Quote the executable and candidate paths.
   Run `scuzz check <candidate>` and a finite Headless `scuzz run --target headless --exec "" <candidate>`.
   Capture diagnostics and apply explicit deadlines.
@@ -50,7 +50,7 @@ The chat does not download model weights.
   Close, session exit, and replacement stop and collect the owned child.
   A launch or runtime failure preserves the accepted package.
 
-- [ ] **Add explicit session controls.**
+- [x] **Add explicit session controls.**
   Add Create tool, Open, Accept, Reject, Close, and Revise tool states.
   Create uses the current draft as the tool request.
   Revise uses the current draft and the accepted source.
@@ -60,26 +60,28 @@ The chat does not download model weights.
 
 ## Proof
 
-- [ ] Add canned valid, invalid, and repaired tool replies.
+- [x] Add canned valid, invalid, and repaired tool replies.
   Extend `examples/os/chat.scuzz_verify` and its corpus for creation, failed creation, acceptance, rejection, revision, and preservation of the accepted tool.
   Keep live model and subprocess execution outside hermetic UI probes.
 
-- [ ] Run the focused checks:
+- [x] Run the focused checks:
   `scuzz run examples/repair`
   `scuzz check examples/os`
   `scuzz fuzz --iterations 0 examples/os`
-  Add one live finite proof that checks and runs a generated fixture on Headless.
+  `SCUZZ_OS_TOOL_PROOF=1 scuzz run --target headless --exec "" examples/os`
+  The live proof checks and runs a generated fixture on Headless.
 
-- [ ] Run one real local-model session.
+- [x] Run one real local-model session.
   Create a small habit tracker.
   Open it and add one item.
   Request one visible behavior change.
   Record elapsed time, repair count, generation failures, acceptance, and whether the revised tool remains useful.
   Record model, backend, and device identities.
 
-- [ ] Update `AGENTS.md`, `philosophy.md`, `compatibility.md`, `gaps.md`, `vision.md`, and the manual to match shipped behavior.
-  Rebuild with `./scripts/bootstrap.sh`.
-  Run the required CI slices.
+- [x] Update `AGENTS.md`, `philosophy.md`, `compatibility.md`, `gaps.md`, `vision.md`, and the manual to match shipped behavior.
+- [x] Rebuild with `./scripts/bootstrap.sh`.
+- [ ] Run the required CI slices.
+  macOS ARM64 stops at the `examples/shaping` pointer replay with status 133. The delayed-evidence fuzz control also rejects immediately instead of reaching its expected deadline. The causes are not confirmed.
   Remove this plan when the complete session passes.
 
 ## Later work

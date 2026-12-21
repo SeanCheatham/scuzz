@@ -57,11 +57,28 @@ def runAgent(url: String, key: String, model: String): IO[Unit] =
 def cannedReply(): String =
   Repair.text(Json.Obj([("choices", Json.Arr([Json.Obj([("message", Json.Obj([("content", Json.Str(Repair.text(Json.Obj([("summary", Json.Str("A spending total.")), ("source", Json.Str(folded()))]))))]))])]))]))
 
+def cannedEmptySummary(): String =
+  Repair.text(Json.Obj([("choices", Json.Arr([Json.Obj([("message", Json.Obj([("content", Json.Str(Repair.text(Json.Obj([("summary", Json.Str("")), ("source", Json.Str(folded()))]))))]))])]))]))
+
+def cannedTruncated(): String =
+  "{\"choices\":[{\"finish_reason\":\"length\",\"message\":{\"content\":\"\"}}]}"
+
 def showEdit(): IO[Unit] =
   for {
-    src <- Repair.editSource(cannedReply())
-    _ <- must(Repair.report(src) == "[]", src)
-    _ <- showKeep(src)
+    edit <- Repair.editDetails(cannedReply())
+    _ <- must(edit.summary == "A spending total.", edit.summary)
+    _ <- must(Repair.report(edit.source) == "[]", edit.source)
+    rejected <- IO.attempt(Repair.editDetails(cannedEmptySummary()))
+    _ <- must(rejected match {
+  case Result.Ok(_) => false
+  case Result.Err(_) => true
+}, "empty edit summary passed")
+    truncated <- IO.attempt(Repair.editSource(cannedTruncated()))
+    _ <- must(truncated match {
+  case Result.Ok(_) => false
+  case Result.Err(error) => Str.contains(error, "output limit")
+}, "truncated edit passed")
+    _ <- showKeep(edit.source)
   } yield ()
 
 def toolToml(): String =
@@ -101,6 +118,8 @@ def proof(): IO[Unit] =
     _ <- show("fold ", folded())
     _ <- showEdit()
     _ <- must(Str.contains(Repair.finish(labeled()), "View.caption"), Repair.finish(labeled()))
+    _ <- must(Str.contains(Repair.editRules(), "View.each(signal, x => view)"), "edit rules omit View.each")
+    _ <- must(Str.contains(Repair.prompt("diagnostic", "line"), "x != target"), "repair rules omit removal by value")
     _ <- agent()
     _ <- IO.println("repair ok")
   } yield ()

@@ -29,8 +29,10 @@ The macOS window can enter full screen.
 Enter sends the current message.
 The pinned local model is the default provider.
 The session does not download model weights by itself.
-It does not generate a tool yet.
-The next slice adds one local tool generation session.
+The Tools screen creates one single-file UI tool with the pinned local model.
+Scuzz checks and runs each candidate on Headless before Open becomes available.
+The user can open, accept, reject, or revise the tool.
+The next slice proves the complete session with a real local model.
 See [`plans.md`](plans.md).
 The first generation session uses a local model.
 Start host-command detection after that local session can generate and run one checked tool.
@@ -38,10 +40,10 @@ Start the peer network after that local path works.
 The measured developer session remains open.
 It does not block the local tool session.
 
-## Next: one local tool
+## Next: prove one local tool
 
-Create, check, open, accept, reject, and revise one single-file UI tool in `examples/os`.
-Use the pinned local model.
+Create, open, and revise a habit tracker with the pinned local model in `examples/os`.
+Check the real model, backend, device, generation time, repair count, and revised behavior.
 Keep the accepted tool when a candidate fails.
 Complete [`plans.md`](plans.md) before starting host-command detection or peer networking.
 
@@ -293,7 +295,9 @@ The chat window keeps messages.
 Enter sends the current message.
 The pinned local model is the default provider.
 The session does not download model weights by itself.
-It does not generate a tool.
+The Tools screen creates one checked single-file UI tool.
+A finite Headless run gates Open.
+The user can open, accept, reject, or revise the tool.
 Host-command detection and the peer network are not in this slice.
 The first generation session is a local chat on a machine that can run a local model.
 The user and the OS create one tool in that session.

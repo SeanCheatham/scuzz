@@ -11,7 +11,10 @@ Settings can select Kimi with a session API key.
 When the Settings key is empty, Kimi reads `KIMI_API_KEY` from the process environment.
 Kimi uses the Anthropic Messages API at `api.kimi.ai`.
 The session does not download model weights by itself.
-Collaborative tool sessions, host-command detection, and the peer network are not current support.
+The Tools screen creates one single-file UI tool with the pinned local model.
+Scuzz checks and runs each candidate on Headless before Open becomes available.
+The user can open, accept, reject, or revise the tool.
+Host-command detection and the peer network are not current support.
 See [`philosophy.md`](philosophy.md#os).
 
 ## Language
@@ -46,7 +49,7 @@ See [`philosophy.md`](philosophy.md#os).
 | Diagnostics | `scuzz check`, JSON diagnostics, and `scuzz lsp` | A second checker, a separate `lint` command, and generated `*.g.scuzz` sources |
 | IDE | One bundled UI app with shared compiler modules and evaluator probes | A separate `scuzz-ide` binary, Desktop-only editor behavior, and a second evaluator |
 | Generation | Pinned local llama.cpp, a fixed GGUF catalog, explicit limits, complete external proposal directories, and direct Kimi chat with a Settings key or `KIMI_API_KEY` | Provider SDKs, a Scuzz-operated remote model service, arbitrary models, conversion, telemetry, and training. Host-command detection stays later |
-| OS application | The language toolchain, the current Headless, Desktop, and Mobile runtimes, and the chat window with Local and Kimi providers in `examples/os` | Collaborative tool sessions, host-command detection, peer-to-peer sync, and hosted relays |
+| OS application | The language toolchain, the current Headless, Desktop, and Mobile runtimes, Local and Kimi chat, and one checked local tool session in `examples/os` | Multiple tools, tool data migration, host-command detection, peer-to-peer sync, and hosted relays |
 | Self-hosting | One Scuzz product CLI; newest GitHub `v*` release for bootstrap; product version in `VERSION` | A second shipped toolchain or cargo as the product compiler |
 | Packaging | macOS app bundles, Android debug APKs, iOS simulator apps, and WebAssembly GUI apps | Gradle or CocoaPods as Scuzz APIs |
 

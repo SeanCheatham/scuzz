@@ -71,7 +71,7 @@ def lsp_format_edits(root, source):
     raise AssertionError('missing formatting response')
 
 with tempfile.TemporaryDirectory(prefix='scuzz-project-check-') as directory:
-    root = Path(directory)
+    root = Path(directory).resolve()
     (root / 'src').mkdir()
     manifest = root / 'scuzz.toml'
     source_file = root / 'src/Main.scuzz'
@@ -302,7 +302,7 @@ def lsp_session(root, messages):
     return out
 
 with tempfile.TemporaryDirectory(prefix='scuzz-lsp-editor-') as directory:
-    ws = Path(directory)
+    ws = Path(directory).resolve()
     (ws / 'src').mkdir()
     (ws / 'dep/src').mkdir(parents=True)
     (ws / 'scuzz.toml').write_text('[package]\nname="lsp-ws"\n[dependencies]\ndep={path="dep"}\n')
@@ -662,7 +662,7 @@ def array(texts):
     return '[' + ', '.join(f'Hex.decode("{text.encode().hex()}")' for text in texts) + ']'
 
 with tempfile.TemporaryDirectory(prefix='scuzz-input-') as directory:
-    root = Path(directory)
+    root = Path(directory).resolve()
     (root / 'src').mkdir()
     (root / 'scuzz.toml').write_text('[package]\nname="input"\nversion="0.1.0"\n[fuzz]\nscore_floor=0\n')
     shutil.copy('examples/kernel/src/Input.scuzz', root / 'src/Input.scuzz')
@@ -929,7 +929,7 @@ def valid(path):
     return bool(path) and all(ord(c) >= 32 and ord(c) != 127 and c not in '\\:' for c in path) and all(part not in ('', '.', '..') for part in path.split('/'))
 expected = ['true' if valid(path) else 'false' for path in inputs]
 with tempfile.TemporaryDirectory(prefix='scuzz-validated-path-') as directory:
-    root = Path(directory)
+    root = Path(directory).resolve()
     (root / 'src').mkdir()
     (root / 'scuzz.toml').write_text('[package]\nname="validated-path"\n')
     (root / 'src/Proposal.scuzz').write_text(source)
@@ -991,7 +991,7 @@ def model(a, b):
     return f'{wrapped},{r}'
 
 with tempfile.TemporaryDirectory(prefix='scuzz-arithmetic-') as directory:
-    root = Path(directory)
+    root = Path(directory).resolve()
     (root / 'src').mkdir()
     (root / 'scuzz.toml').write_text('[package]\nname="arithmetic"\n')
     shutil.copy('examples/kernel/src/Input.scuzz', root / 'src/Input.scuzz')
@@ -1074,7 +1074,7 @@ import tempfile
 repo = Path.cwd()
 cli = Path(os.environ.get('SCUZZ', 'examples/cli/build/cli')).resolve()
 with tempfile.TemporaryDirectory(prefix='scuzz-json-large-') as directory:
-    root = Path(directory)
+    root = Path(directory).resolve()
     (root / 'src').mkdir()
     dependency = os.path.relpath(repo / 'examples/compiler', root)
     (root / 'scuzz.toml').write_text('[package]\nname="json-large"\n[dependencies]\ncompiler={path="' + dependency + '"}\n')
@@ -1119,7 +1119,7 @@ def command(args, ok=True, env=None):
     return result
 
 with tempfile.TemporaryDirectory(prefix='scuzz-result-') as directory:
-    root = Path(directory)
+    root = Path(directory).resolve()
     (root / 'src').mkdir()
     (root / 'scuzz.toml').write_text('[package]\nname="result"\nversion="0.1.0"\n[fuzz]\nscore_floor=0\n')
     shutil.copy('examples/kernel/src/Input.scuzz', root / 'src/Input.scuzz')
@@ -2159,6 +2159,7 @@ with tempfile.TemporaryDirectory(prefix="scuzz-probe-memory-") as tmp:
     assert b"fuzz live graph failed" in output, output.decode()
     assert resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss < 524288
 PYMEM
+rm -f examples/kernel/build/kernel
 "$SCUZZ" build examples/kernel
 "$SCUZZ" build examples/kernel 2>&1 | tee /tmp/incr.out
 if grep -q "^ok$" /tmp/incr.out; then echo "fingerprint hit should not rebuild" && exit 1; fi

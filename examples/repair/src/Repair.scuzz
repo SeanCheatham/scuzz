@@ -1,3 +1,5 @@
+record Edit(summary: String, source: String)
+
 record Tok(k: String, s: String)
 
 record Taken(ok: Bool, cond: List[Tok], rest: List[Tok])
@@ -13,7 +15,10 @@ def addRecords(ts: List[Tok]): List[Tok] =
   List.concat(recPrelude(ts, ctorNames(ts, declared(ts, true, []))), ts)
 
 def declared(ts: List[Tok], col0: Bool, acc: List[String]): List[String] =
-  if (List.isEmpty(ts)) acc else declaredOne(List.tail(ts), col0, acc, List.at(ts, 0))
+  List.head(ts) match {
+    case Option.Some(t) => declaredOne(List.tail(ts), col0, acc, t)
+    case Option.None => acc
+  }
 
 def declaredOne(rest: List[Tok], col0: Bool, acc: List[String], t: Tok): List[String] =
   if (isId(t, "record") && col0) declaredName(rest, acc) else if (t.k == "w") declared(rest, col0After(t.s), acc) else declared(rest, false, acc)
@@ -22,7 +27,10 @@ def declaredName(ts: List[Tok], acc: List[String]): List[String] =
   declaredName2(splitWs(ts)._2, acc)
 
 def declaredName2(ts: List[Tok], acc: List[String]): List[String] =
-  if (List.isEmpty(ts) || List.at(ts, 0).k != "i") declared(ts, false, acc) else declared(List.tail(ts), false, List.at(ts, 0).s :: acc)
+  List.head(ts) match {
+    case Option.Some(t) => if (t.k != "i") declared(ts, false, acc) else declared(List.tail(ts), false, t.s :: acc)
+    case Option.None => declared(ts, false, acc)
+  }
 
 def ctorNames(ts: List[Tok], known: List[String]): List[String] =
   List.reverse(ctorAt(ts, known, []))
@@ -711,7 +719,7 @@ def lineSchema(): Json =
   Json.Obj([("type", Json.Str("object")), ("additionalProperties", Json.Bool(false)), ("required", Json.Arr([Json.Str("line")])), ("properties", Json.Obj([("line", Json.Obj([("type", Json.Str("string"))]))]))])
 
 def prompt(message: String, line: String): String =
-  Str.concat("""Repair one Scuzz line. Return one JSON object with key line. The value is the full replacement line. Do not add a second line. Keep every quoted string. No methods. No then. An if condition uses parentheses. Named fields use =. Str.fromInt converts an Int. Str.concat joins strings. View.text shows text. List.len counts items.
+  Str.concat("""Repair one Scuzz line. Return one JSON object with key line. The value is the full replacement line. Do not add a second line. Keep every quoted string. No methods. No then. An if condition uses parentheses. Named fields use =. Str.fromInt converts an Int. Str.concat joins strings. View.text shows text. List.len counts items. List.filter(xs, x => condition) takes one item. View.each(signal, x => view) takes one item. Remove a String target with x => x != target.
 Diagnostic: """, Str.concat(message, Str.concat("""
 Line: """, line)))
 
@@ -772,7 +780,7 @@ def editSource(raw: String): IO[String] =
 
 def editParsed(r: Result[String, Json]): IO[String] =
   r match {
-    case Result.Ok(j) => editContent(Json.getStr(messageOf(j), "content", ""))
+    case Result.Ok(j) => if (List.exists(Json.arr(field(j, "choices")), choice => Json.getStr(choice, "finish_reason", "") == "length")) IO.fail("edit model reached the output limit before returning source") else editContent(Json.getStr(messageOf(j), "content", ""))
     case Result.Err(e) => IO.fail(e)
   }
 
@@ -788,15 +796,48 @@ def editContentParsed(r: Result[String, Json]): IO[String] =
 def editChecked(src: String): IO[String] =
   if (src == "") IO.fail("edit model returned an empty source") else IO.pure(src)
 
+def editSummary(raw: String): IO[String] =
+  editSummaryParsed(Json.parse(raw))
+
+def editSummaryParsed(r: Result[String, Json]): IO[String] =
+  r match {
+    case Result.Ok(j) => editSummaryContent(Json.getStr(messageOf(j), "content", ""))
+    case Result.Err(e) => IO.fail(e)
+  }
+
+def editSummaryContent(content: String): IO[String] =
+  if (content == "") IO.fail("edit model returned no summary") else editSummaryContentParsed(Json.parse(content))
+
+def editSummaryContentParsed(r: Result[String, Json]): IO[String] =
+  r match {
+    case Result.Ok(j) => editSummaryChecked(Str.trim(Json.getStr(j, "summary", "")))
+    case Result.Err(e) => IO.fail(e)
+  }
+
+def editSummaryChecked(summary: String): IO[String] =
+  if (summary == "") IO.fail("edit model returned an empty summary") else if (Str.byteLen(summary) > 240) IO.fail("edit model summary exceeds 240 bytes") else IO.pure(summary)
+
+def editDetails(raw: String): IO[Edit] =
+  for {
+    source <- editSource(raw)
+    summary <- editSummary(raw)
+  } yield Edit(summary, source)
+
+def editToolReply(raw: String, url: String, key: String, model: String): IO[Edit] =
+  editDetails(raw).flatMap(edit => repairLine(edit.source, url, key, model).map(source => Edit(edit.summary, source)))
+
+def editToolDetails(src: String, request: String, url: String, key: String, model: String): IO[Edit] =
+  if (Str.byteLen(src) > 50000 || Str.byteLen(request) > 2000) IO.fail("tool request exceeds the model context limit") else post(url, key, editBody(model, request, src)).flatMap(raw => editToolReply(raw, url, key, model))
+
 def editTool(src: String, request: String, url: String, key: String, model: String): IO[String] =
-  post(url, key, editBody(model, request, src)).flatMap(raw => editSource(raw)).flatMap(next => repairLine(next, url, key, model))
+  editToolDetails(src, request, url, key, model).map(edit => edit.source)
 
 def editBody(model: String, request: String, src: String): Json =
-  Json.Obj([("model", Json.Str(model)), ("messages", Json.Arr([Json.Obj([("role", Json.Str("system")), ("content", Json.Str(editRules()))]), Json.Obj([("role", Json.Str("user")), ("content", Json.Str(editUser(request, src)))])])), ("stream", Json.Bool(false)), ("max_tokens", Json.Int(2600)), ("temperature", Json.Float(0.2)), ("top_p", Json.Float(0.8)), ("top_k", Json.Int(20)), ("seed", Json.Int(1)), ("cache_prompt", Json.Bool(true)), ("reasoning_effort", Json.Str("none")), ("response_format", Json.Obj([("type", Json.Str("json_schema")), ("json_schema", Json.Obj([("name", Json.Str("tool")), ("strict", Json.Bool(true)), ("schema", toolSchema())]))]))])
+  Json.Obj([("model", Json.Str(model)), ("messages", Json.Arr([Json.Obj([("role", Json.Str("system")), ("content", Json.Str(editRules()))]), Json.Obj([("role", Json.Str("user")), ("content", Json.Str(editUser(request, src)))])])), ("stream", Json.Bool(false)), ("max_tokens", Json.Int(1024)), ("temperature", Json.Float(0.2)), ("top_p", Json.Float(0.8)), ("top_k", Json.Int(20)), ("seed", Json.Int(1)), ("cache_prompt", Json.Bool(true)), ("reasoning_effort", Json.Str("none")), ("response_format", Json.Obj([("type", Json.Str("json_schema")), ("json_schema", Json.Obj([("name", Json.Str("tool")), ("strict", Json.Bool(true)), ("schema", toolSchema())]))]))])
 
 def editRules(): String =
-  """You edit a working Scuzz file. Return one JSON object with summary and source. summary is one short sentence. source is the full edited file. Do not explain.
-No val, var, null, methods, semicolons, or the keyword then. name = value inside for. name <- effect for IO. End with yield. if (condition) value else other. Declare record Name(field: Type) at column 0. Construct with Name(field = expr). Match with value match { case Result.Ok(x) => expr case Result.Err(_) => expr }. Str.concat joins strings. Str.fromInt converts an Int. List.map, List.filter, List.len, and List.foldLeft are prefix calls. Signal.map reads only its own signal.
+  """You edit a working Scuzz file. Return one JSON object with summary and source immediately. summary is one short sentence. source is the full edited file. Do not explain or deliberate. The working file is valid Scuzz. Reuse its exact idioms and keep source below 60 lines.
+No val, var, null, methods, semicolons, or the keyword then. name = value inside for. name <- effect for IO. End with yield. if (condition) value else other. Declare record Name(field: Type) at column 0. Construct with Name(field = expr). Match with value match { case Result.Ok(x) => expr case Result.Err(_) => expr }. Str.concat joins strings. Str.fromInt converts an Int. List.map, List.filter, List.len, and List.foldLeft are prefix calls. List.filter(xs, x => condition) keeps matching items. View.each(signal, x => view) takes one item. View.row lays out children. Signal.map reads only its own signal.
 """
 
 def editUser(request: String, src: String): String =

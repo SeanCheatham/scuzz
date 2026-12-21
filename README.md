@@ -24,7 +24,9 @@ Record input and replay it.
 Use hot reload to update a running UI.
 
 The chat window keeps messages.
-It does not generate a tool yet.
+The Tools screen creates one single-file UI tool with the pinned local model.
+Scuzz checks and runs each candidate on Headless before Open becomes available.
+The user can open, accept, reject, or revise the tool.
 Host-command detection and the peer network are not in this release.
 See [compatibility](docs/compatibility.md) for platforms and
 [known gaps](docs/gaps.md) for open work.
@@ -98,7 +100,7 @@ The pinned local model is the default provider.
 Settings can select Kimi with a session API key.
 When the Settings key is empty, Kimi reads `KIMI_API_KEY` from the process environment.
 The session does not download model weights by itself.
-It does not generate a tool yet.
+Open Tools and describe one small UI tool to create a checked candidate.
 Use the green window button to enter full screen.
 Package a Finder app with `scuzz package --target macos examples/os`.
 The bundle is `examples/os/build/package/host/Scuzz.app`.

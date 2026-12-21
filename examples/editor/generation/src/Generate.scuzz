@@ -32,7 +32,7 @@ def start(exe: String, weights: String, m: Model): IO[Process] =
     limit = if (profile._2) Str.concat("ulimit -v ", Str.concat(Str.fromInt(m.memory / 1024), " || exit 1; ")) else ""
     prefix = Str.concat(limit, Str.concat("printf '%s' \"$$\" > ", Str.concat(Models.quote(Fs.join(dir, "pid")), "; export MALLOC_ARENA_MAX=2; exec ")))
     deviceArgs = if (device != "") Str.concat(" --device ", Str.concat(Models.quote(device), " --n-gpu-layers auto --fit on")) else " --device none --n-gpu-layers 0 --no-op-offload --fit off"
-    args = List.foldLeft([Models.quote(exe), " -m ", Models.quote(weights), " --host 127.0.0.1 --port ", Str.fromInt(port + 30000), " --api-key ", Models.quote(nonce), " --alias ", Models.quote(nonce), deviceArgs, " --ctx-size 4096 --n-predict 1024 --parallel 1 --cache-ram 0 --no-context-shift --jinja --reasoning off --no-webui --threads ", Str.fromInt(profile._1), " --threads-batch ", Str.fromInt(profile._1)], "", p => Str.concat(p._1, p._2))
+    args = List.foldLeft([Models.quote(exe), " -m ", Models.quote(weights), " --host 127.0.0.1 --port ", Str.fromInt(port + 30000), " --api-key ", Models.quote(nonce), " --alias ", Models.quote(nonce), deviceArgs, " --ctx-size 4096 --n-predict 1024 --parallel 1 --cache-ram 0 --no-context-shift --jinja --reasoning off --reasoning-budget 256 --no-webui --threads ", Str.fromInt(profile._1), " --threads-batch ", Str.fromInt(profile._1)], "", p => Str.concat(p._1, p._2))
     logs = Str.concat(" > ", Str.concat(Models.quote(Fs.join(dir, "server.log")), " 2>&1"))
     job <- Fiber.fork(IO.ensure(Sys.exec(Str.concat(prefix, Str.concat(args, logs))).map(_ => ()), Ref.set(exited, true)))
     _ <- progress(Str.concat(if (device != "") "GPU device selected. " else "CPU inference selected. ", Str.concat(if (profile._2) "Loading model; inference virtual memory limit is enforced; log: " else "Loading model; this host cannot enforce an inference virtual memory limit; log: ", Fs.join(dir, "server.log"))))
@@ -191,14 +191,19 @@ def editedFiles(request: Json, body: Json): IO[List[(String, String)]] =
     _ <- Models.need(Proposal.sourceSetOk(files), "generated source exceeds its limits")
   } yield files
 
-def complete(p: Process, request: Json, m: Model, saveReply: Json => IO[Unit]): IO[Json] =
+def checkContext(p: Process, messages: Json, output: Int): IO[Int] =
   for {
-    template <- post(p, "/apply-template", Json.Obj([("messages", messages(request))]))
+    template <- post(p, "/apply-template", Json.Obj([("messages", messages)]))
     prompt = Proposal.str(template, "prompt")
     _ <- Models.need(prompt != "", "model chat template returned no prompt")
     tokenized <- post(p, "/tokenize", Json.Obj([("content", Json.Str(prompt)), ("add_special", Json.Bool(true)), ("parse_special", Json.Bool(true))]))
     count = List.len(Json.arr(Proposal.field(tokenized, "tokens")))
-    _ <- Models.need(count > 0 && count + 1024 <= 4096, "request exceeds the model context; reduce allowed source scope")
+    _ <- Models.need(count > 0 && count + output <= 4096, "request exceeds the model context; reduce the tool request or source scope")
+  } yield count
+
+def complete(p: Process, request: Json, m: Model, saveReply: Json => IO[Unit]): IO[Json] =
+  for {
+    count <- checkContext(p, messages(request), 1024)
     _ <- progress("Generating one suggestion; deadline is 15 minutes")
     seed <- Random.nextInt(2147483647)
     result <- post(p, "/v1/chat/completions", Json.Obj([("model", Json.Str(p.key)), ("messages", messages(request)), ("stream", Json.Bool(false)), ("max_tokens", Json.Int(1024)), ("temperature", Json.Float(0.7)), ("top_p", Json.Float(0.8)), ("top_k", Json.Int(20)), ("min_p", Json.Float(0.0)), ("seed", Json.Int(seed)), ("cache_prompt", Json.Bool(false)), ("reasoning_effort", Json.Str("none")), ("response_format", Json.Obj([("type", Json.Str("json_schema")), ("json_schema", Json.Obj([("name", Json.Str("proposal")), ("strict", Json.Bool(true)), ("schema", schema(request))]))]))]))
@@ -301,7 +306,7 @@ def chatSlot(): IO[Ref[List[Process]]] =
   Ref.of([]: List[Process])
 
 private def chatMessages(history: List[(String, String)]): Json =
-  Json.Arr(List.concat([Json.Obj([("role", Json.Str("system")), ("content", Json.Str("Reply to the user. Use short sentences. This session does not generate a tool."))])], List.map(List.takeRight(history, 16), item => Json.Obj([("role", Json.Str(if (item._1 == "you") "user" else "assistant")), ("content", Json.Str(item._2))]))))
+  Json.Arr(List.concat([Json.Obj([("role", Json.Str("system")), ("content", Json.Str("Reply to the user. Use short sentences. The Tools screen creates checked Scuzz tools."))])], List.map(List.takeRight(history, 16), item => Json.Obj([("role", Json.Str(if (item._1 == "you") "user" else "assistant")), ("content", Json.Str(item._2))]))))
 
 private def chatBody(p: Process, history: List[(String, String)]): Json =
   Json.Obj([("model", Json.Str(p.key)), ("messages", chatMessages(history)), ("stream", Json.Bool(false)), ("max_tokens", Json.Int(1024)), ("temperature", Json.Float(0.7)), ("top_p", Json.Float(0.8)), ("top_k", Json.Int(20)), ("min_p", Json.Float(0.0)), ("cache_prompt", Json.Bool(true)), ("reasoning_effort", Json.Str("none"))])
@@ -334,7 +339,7 @@ private def askChat(slot: Ref[List[Process]], p: Process, history: List[(String,
     _ <- Models.need(Str.len(content) > 0 && !Str.contains(content, "<think>"), "inference returned no reply")
   } yield content
 
-def chatReply(slot: Ref[List[Process]], history: List[(String, String)], note: String => Unit): IO[String] =
+def process(slot: Ref[List[Process]], note: String => Unit): IO[Process] =
   for {
     _ = note("Loading the local model.")
     m <- Models.select(Models.modelId())
@@ -344,6 +349,11 @@ def chatReply(slot: Ref[List[Process]], history: List[(String, String)], note: S
     _ <- Models.need(hit, "selected model is unavailable; use explicit Download or --download")
     exe <- Models.setupBackend(true)
     p <- holdChat(slot, exe, Models.snapshot(cache, m), m, note)
+  } yield p
+
+def chatReply(slot: Ref[List[Process]], history: List[(String, String)], note: String => Unit): IO[String] =
+  for {
+    p <- process(slot, note)
     text <- askChat(slot, p, history, note)
   } yield text
 

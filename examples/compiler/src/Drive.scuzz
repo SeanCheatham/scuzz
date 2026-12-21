@@ -606,6 +606,12 @@ def emitDirOutAt(p: PkgOut, quiet: Bool): IO[Bool] =
 def emitDirWrite(ok: Bool, ll: String, llPath: String, diags: String, quiet: Bool): IO[Bool] =
   if (!ok) if (quiet) IO.fail(Str.concat("check failed: ", diags)) else IO.println(Str.concat("fail:", diags)).flatMap(_ => IO.pure(false)) else Fs.write(llPath, ll).flatMap(_ => sayAt(quiet, "ok").flatMap(_ => IO.pure(true)))
 
+def buildDir(dir: String, outDir: String, full: Bool): IO[Unit] =
+  Fs.read(joinSlash(dir, "scuzz.toml")).flatMap(toml => buildDirMan(dir, outDir, full, Manifest.parse(toml)))
+
+def buildDirMan(dir: String, outDir: String, full: Bool, m: Man): IO[Unit] =
+  manNeed(m).flatMap(_ => IO.both(ensureNative(m.hasUi), emitDir(dir, outDir, full)).flatMap(_ => linkExe(m.hasUi, outDir, m.name).flatMap(r => linkOnlyGot(r))))
+
 def runDir(dir: String, outDir: String, runEnv: String, extra: String): IO[Unit] =
   Fs.read(joinSlash(dir, "scuzz.toml")).flatMap(toml => runDirMan(dir, outDir, runEnv, extra, Manifest.parse(toml)))
 

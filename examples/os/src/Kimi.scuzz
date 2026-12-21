@@ -39,7 +39,7 @@ private def message(item: (String, String)): Json =
   Json.Obj([("role", Json.Str(if (item._1 == "you") "user" else "assistant")), ("content", Json.Str(item._2))])
 
 private def request(history: List[(String, String)]): Json =
-  Json.Obj([("model", Json.Str("kimi-for-coding")), ("max_tokens", Json.Int(1024)), ("system", Json.Str("Reply to the user. Use short sentences. This session does not generate a tool.")), ("messages", Json.Arr(List.map(List.takeRight(history, 16), message)))])
+  Json.Obj([("model", Json.Str("kimi-for-coding")), ("max_tokens", Json.Int(1024)), ("system", Json.Str("Reply to the user. Use short sentences. The Tools screen creates checked Scuzz tools.")), ("messages", Json.Arr(List.map(List.takeRight(history, 16), message)))])
 
 private def jsonText(j: Json): String =
   Json.stringify(j) match {
