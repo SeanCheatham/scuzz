@@ -6,6 +6,12 @@ def secret(): Secret =
 def secretText(value: Secret): String =
   Signal.get(value.cell)
 
+def credentialText(entered: String, configured: String): String =
+  for {
+    direct = Str.trim(entered)
+    inherited = Str.trim(configured)
+  } yield if (direct == "") inherited else direct
+
 def secretField(value: Secret, hint: String): View =
   View.textField(value.cell, hint)
 
@@ -46,8 +52,9 @@ private def headers(key: String): Map[String, String] =
 
 def chatReply(key: Secret, history: List[(String, String)]): IO[String] =
   for {
-    text = Str.trim(secretText(key))
-    _ <- if (text == "") IO.fail("Enter a Kimi API key in Settings.") else IO.pure(())
+    configured <- Sys.getenv("KIMI_API_KEY")
+    text = credentialText(secretText(key), configured)
+    _ <- if (text == "") IO.fail("Enter a Kimi API key in Settings or set KIMI_API_KEY.") else IO.pure(())
     response <- IO.timeout(130000, Net.httpPost(endpoint(), headers(text), jsonText(request(history))))
     _ <- if (response._1 >= 200 && response._1 < 300) IO.pure(()) else IO.fail(Str.concat("Kimi request failed with HTTP ", Str.fromInt(response._1)))
     reply <- parseReply(response._3) match {

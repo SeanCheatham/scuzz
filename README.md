@@ -95,7 +95,8 @@ scuzz run examples/os
 The window keeps each message.
 Enter sends the current message.
 The pinned local model is the default provider.
-Settings can select Kimi with a session-only API key.
+Settings can select Kimi with a session API key.
+When the Settings key is empty, Kimi reads `KIMI_API_KEY` from the process environment.
 The session does not download model weights by itself.
 It does not generate a tool yet.
 Use the green window button to enter full screen.

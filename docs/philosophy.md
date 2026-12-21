@@ -109,9 +109,10 @@ Enter in the message field sends that message.
 The pinned local model is the default provider.
 The Settings screen also selects Kimi.
 Kimi uses the Anthropic Messages endpoint `https://api.kimi.ai/coding/v1/messages` and the `kimi-for-coding` model.
-The user enters the Kimi API key.
-The key stays in memory.
-The session does not save it or include it in UI dumps.
+The user can enter the Kimi API key in Settings.
+The Settings key takes precedence over `KIMI_API_KEY`.
+When Settings is empty, Kimi reads `KIMI_API_KEY` from the process environment.
+Scuzz does not save either value or include it in UI dumps.
 The session does not download model weights by itself.
 When the weights are cached, the session installs the pinned inference program if it is missing.
 It does not generate a tool.
@@ -127,7 +128,7 @@ Skip the command when the terms do not permit it.
 Record the command name and the terms decision for the session.
 A local model stays the default when a host command is also available.
 Do not add a provider SDK or a Scuzz-operated remote model service for this path.
-The direct Kimi chat provider uses the session-only key described above.
+The direct Kimi chat provider uses the Settings or environment credential described above.
 Do not start host-command detection in the current slice.
 
 Peer-to-peer networking is later work.

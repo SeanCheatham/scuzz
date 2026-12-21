@@ -64,3 +64,9 @@ oracle kimiRejectsInvalid(): Bool =
     case Result.Err(_) => true
   }
 
+oracle kimiUsesEnvironmentCredential(): Bool =
+  Kimi.credentialText("", " environment-key ") == "environment-key"
+
+oracle kimiSettingsCredentialFirst(): Bool =
+  Kimi.credentialText(" settings-key ", "environment-key") == "settings-key"
+

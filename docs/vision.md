@@ -14,7 +14,8 @@ The user directs the job, tries the result, and accepts or refuses the behavior.
 The first OS interface is a chat window.
 The interface can change.
 A local model is the default generator.
-Chat Settings can select Kimi with a session-only user API key.
+Chat Settings can select Kimi with a session API key.
+An empty Settings key uses `KIMI_API_KEY` from the process environment.
 Install the OS on a machine that can run that model.
 A detected host command can run headlessly only when its provider's terms permit that use.
 Peer-to-peer networking is later.
@@ -28,15 +29,23 @@ The macOS window can enter full screen.
 Enter sends the current message.
 The pinned local model is the default provider.
 The session does not download model weights by itself.
-It does not generate a tool.
-Tool generation stays after this window.
+It does not generate a tool yet.
+The next slice adds one local tool generation session.
+See [`plans.md`](plans.md).
 The first generation session uses a local model.
 Start host-command detection after that local session can generate and run one checked tool.
 Start the peer network after that local path works.
 The measured developer session remains open.
-It does not block the chat window.
+It does not block the local tool session.
 
-## Next: useful development
+## Next: one local tool
+
+Create, check, open, accept, reject, and revise one single-file UI tool in `examples/os`.
+Use the pinned local model.
+Keep the accepted tool when a candidate fails.
+Complete [`plans.md`](plans.md) before starting host-command detection or peer networking.
+
+## Open: useful development
 
 One idle type-checker probe on the evaluator takes 1041 seconds on Linux 6.12. The empty-script evaluator deadline is 1250 seconds. A drive or UI script probe keeps a 20-second deadline. A compiled shell probe keeps a 20-second deadline. Startup keeps a 30-second deadline. Detail: [`optimization.md`](optimization.md#type-checker-evaluation-cost).
 
@@ -269,7 +278,7 @@ Measure changes that affect compile time and parity.
 Standard kits follow when an ordinary program or this review loop needs them.
 Ranked work: [`gaps.md`](gaps.md).
 
-Do not start FFI, a registry, plugins, provider SDKs, a remote generator service, tool generation from the chat window, host-command detection, Tailscale or external relay tunnels, peer-to-peer sync, model training, physical-device packaging, or `*.scuzz_tune`.
+Do not start FFI, a registry, plugins, provider SDKs, a remote generator service, host-command detection, Tailscale or external relay tunnels, peer-to-peer sync, model training, physical-device packaging, or `*.scuzz_tune`.
 Keep one pinned llama.cpp release and one model format.
 Use Metal on Apple Silicon and Vulkan on Linux when a supported GPU is available.
 Fall back to CPU inference when the platform backend or GPU is unavailable.
@@ -278,7 +287,7 @@ Do not add pixel preview infrastructure, semantic timeline alignment, social acc
 Keep keyboard and shared Headless input as peers.
 Native file dialogs, menus, multi-window, debugger, and general editor expansion stay later.
 
-## Later arc: OS
+## Active arc: OS tool generation
 
 The chat window keeps messages.
 Enter sends the current message.
@@ -299,13 +308,13 @@ Encrypt sync data before it leaves a device.
 The main sync use is one user and several devices.
 Later peer uses are chat between users, shared Scuzz programs, and selected data.
 Do not add an unencrypted sync path, a hosted relay, a provider SDK, or a Scuzz-operated remote model service for this arc.
-The direct Kimi chat provider uses a session-only user API key.
+The direct Kimi chat provider uses the Settings key or `KIMI_API_KEY`.
 
 ## Risks
 
 | Risk | Required control |
 | --- | --- |
-| A Kimi API key enters a session dump | Keep the key in a hidden Signal. Redact field text and preedit |
+| A Kimi API key enters a session dump | Keep the Settings key in a hidden Signal. Use the environment value only for authentication. Redact field text and preedit |
 | A blind control selects an unseen state | Select a lane by fixed card identity |
 | Acceptance writes bytes other than those reviewed | Freeze inputs and revalidate before writing |
 | An offline mobile acceptance targets an outdated baseline | Require the expected baseline hash on `accept` and return `stale` without changing files |

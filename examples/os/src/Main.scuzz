@@ -76,7 +76,7 @@ def openSettings(c: Chat): Unit =
 def kimiSettings(c: Chat): View =
   for {
     _ = Property.sometimes("kimiSettings")
-  } yield View.column([View.text("Kimi uses the Anthropic Messages API at api.kimi.ai. The API key stays in memory and is not saved."), Kimi.secretField(c.apiKey, "API key")])
+  } yield View.column([View.text("Kimi uses the Anthropic Messages API at api.kimi.ai. Settings overrides KIMI_API_KEY. Scuzz does not save the key."), Kimi.secretField(c.apiKey, "API key")])
 
 def settingsScreen(c: Chat): View =
   View.padding(24, View.maxSize(560, 0, View.column([View.heading(2, View.text("Settings")), View.select(c.provider, "Provider", c.providers), View.showWhen(c.provider, 1, kimiSettings(c)), View.button("Back", _ => Signal.set(c.page, 0))])))
