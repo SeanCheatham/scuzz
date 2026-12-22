@@ -24,6 +24,7 @@ Users can also chat with other users, share Scuzz programs, and share selected d
 Locks: [`philosophy.md`](philosophy.md#os).
 
 The chat window is `examples/os`.
+CI checks that package, runs it on Headless, and replays its corpus.
 It keeps messages on Headless and Desktop.
 The macOS window can enter full screen.
 Enter sends the current message.

@@ -85,7 +85,7 @@ Slices (same names as ci.yml where one step maps to one slice):
   fixedpoint      LLVM IR fixed-point
   kernel          ./scripts/ci-kernel.sh
   package         release tarball + install smoke
-  ui              headless counter/studio/editor + fuzz --iterations 0
+  ui              headless counter/studio/os/editor + fuzz --iterations 0
   ui-test         corpus-only fuzz for counter/studio/editor
   gpu             GPU presenter (needs xvfb)
   differential    skia vs sk_sw vs gpu dumps (needs xvfb)
@@ -309,7 +309,7 @@ slice_asan() {
     nm "$ar_path" | grep '__asan_' >/dev/null
   done
   local pkg slug
-  for pkg in examples/counter examples/ide-mobile examples/studio; do
+  for pkg in examples/counter examples/ide-mobile examples/studio examples/os; do
     slug="${pkg#examples/}"
     if ! "$SCUZZ" fuzz --asan --iterations 0 "$pkg" | tee "/tmp/scuzz-ui-asan-$slug.log"; then
       echo "$pkg: ASan corpus replay failed" >&2
@@ -325,7 +325,7 @@ slice_asan() {
   python3 - <<'PY_UI_ASAN_FUZZ'
 import json
 from pathlib import Path
-for pkg in ("counter", "ide-mobile", "studio"):
+for pkg in ("counter", "ide-mobile", "studio", "os"):
     summary = json.loads(Path(f"examples/{pkg}/build/fuzz/summary.json").read_text())
     assert summary["v"] == 1 and summary["kind"] == "fuzz", summary
     assert summary["status"] == "passed" and summary["fuzz"]["ok"] is True, summary
@@ -1223,6 +1223,11 @@ PY_MOTION
   "$SCUZZ" run --target headless --exec "" examples/ide-mobile
   test -f examples/ide-mobile/build/snapshot.png
   "$SCUZZ" fuzz --iterations 0 examples/ide-mobile
+  "$SCUZZ" check examples/repair
+  "$SCUZZ" check examples/os
+  "$SCUZZ" run --target headless --exec "" examples/os
+  test -f examples/os/build/snapshot.png
+  "$SCUZZ" fuzz --iterations 0 examples/os
   "$SCUZZ" check examples/layout
   "$SCUZZ" fuzz --iterations 16 examples/layout
   prove_evaluator_replay layout

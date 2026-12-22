@@ -87,6 +87,7 @@ Same slices as GitHub. List them, then run the required PR path:
 ```
 
 `pr` runs macos-smoke, oracles, kernel, ui, fuzz, and delta.
+The `ui` slice checks `examples/repair` and `examples/os`, runs the OS chat on Headless, and replays the OS corpus.
 Open the OS chat with `./examples/cli/build/cli run examples/os`.
 The window keeps each message.
 Use the green button to enter full screen.
