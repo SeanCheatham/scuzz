@@ -5,8 +5,8 @@
 | Doc | Purpose |
 | --- | --- |
 | [`HUMANS.md`](HUMANS.md) | Human source of truth for product intent. Agents read it. Agents never edit it. |
-| [`docs/philosophy.md`](docs/philosophy.md) | Product intent, design locks, language direction |
-| [`docs/vision.md`](docs/vision.md) | Long-term planning arcs: open work, risks |
+| [`docs/philosophy.md`](docs/philosophy.md) | Product intent, design locks, language direction, and OS direction |
+| [`docs/vision.md`](docs/vision.md) | Open work, the OS arc, and risks |
 | [`docs/gaps.md`](docs/gaps.md) | Unknowns and known gaps, ranked by risk |
 | `docs/plans.md` | Next short-term slice only, while a slice is in progress. Delete the file when the slice is done. Do not keep history. |
 | [`docs/optimization.md`](docs/optimization.md) | Later empirical pre-optimization (`*.scuzz_tune`). Not current work. |
@@ -14,14 +14,14 @@
 | `scuzz docs start` | App author path from install to run |
 | [`docs/developer-environment.md`](docs/developer-environment.md) | Checkout host setup |
 | `scuzz docs manifest` | Package manifest schema |
-| [`README.md`](README.md) | Pitch, install, one example |
+| [`README.md`](README.md) | Product pitch, install, one language example |
 | [`VERSION`](VERSION) | Product version (`scuzz -V`). Cut a release with the GitHub `release` workflow. |
 
 If a decision changes, edit `philosophy.md`. If the next-step order changes, edit `vision.md`. Keep both aligned with `HUMANS.md`.
 
 ## Keep the codebase small
 
-Scuzz Lang is a language, a runtime, UI, and tooling. Keep a small subset. Ship vertical slices.
+Scuzz is a language, an OS application, a runtime, UI, and tooling. Keep a small subset. Ship vertical slices. The OS generates Scuzz with the user. A local model is the default generator. Do not add a second language. The chat window is `examples/os`. A sent message asks the pinned local model for a reply. Do not download model weights from the chat. The Tools screen creates one checked local tool session. A real local-model session passed. A live session restores the accepted tool and its Store data. Hold host-command detection. The peer network stays later. See `philosophy.md`.
 
 - **No extra docs.** Do not add README, GUIDE, or ARCHITECTURE files per crate for completeness. A stub crate may have a short README that states its role. Put other docs in `docs/` or in code comments. Update existing files. Do not add sibling files.
 - **No early abstraction.** Write one clear implementation for one caller. Add a seam only when a second backend needs it (Headless vs Desktop).
@@ -45,7 +45,7 @@ Write all docs, README files, and comments in ASD-STE100 Simplified Technical En
 ## Default workflow
 
 1. Read `HUMANS.md` for product intent. Do not edit it.
-2. Read `docs/philosophy.md` for locks and current direction. Read `docs/vision.md` for open work and risks.
+2. Read `docs/philosophy.md` for locks, language direction, and the OS. Read `docs/vision.md` for open work and risks.
 3. Add the smallest slice that proves the behavior (a test or `examples/` when it applies).
 4. Update `philosophy.md` or `vision.md`. If `compatibility.md` owns the topic, update that file instead. App author prose lives in `scuzz docs`.
 

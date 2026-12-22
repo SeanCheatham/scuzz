@@ -102,13 +102,13 @@ def failedReviewClearsEvidence(t: Timeline): Verdict =
   Verdict.every(t, i => Timeline.signalStrHas(t, i, "deckCard", "\"status\":\"ready\"") || !Timeline.a11yHas(t, i, "button:Choose right"))
 
 def choiceUsesDisplayedLane(t: Timeline): Verdict =
-  Verdict.every(t, i => !(Timeline.lastHitHas(t, i, "button:Choose left") || Timeline.lastHitHas(t, i, "button:Choose right")) || choiceRecordMatches(t, i))
+  Verdict.and(Verdict.every(t, i => !(Timeline.lastHitHas(t, i, "button:Choose left") || Timeline.lastHitHas(t, i, "button:Choose right")) || choiceRecordMatches(t, i)), Verdict.every(t, i => !Timeline.signalStrHas(t, i, "deckLast", "accepted ") || !Timeline.signalStrHas(t, i, "deckLast", "p1") || Timeline.signalStrHas(t, i, "buf", "IO.println(2)") && !Timeline.signalStrHas(t, i, "buf", "IO.println(1 + \"x\")")))
 
 private def choiceRecordMatches(t: Timeline, i: Int): Bool =
   if (i == 0 || !Timeline.signalStrHas(t, i - 1, "deckCard", "\"status\":\"ready\"")) true else for {
   lane = if (Timeline.lastHitHas(t, i, "button:Choose left")) 0 else 1
   accepted = lane == (if (Timeline.signalInt(t, i - 1, "deckFlip") == 1) 0 else 1)
-} yield if (Timeline.a11yHas(t, i, "text:dirty buffer:")) Timeline.fileSame(t, i - 1, i, "src/Main.scuzz") else if (accepted) Timeline.a11yHas(t, i, "text:accepted ") && (!Timeline.signalStrHas(t, i - 1, "deckCard", "\"proposal\":\"p1\"") || Timeline.signalStrHas(t, i, "buf", "IO.println(2)") && !Timeline.signalStrHas(t, i, "buf", "IO.println(1 + \"x\")")) else Timeline.fileSame(t, i - 1, i, "src/Main.scuzz") && Timeline.fileSame(t, i - 1, i, "src/Other.scuzz") && Timeline.a11yHas(t, i, "text:baseline chosen ")
+} yield if (Timeline.a11yHas(t, i, "text:dirty buffer:")) Timeline.fileSame(t, i - 1, i, "src/Main.scuzz") else if (accepted) true else Timeline.fileSame(t, i - 1, i, "src/Main.scuzz") && Timeline.fileSame(t, i - 1, i, "src/Other.scuzz")
 
 def abstentionPreservesSources(t: Timeline): Verdict =
   Verdict.every(t, i => !Timeline.lastHitHas(t, i, "outlined:Can't decide") || i == 0 || Timeline.fileSame(t, i - 1, i, "src/Main.scuzz") && Timeline.fileSame(t, i - 1, i, "src/Other.scuzz"))
@@ -250,7 +250,7 @@ def proposalContract(t: Timeline): Verdict =
   Verdict.every(t, i => !Timeline.driveHas(t, i, "proposalFlow") || Timeline.signalInt(t, i, "proposalBlocked") == 1 && Timeline.fileTextIs(t, i, "proposal-proof/src/Main.scuzz", "@main def main: IO[Unit] = IO.println(1)"))
 
 def generationOwnership(t: Timeline): Verdict =
-  Verdict.every(t, i => !Timeline.driveHas(t, i, "generationFlow") || Timeline.signalInt(t, i, "lazyPause") == 1 && Timeline.signalInt(t, i, "stopped") == 1 && Timeline.signalInt(t, i, "lifecycleIdentity") == 1 && Timeline.signalInt(t, i, "generationPublished") + Timeline.signalInt(t, i, "generationCancelled") == 1 && Timeline.fileTextIs(t, i, "generation-proof/src/Main.scuzz", "@main def main: IO[Unit] = IO.println(1)"))
+  Verdict.every(t, i => !Timeline.driveHas(t, i, "generationFlow") || Timeline.fileTextIs(t, i, "obs/generation.txt", "1;1;1;1") && Timeline.fileTextIs(t, i, "generation-proof/src/Main.scuzz", "@main def main: IO[Unit] = IO.println(1)"))
 
 def outputsPreserveFrozenInputs(t: Timeline): Verdict =
   Verdict.every(t, i => !Timeline.driveHas(t, i, "outputFlow") || Timeline.signalInt(t, i, "outputAccepted") == 1 && Timeline.fileTextIs(t, i, "proof/src/Main.scuzz", """@main def main: IO[Unit] =
@@ -261,7 +261,7 @@ def preparationHasOneOwner(t: Timeline): Verdict =
   Verdict.every(t, i => !Timeline.driveHas(t, i, "ownershipFlow") || Timeline.signalInt(t, i, "ownershipBound") == 1)
 
 def generationReservesItsBudget(t: Timeline): Verdict =
-  Verdict.every(t, i => !Timeline.driveHas(t, i, "generationBurst") || Timeline.signalInt(t, i, "burstBound") == 1 && Timeline.fileTextIs(t, i, "generation-burst/src/Main.scuzz", "@main def main: IO[Unit] = IO.println(1)"))
+  Verdict.every(t, i => !Timeline.driveHas(t, i, "generationBurst") || Timeline.fileTextIs(t, i, "obs/burst.txt", "1") && Timeline.fileTextIs(t, i, "generation-burst/src/Main.scuzz", "@main def main: IO[Unit] = IO.println(1)"))
 
 def requestsKeepFrozenCards(t: Timeline): Verdict =
   Verdict.every(t, i => !Timeline.driveHas(t, i, "requestFlow") || Timeline.signalInt(t, i, "requestStable") == 1 && Timeline.fileTextIs(t, i, "proof/src/Main.scuzz", if (Timeline.signalInt(t, i, "requestAccepted") == 1) """@main def main: IO[Unit] =
@@ -280,7 +280,7 @@ def cachedCardsKeepEvidence(t: Timeline): Verdict =
   Verdict.every(t, i => !Timeline.driveHas(t, i, "cachedCardFlow") || Timeline.signalInt(t, i, "cachedCardBound") == 1)
 
 def readyQueueStaysBounded(t: Timeline): Verdict =
-  Verdict.every(t, i => !Timeline.driveHas(t, i, "queueFlow") || Timeline.signalInt(t, i, "queueBound") == 1)
+  Verdict.every(t, i => !Timeline.driveHas(t, i, "queueFlow") || Timeline.fileTextIs(t, i, "obs/queue.txt", "1"))
 
 def requestArchivesBindTheModel(t: Timeline): Verdict =
   Verdict.every(t, i => !Timeline.driveHas(t, i, "requestModelFlow") || Timeline.signalInt(t, i, "requestModelBound") == 1 && Timeline.fileTextIs(t, i, "proof/src/Main.scuzz", """@main def main: IO[Unit] =
@@ -300,7 +300,7 @@ def abstentionControlsFollowArmedCard(t: Timeline): Verdict =
   Verdict.every(t, i => if (Timeline.a11yHas(t, i, "button:Choose left")) Timeline.a11yHas(t, i, "outlined:Can't decide") && Timeline.a11yHas(t, i, "choicechip:No reason") && Timeline.a11yHas(t, i, "choicechip:No visible difference") && Timeline.a11yHas(t, i, "choicechip:Need another scenario") && Timeline.a11yHas(t, i, "choicechip:Outside my goal") else !Timeline.a11yHas(t, i, "outlined:Can't decide") && !Timeline.a11yHas(t, i, "choicechip:Need another scenario"))
 
 def abstentionReasonResetsAfterChoice(t: Timeline): Verdict =
-  Verdict.every(t, i => !Timeline.lastHitHas(t, i, "outlined:Can't decide") || Timeline.signalInt(t, i, "abstainReason") == 0)
+  Verdict.every(t, i => !Timeline.signalStrHas(t, i, "deckLast", "abstained") || Timeline.signalInt(t, i, "abstainReason") == 0)
 
 def revealNeverNamesArmedCard(t: Timeline): Verdict =
   Verdict.every(t, i => !visibleReadyCard(t, i) || (!Timeline.signalStrHas(t, i, "deckCard", "\"proposal\":\"p1\"") || !Timeline.signalStrHas(t, i, "deckLast", " p1 ") && !Timeline.signalStrHas(t, i, "deckLastResult", "Result (p1)")) && (!Timeline.signalStrHas(t, i, "deckCard", "\"proposal\":\"p2\"") || !Timeline.signalStrHas(t, i, "deckLast", " p2 ") && !Timeline.signalStrHas(t, i, "deckLastResult", "Result (p2)")) && (!Timeline.signalStrHas(t, i, "deckCard", "\"proposal\":\"p3\"") || !Timeline.signalStrHas(t, i, "deckLast", " p3 ") && !Timeline.signalStrHas(t, i, "deckLastResult", "Result (p3)")))

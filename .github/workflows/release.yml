@@ -151,9 +151,11 @@ jobs:
           sudo apt-get install -y clang make pkg-config libdbus-1-dev libx11-dev \
             zlib1g-dev libbz2-dev libssl-dev
 
-      - name: Install OpenSSL
+      - name: Install OpenSSL and LLD
         if: runner.os == 'macOS'
-        run: brew list openssl@3 >/dev/null 2>&1 || brew install openssl@3
+        run: |
+          brew list openssl@3 >/dev/null 2>&1 || brew install openssl@3
+          command -v ld64.lld >/dev/null 2>&1 || brew install lld
 
       - name: Package release + install-from-tarball smoke
         env:

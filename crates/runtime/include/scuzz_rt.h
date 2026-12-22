@@ -155,6 +155,13 @@ int64_t sz_string_char_at(const SzString *s, int64_t index); /* byte as i64; -1 
 SzString *sz_string_from_int(int64_t n);
 SzString *sz_string_from_bool(int64_t b);
 SzString *sz_string_from_float(double x);
+int64_t sz_float_abs(int64_t bits);
+int64_t sz_float_min(int64_t a, int64_t b);
+int64_t sz_float_max(int64_t a, int64_t b);
+int64_t sz_float_round(int64_t bits);
+SzString *sz_float_to_str(int64_t bits);
+struct SzAdt *sz_float_parse(const SzString *s);
+SzString *sz_float_format(int64_t bits, int64_t decimals);
 int64_t sz_string_index_of(const SzString *s, const SzString *needle);
 int64_t sz_string_last_index_of(const SzString *s, const SzString *needle);
 
@@ -991,6 +998,13 @@ SzAdt *sz_json_append(SzAdt *j, SzAdt *v);
 SzAdt *sz_json_prepend(SzAdt *j, SzAdt *v);
 SzAdt *sz_json_set_at(SzAdt *j, int64_t i, SzAdt *v);
 SzAdt *sz_json_drop_at(SzAdt *j, int64_t i);
+SzAdt *sz_json_empty_obj(void);
+SzAdt *sz_json_text(SzString *s);
+
+/* Persistent string store in `.scuzz/store.json`. Uses Fs, so simulation stays hermetic. */
+SzIo *sz_store_get(SzString *key);
+SzIo *sz_store_set(SzString *key, SzString *value);
+SzIo *sz_store_delete(SzString *key);
 
 /* Process / args / env / console (console out = IO.println) */
 void sz_sys_set_args(int argc, char **argv);
@@ -1017,6 +1031,12 @@ SzString *sz_clock_iso8601(int64_t ms); /* UTC ISO-8601 from epoch ms. Caller ow
 void *sz_clock_parse(const SzString *text);
 /* ISO-8601 at a fixed offset in minutes east of UTC. Offset 0 uses Z. A bad offset is empty. Caller owns. */
 SzString *sz_clock_zone(int64_t ms, int64_t offset_min);
+int64_t sz_clock_year(int64_t ms);
+int64_t sz_clock_month(int64_t ms);
+int64_t sz_clock_day(int64_t ms);
+int64_t sz_clock_day_of_week(int64_t ms); /* 0 Sunday through 6 Saturday */
+int64_t sz_clock_add_days(int64_t ms, int64_t days); /* original ms on overflow */
+SzString *sz_clock_format_date(int64_t ms); /* UTC YYYY-MM-DD. Caller owns. */
 SzString *sz_hash_hmac_sha256(const SzString *key, const SzString *message);
 int64_t sz_hash_constant_time_equal(const SzString *a, const SzString *b);
 SzString *sz_hash_sha256(const SzString *s); /* Software SHA-256 of UTF-8 bytes as lowercase hex. Caller owns. */
@@ -1268,6 +1288,7 @@ void sz_property_note_hit(const char *desc);
 int64_t sz_property_last_hit_has(SzString *needle);
 int sz_property_session_armed(void);
 void sz_property_session_step(void);
+int sz_timeline_idle_needs_record(void);
 void sz_property_session_flush(void);
 void sz_property_session_end(void);
 void sz_property_session_reset(void);

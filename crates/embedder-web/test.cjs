@@ -69,7 +69,7 @@ async function check(browserType, url, mobile) {
       }, await locator.elementHandle());
     };
     await page.goto(url);
-    await expectText('text:Scuzz Lang');
+    await expectText('text:Scuzz');
     await expectSection('intro');
     await expectText('text:Intro 1/8');
     assert.equal(await page.title(), 'Scuzz');

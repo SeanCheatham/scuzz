@@ -1,0 +1,327 @@
+record Candidate(id: String, dir: String, summary: String, source: String)
+
+record Session(slot: Ref[List[Process]], stage: Signal[Int], candidateId: Signal[String], candidateDir: Signal[String], candidateSource: Signal[String], acceptedDir: Signal[String], acceptedSource: Signal[String], summary: Signal[String], diagnostic: Signal[String], child: Ref[Int], openStage: Signal[Int], serial: Ref[Int], testMode: Signal[Int])
+
+import Generate.Process
+
+def make(slot: Ref[List[Process]]): IO[Session] =
+  for {
+    stage = Signal.make(0)
+    candidateId = Signal.make("")
+    candidateDir = Signal.make("")
+    candidateSource = Signal.make("")
+    acceptedDir = Signal.make("")
+    acceptedSource = Signal.make("")
+    summary = Signal.make("")
+    diagnostic = Signal.make("")
+    openStage = Signal.make(0)
+    testMode = Signal.make(0)
+    child <- Ref.of(0)
+    serial <- Ref.of(0)
+    mode <- Sys.getenv("SCUZZ_TESTRT")
+    _ = Signal.set(testMode, if (mode == "") 0 else 1)
+    session = Session(slot, stage, candidateId, candidateDir, candidateSource, acceptedDir, acceptedSource, summary, diagnostic, child, openStage, serial, testMode)
+    _ <- if (mode != "") IO.pure(()) else restore(session)
+  } yield session
+
+def stageText(stage: Int): String =
+  if (stage == 1) "Generating and checking a candidate." else if (stage == 2) "The candidate passed its checks. Try it, accept it, or reject it." else if (stage == 3) "The accepted tool is ready." else if (stage == 4) "The tool is open." else "Describe one small tool."
+
+def starter(): String =
+  "def addHabit(habits: Signal[List[String]], draft: Signal[String]): IO[Unit] =\n  for {\n    name = Signal.get(draft)\n    next = List.append(Signal.get(habits), name)\n    _ = Signal.set(habits, next)\n    _ = Signal.set(draft, \"\")\n    _ <- Store.set(\"habits\", List.join(next, \"\"\"\n\"\"\"))\n  } yield ()\n\ndef loadHabits(): IO[List[String]] =\n  Store.get(\"habits\").map(raw => if (raw == \"\") []: List[String] else Str.split(raw, \"\"\"\n\"\"\"))\n\n@main def main: IO[Unit] =\n  for {\n    saved <- loadHabits()\n    habits = Signal.make(saved)\n    draft = Signal.make(\"\")\n    _ <- Ui.run(_ => View.column([View.heading(2, View.text(\"Habit tracker\")), View.textField(draft, \"Habit name\"), View.button(\"Add\", _ => addHabit(habits, draft)), View.each(habits, habit => View.text(habit))]))\n  } yield ()\n"
+
+def manifest(): String =
+  "[package]\nname = \"tool\"\nversion = \"0.1.0\"\ndescription = \"A checked tool generated in the Scuzz OS session\"\n\n[ui]\ndefault_runtime = \"desktop\"\nheadless_size = [480, 640]\nheadless_scale = 1.0\nbundle_id = \"dev.scuzz.tool\"\n"
+
+def quote(text: String): String =
+  Str.concat("'", Str.concat(Str.replace(text, "'", "'\"'\"'"), "'"))
+
+def sourceOk(source: String): Bool =
+  Str.byteLen(source) <= 65536 && Str.contains(source, "@main def main") && Str.contains(source, "Ui.run") && Repair.report(source) == "[]"
+
+def fixtureSource(request: String): String =
+  Str.concat("@main def main: IO[Unit] =\n  for {\n    _ <- Ui.run(_ => View.column([View.heading(2, View.text(\"Habit tracker\")), View.text(", Str.concat(Repair.text(Json.Str(request)), """)]))
+  } yield ()
+"""))
+
+def unrepairedFixture(request: String): String =
+  Str.replace(fixtureSource(request), "View.text(", "View.label(")
+
+def commandOutput(result: (Int, String, String)): String =
+  Str.trim(Str.concat(result._2, Str.concat("""
+""", result._3)))
+
+def commandError(label: String, result: (Int, String, String)): String =
+  Str.take(Str.concat(label, Str.concat(" (exit ", Str.concat(Str.fromInt(result._1), Str.concat(""")
+""", commandOutput(result))))), 4096)
+
+def writeCandidate(dir: String, source: String): IO[Unit] =
+  if (!sourceOk(source)) IO.fail("generated source is not one checked UI tool") else for {
+  _ <- Fs.mkdirs(Fs.join(dir, "src"))
+  _ <- Fs.write(Fs.join(dir, "scuzz.toml"), manifest())
+  _ <- Fs.write(Fs.join(Fs.join(dir, "src"), "Main.scuzz"), source)
+} yield ()
+
+def cli(): IO[String] =
+  Sys.getenv("SCUZZ").flatMap(configured => if (configured != "") IO.pure(configured) else Sys.getenv("SCUZZ_HOME").flatMap(home => if (home == "") IO.pure("scuzz") else for {
+  path = Fs.join(home, "bin/scuzz")
+  hit <- Fs.exists(path)
+} yield if (hit != 0) path else "scuzz"))
+
+def childEnv(): String =
+  "env -u SCUZZ_UI_RUNTIME -u SCUZZ_UI_WIDTH -u SCUZZ_UI_HEIGHT -u SCUZZ_UI_SCALE -u SCUZZ_SNAPSHOT_PATH -u SCUZZ_UI_DEBUG_DUMP -u SCUZZ_UI_RECORD -u SCUZZ_UI_INJECT -u SCUZZ_UI_SCRIPT -u SCUZZ_UI_SERVE -u SCUZZ_FUZZ_DUMP -u SCUZZ_UI_RELOAD_STAMP -u SCUZZ_UI_RELOAD_CODE -u SCUZZ_OS_TOOL_PROOF "
+
+def crateHome(): IO[String] =
+  Sys.getenv("SCUZZ_HOME").flatMap(home => if (home != "") IO.pure(home) else Sys.getenv("SCUZZ_EXECUTABLE").flatMap(exe => walkHome(Fs.dirname(exe), 8)))
+
+def walkHome(dir: String, n: Int): IO[String] =
+  if (n <= 0 || dir == "" || dir == "/") IO.pure("") else walkHomeHit(dir, n)
+
+def walkHomeHit(dir: String, n: Int): IO[String] =
+  Fs.exists(Fs.join(dir, "crates/runtime")).flatMap(hit => if (hit != 0) IO.pure(dir) else walkHomeNext(dir, n))
+
+def walkHomeNext(dir: String, n: Int): IO[String] =
+  if (Fs.dirname(dir) == dir) IO.pure("") else walkHome(Fs.dirname(dir), n - 1)
+
+def homePrefix(home: String): String =
+  if (home == "") "" else Str.concat("SCUZZ_HOME=", Str.concat(quote(home), " "))
+
+def toolCmd(home: String, dir: String, exe: String, args: String): String =
+  Str.concat("cd ", Str.concat(quote(dir), Str.concat(" && ", Str.concat(childEnv(), Str.concat(homePrefix(home), Str.concat(quote(exe), args))))))
+
+def runGate(exe: String, dir: String): IO[Unit] =
+  for {
+    checked <- IO.timeout(120000, Sys.exec(Str.concat(quote(exe), Str.concat(" check ", quote(dir)))))
+    _ <- if (checked._1 == 0) IO.pure(()) else IO.fail(commandError("generated tool failed scuzz check", checked))
+    home <- crateHome()
+    painted <- IO.timeout(120000, Sys.exec(toolCmd(home, dir, exe, " run --target headless --exec '' .")))
+    _ <- if (painted._1 == 0) IO.pure(()) else IO.fail(commandError("generated tool failed its finite Headless run", painted))
+  } yield ()
+
+def liveProof(): IO[Unit] =
+  for {
+    exe <- cli()
+    dir = ".scuzz/os/tools/headless-fixture"
+    source = fixtureSource("A habit tracker")
+    _ <- Fs.delete(dir).handleErrorWith(_ => IO.pure(()))
+    _ <- writeCandidate(dir, source)
+    _ <- runGate(exe, dir)
+    stored <- Fs.read(Fs.join(Fs.join(dir, "src"), "Main.scuzz"))
+    _ <- if (stored == source) IO.println("tool headless proof ok") else IO.fail("stored tool source differs")
+    _ <- Fs.delete(dir)
+  } yield ()
+
+def publish(session: Session, candidate: Candidate): Unit =
+  for {
+    _ = Signal.set(session.candidateId, candidate.id)
+    _ = Signal.set(session.candidateDir, candidate.dir)
+    _ = Signal.set(session.candidateSource, candidate.source)
+    _ = Signal.set(session.summary, candidate.summary)
+    _ = Signal.set(session.diagnostic, "")
+  } yield Signal.set(session.stage, 2)
+
+def generateLive(session: Session, request: String, base: String, revise: Bool): IO[Candidate] =
+  for {
+    process <- Generate.process(session.slot, message => Signal.set(session.diagnostic, message))
+    body = Repair.editBody(process.key, request, base)
+    _ <- Generate.checkContext(process, Models.field(body, "messages"), 1024)
+    _ <- Fs.mkdirs("build/os/generation")
+    _ <- Fs.write("build/os/generation/last-request.json", Repair.text(body))
+    raw <- Repair.post(process.url, process.key, body)
+    _ <- Fs.write("build/os/generation/last-reply.json", raw)
+    edit <- Repair.editToolReply(raw, process.url, process.key, process.key)
+    _ <- if (sourceOk(edit.source)) IO.pure(()) else IO.fail(Str.take(Str.concat("generated source is not one checked UI tool", Repair.report(edit.source)), 4096))
+    id <- Uuid.v4()
+    dir = Fs.join(Fs.join(".scuzz/os/tools", id), "")
+    _ <- writeCandidate(dir, edit.source)
+    _ <- if (revise) seedStore(dir) else IO.pure(())
+    exe <- cli()
+    _ <- runGate(exe, dir)
+  } yield Candidate(id, dir, edit.summary, edit.source)
+
+def fakeCandidate(request: String): Result[String, Candidate] =
+  for {
+    source = if (Str.contains(Str.toLower(request), "repaired")) Repair.finish(unrepairedFixture(request)) else fixtureSource(request)
+  } yield if (Str.contains(Str.toLower(request), "invalid")) Result.Err("the generated source did not pass scuzz check") else if (!sourceOk(source)) Result.Err(Str.take(Repair.report(source), 4096)) else Result.Ok(Candidate("canned", ".scuzz/os/tools/canned", "A small checked tool.", source))
+
+def fail(session: Session, error: String): Unit =
+  for {
+    _ = Property.sometimes("toolFailed")
+    _ = Signal.set(session.diagnostic, Str.take(error, 4096))
+  } yield Signal.set(session.stage, if (Signal.get(session.acceptedSource) == "") 0 else 3)
+
+def close(session: Session): IO[Unit] =
+  for {
+    pid <- Ref.get(session.child)
+    from = Signal.get(session.openStage)
+    _ <- if (pid == 0) IO.pure(()) else Sys.kill(pid).handleErrorWith(_ => IO.pure(())).flatMap(_ => Sys.childClose(pid).handleErrorWith(_ => IO.pure(())))
+    _ <- Ref.set(session.child, 0)
+    _ = if (Signal.get(session.stage) == 4) Signal.set(session.stage, from) else ()
+  } yield ()
+
+def finishCreate(session: Session, result: Result[String, Candidate], serial: Int): IO[Unit] =
+  for {
+    current <- Ref.get(session.serial)
+    _ <- if (current != serial) IO.pure(()) else result match {
+  case Result.Err(error) => IO.pure(fail(session, error))
+  case Result.Ok(candidate) => close(session).map(_ => publish(session, candidate))
+}
+  } yield ()
+
+def create(session: Session, draft: Signal[String], revise: Bool): IO[Unit] =
+  for {
+    request = Str.trim(Signal.get(draft))
+    _ <- if (request == "") IO.pure(Signal.set(session.diagnostic, "Describe the tool before creating it.")) else if (revise && Signal.get(session.acceptedSource) == "") IO.pure(Signal.set(session.diagnostic, "Accept a tool before revising it.")) else if (Signal.get(session.stage) == 1) IO.pure(()) else for {
+  serial <- Ref.updateAndGet(session.serial, n => n + 1)
+  base = if (revise) Signal.get(session.acceptedSource) else starter()
+  _ = Signal.set(session.stage, 1)
+  _ = Signal.set(session.summary, "")
+  _ = Signal.set(session.diagnostic, "Preparing the tool request.")
+  _ = Signal.set(draft, "")
+  result <- IO.attempt(generateLive(session, request, base, revise))
+  _ <- finishCreate(session, result, serial)
+} yield ()
+  } yield ()
+
+def stableDir(): String =
+  ".scuzz/os/tool"
+
+def restore(session: Session): IO[Unit] =
+  for {
+    hit <- Fs.exists(Fs.join(Fs.join(stableDir(), "src"), "Main.scuzz"))
+    _ <- if (hit == 0) IO.pure(()) else restoreHit(session).handleErrorWith(_ => IO.pure(()))
+  } yield ()
+
+def restoreHit(session: Session): IO[Unit] =
+  for {
+    source <- Fs.read(Fs.join(Fs.join(stableDir(), "src"), "Main.scuzz"))
+    _ = Signal.set(session.acceptedDir, stableDir())
+    _ = Signal.set(session.acceptedSource, source)
+    _ = Signal.set(session.diagnostic, "The accepted tool is ready.")
+  } yield Signal.set(session.stage, 3)
+
+def persistAccepted(session: Session): IO[Unit] =
+  for {
+    source = Signal.get(session.candidateSource)
+    cand = Signal.get(session.candidateDir)
+    _ <- Fs.mkdirs(Fs.join(stableDir(), "src"))
+    _ <- Fs.write(Fs.join(stableDir(), "scuzz.toml"), manifest())
+    _ <- Fs.write(Fs.join(Fs.join(stableDir(), "src"), "Main.scuzz"), source)
+    candStore = Fs.join(Fs.join(cand, ".scuzz"), "store.json")
+    hit <- Fs.exists(candStore)
+    _ <- if (hit == 0) dropStore(stableDir()) else copyStore(candStore, stableDir())
+  } yield ()
+
+def seedStore(dir: String): IO[Unit] =
+  for {
+    from = Fs.join(Fs.join(stableDir(), ".scuzz"), "store.json")
+    hit <- Fs.exists(from)
+    _ <- if (hit == 0) IO.pure(()) else copyStore(from, dir)
+  } yield ()
+
+def copyStore(from: String, destDir: String): IO[Unit] =
+  for {
+    text <- Fs.read(from)
+    _ <- Fs.mkdirs(Fs.join(destDir, ".scuzz"))
+    _ <- Fs.write(Fs.join(Fs.join(destDir, ".scuzz"), "store.json"), text)
+  } yield ()
+
+def dropStore(dir: String): IO[Unit] =
+  for {
+    path = Fs.join(Fs.join(dir, ".scuzz"), "store.json")
+    hit <- Fs.exists(path)
+    _ <- if (hit == 0) IO.pure(()) else Fs.delete(path)
+  } yield ()
+
+def markAccepted(session: Session, dir: String): Unit =
+  for {
+    _ = Property.sometimes("toolAccepted")
+    _ = Signal.set(session.acceptedDir, dir)
+    _ = Signal.set(session.acceptedSource, Signal.get(session.candidateSource))
+    _ = Signal.set(session.diagnostic, "Accepted. The next revision starts from this source.")
+  } yield Signal.set(session.stage, 3)
+
+def accept(session: Session): IO[Unit] =
+  if (Signal.get(session.stage) != 2) IO.pure(()) else if (Signal.get(session.testMode) != 0) IO.pure(markAccepted(session, Signal.get(session.candidateDir))) else persistAccepted(session).map(_ => markAccepted(session, stableDir()))
+
+def reject(session: Session): Unit =
+  if (Signal.get(session.stage) != 2) () else for {
+  _ = Property.sometimes("toolRejected")
+  _ = Signal.set(session.candidateId, "")
+  _ = Signal.set(session.candidateDir, "")
+  _ = Signal.set(session.candidateSource, "")
+  _ = Signal.set(session.summary, "")
+  _ = Signal.set(session.diagnostic, "Candidate rejected. The accepted tool is unchanged.")
+} yield Signal.set(session.stage, if (Signal.get(session.acceptedSource) == "") 0 else 3)
+
+def closeFake(session: Session): Unit =
+  if (Signal.get(session.stage) == 4) for {
+  _ = Property.sometimes("toolClosed")
+} yield Signal.set(session.stage, Signal.get(session.openStage)) else ()
+
+def createFake(session: Session, draft: Signal[String], revise: Bool): Unit =
+  for {
+    request = Str.trim(Signal.get(draft))
+  } yield if (request == "") Signal.set(session.diagnostic, "Describe the tool before creating it.") else if (revise && Signal.get(session.acceptedSource) == "") Signal.set(session.diagnostic, "Accept a tool before revising it.") else for {
+  _ = Property.sometimes("toolCreateRequested")
+  _ = if (Str.contains(Str.toLower(request), "repaired")) Property.sometimes("toolRepaired") else ()
+  _ = Signal.set(session.stage, 1)
+  _ = Signal.set(session.summary, "")
+  _ = Signal.set(session.diagnostic, "Preparing the tool request.")
+  _ = Signal.set(draft, "")
+} yield fakeCandidate(request) match {
+  case Result.Err(error) => fail(session, error)
+  case Result.Ok(candidate) => for {
+  _ = Property.sometimes("toolCandidateReady")
+  _ = closeFake(session)
+} yield publish(session, candidate)
+}
+
+def openFake(session: Session): Unit =
+  if (Signal.get(session.stage) != 2 && Signal.get(session.stage) != 3) () else for {
+  _ = Property.sometimes("toolOpened")
+  _ = Signal.set(session.openStage, Signal.get(session.stage))
+  _ = Signal.set(session.diagnostic, "")
+} yield Signal.set(session.stage, 4)
+
+def open(session: Session): IO[Unit] =
+  if (Signal.get(session.stage) != 2 && Signal.get(session.stage) != 3) IO.pure(()) else for {
+  from = Signal.get(session.stage)
+  dir = if (from == 2) Signal.get(session.candidateDir) else Signal.get(session.acceptedDir)
+  _ = Signal.set(session.openStage, from)
+  result <- IO.attempt(cli().flatMap(exe => crateHome().flatMap(home => Sys.spawn(toolCmd(home, dir, exe, " run .")))))
+  _ <- result match {
+  case Result.Err(error) => IO.pure(for {
+  _ = Signal.set(session.diagnostic, Str.take(error, 4096))
+} yield Signal.set(session.stage, from))
+  case Result.Ok(pid) => Ref.set(session.child, pid).map(_ => for {
+  _ = Signal.set(session.diagnostic, "")
+} yield Signal.set(session.stage, 4))
+}
+} yield ()
+
+def requestField(session: Session, draft: Signal[String]): View =
+  View.column([View.showWhen(session.testMode, 0, View.onSubmit(View.textField(draft, "Tool request"), _ => create(session, draft, false))), View.showWhen(session.testMode, 1, View.onSubmit(View.textField(draft, "Tool request"), _ => createFake(session, draft, false)))])
+
+def createControl(session: Session, draft: Signal[String], revise: Bool): View =
+  for {
+    label = if (revise) "Revise tool" else "Create tool"
+  } yield View.wrap([View.showWhen(session.testMode, 0, View.button(label, _ => create(session, draft, revise))), View.showWhen(session.testMode, 1, View.button(label, _ => createFake(session, draft, revise)))])
+
+def openControl(session: Session): View =
+  View.wrap([View.showWhen(session.testMode, 0, View.button("Open", _ => open(session))), View.showWhen(session.testMode, 1, View.button("Open", _ => openFake(session)))])
+
+def closeControl(session: Session): View =
+  View.wrap([View.showWhen(session.testMode, 0, View.button("Close", _ => close(session))), View.showWhen(session.testMode, 1, View.button("Close", _ => closeFake(session)))])
+
+def screen(session: Session, draft: Signal[String]): View =
+  for {
+    ready = Signal.map(session.stage, n => if (n == 2) 1 else 0)
+    canOpen = Signal.map(session.stage, n => if (n == 2 || n == 3) 1 else 0)
+    opened = Signal.map(session.stage, n => if (n == 4) 1 else 0)
+    accepted = Signal.map(session.acceptedSource, source => if (source == "") 0 else 1)
+    idle = Signal.map(session.stage, n => if (n == 1) 0 else 1)
+    state = Signal.map(session.stage, stageText)
+    summaryTitle = Signal.map(session.summary, text => if (text == "") "" else "Model summary")
+  } yield View.padding(24, View.maxSize(720, 0, View.column([View.heading(2, View.text("Create a tool")), View.text("Describe one small UI tool. Scuzz checks and runs each candidate before you can open it."), requestField(session, draft), View.wrap([View.showWhen(idle, 1, createControl(session, draft, false)), View.showWhen(accepted, 1, View.showWhen(idle, 1, createControl(session, draft, true))), View.showWhen(ready, 1, View.button("Accept", _ => accept(session))), View.showWhen(ready, 1, View.button("Reject", _ => reject(session))), View.showWhen(canOpen, 1, openControl(session)), View.showWhen(opened, 1, closeControl(session))]), View.bindText(state), View.bindText(summaryTitle), View.bindText(session.summary), View.bindText(session.diagnostic)])))
+

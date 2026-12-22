@@ -384,7 +384,8 @@ static void script_accessibility(SzUiSession *session, SzAdt *event) {
   (void)sz_ui_inject_sync(session, &input);
 }
 
-static void play_script_event_json(SzUiSession *session, SzAdt *ev, int manual) {
+static void play_script_event_json(SzUiSession *session, SzAdt *ev, int manual,
+                                   int defer_pump) {
   const char *op;
   if (!ev || !sz_json_is_obj(ev))
     sz_panic("Ui.run: inject event must be an object");
@@ -539,7 +540,7 @@ static void play_script_event_json(SzUiSession *session, SzAdt *ev, int manual) 
     sz_script_drive_json(ev);
   else
     sz_panic("Ui.run: unknown inject op");
-  if (!manual) script_after_event(session);
+  if (!manual && !defer_pump) script_after_event(session);
 }
 
 void sz_ui_script_play_json(SzUiSession *session, const char *text) {
@@ -572,12 +573,104 @@ void sz_ui_script_play_json(SzUiSession *session, const char *text) {
     for (p = xs; p && !sz_list_is_empty(p); p = sz_list_tail(p)) {
       if (!sz_ui_session_alive(session))
         break;
-      play_script_event_json(session, (SzAdt *)sz_list_head(p), sz_jev_bool(json, "manualPumps"));
+      play_script_event_json(session, (SzAdt *)sz_list_head(p),
+                             sz_jev_bool(json, "manualPumps"), 0);
     }
   }
   sz_ui_session_script_end(session);
   sz_release(xs);
   sz_release(parsed);
+}
+
+static SzAdt *file_script_json;
+static SzList *file_script_root;
+static SzList *file_script_events;
+static SzUiSession *file_script_session;
+static int file_script_manual;
+static int file_script_active;
+static int file_script_pump_pending;
+
+int sz_ui_script_pending(void) { return file_script_active; }
+int sz_ui_script_pump_pending(void) {
+  return file_script_pump_pending && !file_script_manual;
+}
+
+int sz_ui_script_step(SzUiSession *session) {
+  SzAdt *event;
+  if (!file_script_active || session != file_script_session)
+    return 0;
+  if (!sz_ui_session_alive(session) || !file_script_events ||
+      sz_list_is_empty(file_script_events)) {
+    file_script_active = 0;
+    file_script_pump_pending = 0;
+    file_script_session = NULL;
+    sz_ui_session_script_end(session);
+    sz_release(file_script_root);
+    sz_release(file_script_json);
+    file_script_root = NULL;
+    file_script_events = NULL;
+    file_script_json = NULL;
+    return 0;
+  }
+  event = (SzAdt *)sz_list_head(file_script_events);
+  file_script_events = sz_list_tail(file_script_events);
+  play_script_event_json(session, event, file_script_manual, 1);
+  file_script_pump_pending = 1;
+  return 1;
+}
+
+void sz_ui_script_start_file(SzUiSession *session, const char *path) {
+  FILE *f;
+  char *line = NULL;
+  size_t cap = 0;
+  size_t len = 0;
+  int c;
+  SzString *doc;
+  SzAdt *parsed, *json, *events;
+  if (file_script_active)
+    sz_panic("Ui.run: a file script is already active");
+  if (!script_path_is_json(path))
+    sz_panic("Ui.run: SCUZZ_UI_SCRIPT path must end in .json");
+  f = fopen(path, "r");
+  if (!f)
+    sz_panic("Ui.run: SCUZZ_UI_SCRIPT open failed");
+  for (;;) {
+    char t[2];
+    c = fgetc(f);
+    if (c == EOF)
+      break;
+    t[0] = (char)c;
+    t[1] = '\0';
+    sz_dump_append(&line, &len, &cap, t);
+  }
+  fclose(f);
+  if (!line)
+    return;
+  doc = sz_string_from_cstr(line);
+  sz_free(line);
+  parsed = sz_json_parse(doc);
+  sz_release(doc);
+  if (!parsed || sz_adt_tag(parsed) != 1)
+    sz_panic("Ui.run: inject JSON parse failed");
+  json = (SzAdt *)sz_adt_payload(parsed);
+  if (!sz_json_is_obj(json) || sz_jev_int(json, "v", 0) != 1 ||
+      strcmp(sz_jev_str(json, "kind"), "inject") != 0 ||
+      !sz_jev_has(json, "events")) {
+    sz_release(parsed);
+    sz_panic("Ui.run: inject JSON wants {\"v\":1,\"kind\":\"inject\",\"events\":[...]}");
+  }
+  events = sz_jev_key(json, "events");
+  if (!sz_json_is_arr(events)) {
+    sz_release(parsed);
+    sz_panic("Ui.run: inject events must be an array");
+  }
+  file_script_json = parsed;
+  file_script_root = sz_json_arr(events);
+  file_script_events = file_script_root;
+  file_script_session = session;
+  file_script_manual = sz_jev_bool(json, "manualPumps");
+  file_script_active = 1;
+  sz_ui_session_script_begin(session);
 }
 
 void sz_ui_script_run_file(SzUiSession *session, const char *path) {

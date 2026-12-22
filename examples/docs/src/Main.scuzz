@@ -184,7 +184,7 @@ private def ungatedContinue(step: Signal[Int], next: Int): View =
   View.button("Continue", _ => Signal.set(step, next))
 
 private def introLive(): View =
-  View.column([titleText("Scuzz Lang"), quiet("Scuzz Lang is a small Scala-inspired language for native CLI, server, desktop, and mobile apps."), quiet("Effects go through IO. UI is a View plus Signal. The runtime is native."), quiet("One CLI: scuzz. scuzz check is the linter. scuzz fmt rewrites source."), quiet("scuzz fuzz is the test command. Mutation, coverage, and search are built in."), quiet("scuzz run builds and runs."), View.divider(), accent("This walkthrough grows one Counter. Press Continue.")])
+  View.column([titleText("Scuzz"), quiet("Scuzz is a programming language and an OS application. A person and the OS create tools together."), quiet("Effects go through IO. UI is a View plus Signal. The runtime is native."), quiet("One CLI: scuzz. scuzz check is the linter. scuzz fmt rewrites source."), quiet("scuzz fuzz is the test command. Mutation, coverage, and search are built in."), quiet("scuzz run builds and runs."), View.divider(), accent("This walkthrough grows one Counter. Press Continue.")])
 
 private def editorPane(src: Signal[String]): View =
   View.editor(src)

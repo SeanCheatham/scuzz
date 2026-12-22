@@ -844,7 +844,7 @@ def landmarkRail(page: Signal[Int]): View =
   View.focusGroup(View.wrap([View.choiceChip(page, 0, "Develop"), View.choiceChip(page, 1, "Verify"), View.choiceChip(page, 2, "Run")]))
 
 def developBook(section: Signal[Int], objective: View, timeline: View, source: View, rules: View): View =
-  View.column([View.showWhen(Signal.map(section, n => if (n == 0) 0 else 1), 1, View.focusGroup(View.wrap([View.choiceChip(section, 0, "Review"), View.choiceChip(section, 1, "Code"), View.choiceChip(section, 2, "Session"), View.choiceChip(section, 3, "Rule review")]))), View.showWhen(section, 0, View.expanded(1, timeline)), View.showWhen(section, 1, View.expanded(1, source)), View.showWhen(section, 2, View.expanded(1, View.scroll(objective))), View.showWhen(section, 3, View.expanded(1, View.scroll(rules)))])
+  View.column([View.focusGroup(View.wrap([View.choiceChip(section, 0, "Review"), View.choiceChip(section, 1, "Code"), View.choiceChip(section, 2, "Session"), View.choiceChip(section, 3, "Rule review")])), View.showWhen(section, 0, View.expanded(1, timeline)), View.showWhen(section, 1, View.expanded(1, source)), View.showWhen(section, 2, View.expanded(1, View.scroll(objective))), View.showWhen(section, 3, View.expanded(1, View.scroll(rules)))])
 
 def landmarkBook(page: Signal[Int], developSection: Signal[Int], source: View, verify: View, objective: View, campaign: View, run: View, timeline: View, rules: View): View =
   View.semantics("Workspace", View.column([View.showWhen(page, 0, View.expanded(1, developBook(developSection, objective, timeline, source, rules))), View.showWhen(page, 1, View.expanded(1, View.scroll(View.column([verify, campaign])))), View.showWhen(page, 2, View.expanded(1, View.scroll(run)))]))

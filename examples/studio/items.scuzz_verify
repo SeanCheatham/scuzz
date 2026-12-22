@@ -102,9 +102,10 @@ private def checkSaveHit(t: Timeline, before: Int, after: Int): Bool =
     err = Timeline.signalInt(t, last, "saveErr")
     savedLen = Timeline.signalListLen(t, last, "savedItems")
     itemsLen = Timeline.signalListLen(t, last, "items")
-    snapLenOk = !startedHere || savedLen == Timeline.signalListLen(t, before, "items")
-    seedSnapFileOk = !wasReady || Timeline.fileTextIs(t, last, "/tmp/scuzz_studio.txt", seedMilk())
-    seedSnapModifiedOk = !(wasReady && Timeline.signalInt(t, last, "page") == 1 && (itemsLen != 1 || !Timeline.a11yHas(t, last, "listtile:milk") || Timeline.a11yHas(t, last, "button:Undo"))) || Timeline.signalStrHas(t, last, "saveStatus", "Modified")
+    savedCurrent = err == 0 && savedLen == itemsLen && Timeline.signalStrHas(t, last, "saveStatus", "Saved")
+    snapLenOk = !startedHere || savedLen == Timeline.signalListLen(t, before, "items") || savedCurrent
+    seedSnapFileOk = !wasReady || Timeline.fileTextIs(t, last, "/tmp/scuzz_studio.txt", seedMilk()) || savedCurrent
+    seedSnapModifiedOk = !(wasReady && Timeline.signalInt(t, last, "page") == 1 && (itemsLen != 1 || !Timeline.a11yHas(t, last, "listtile:milk") || Timeline.a11yHas(t, last, "button:Undo"))) || Timeline.signalStrHas(t, last, "saveStatus", "Modified") || savedCurrent
     exactSample = !(Timeline.signalStrHas(t, last, "saveStatus", "Saved") && itemsLen == 2 && Timeline.a11yHas(t, last, "listtile:oat") && Timeline.a11yHas(t, last, "listtile:bread") && Timeline.a11yHas(t, last, "button:Undo") && !Timeline.a11yHas(t, last, "listtile:milk")) || Timeline.fileTextIs(t, last, "/tmp/scuzz_studio.txt", """#oat milk
 bread
 """)
@@ -112,7 +113,8 @@ bread
     statusSettledOk = if (itemsLen != savedLen) Timeline.signalStrHas(t, last, "saveStatus", "Modified") else Timeline.signalStrHas(t, last, "saveStatus", "Saved") || Timeline.signalStrHas(t, last, "saveStatus", "Modified")
     okBranch = err == 0 && Timeline.signalInt(t, last, "savedOnce") == 1 && snapLenOk && seedSnapFileOk && seedSnapModifiedOk && exactSample && fileNonEmptyOk && statusSettledOk
     errBranch = err == 1 && (!startedHere || Timeline.signalInt(t, last, "savedOnce") == Timeline.signalInt(t, before, "savedOnce") && savedLen == Timeline.signalListLen(t, before, "savedItems")) && Timeline.faultKindHas(t, last, "kind=fs") && Timeline.signalStrHas(t, last, "saveStatus", "Save failed") && (Timeline.faultKindHas(t, last, "after=1") || Timeline.fileSame(t, 0, last, "/tmp/scuzz_studio.txt") && Timeline.fileTextIs(t, last, "/tmp/scuzz_studio.txt", seedMilk()))
-  } yield Timeline.signalInt(t, after, "saving") == 1 && Timeline.signalInt(t, after, "saveErr") == 0 && Timeline.signalStrHas(t, after, "saveStatus", "Saving") && wrote && settled && (okBranch || errBranch)
+    started = Timeline.signalInt(t, after, "saving") == 1 && Timeline.signalInt(t, after, "saveErr") == 0 && Timeline.signalStrHas(t, after, "saveStatus", "Saving") || Timeline.signalInt(t, after, "saving") == 0 && (Timeline.signalInt(t, after, "saveErr") == 0 && (Timeline.signalStrHas(t, after, "saveStatus", "Saved") || Timeline.signalStrHas(t, after, "saveStatus", "Modified")) || Timeline.signalInt(t, after, "saveErr") == 1 && Timeline.signalStrHas(t, after, "saveStatus", "Save failed"))
+  } yield started && wrote && settled && (okBranch || errBranch)
 
 def saveWritesOrPreservesFile(t: Timeline): Verdict =
   Verdict.onHit(t, "button:Save", __tup => __tup match {

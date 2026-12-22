@@ -18,6 +18,10 @@ void sz_ui_session_script_begin(SzUiSession *session);
 void sz_ui_session_script_end(SzUiSession *session);
 void sz_ui_pump_after_event(SzUiSession *session);
 void sz_ui_script_run_file(SzUiSession *session, const char *path);
+void sz_ui_script_start_file(SzUiSession *session, const char *path);
+int sz_ui_script_step(SzUiSession *session);
+int sz_ui_script_pending(void);
+int sz_ui_script_pump_pending(void);
 void sz_ui_scripted_button_tap(SzUiSession *session, int prefer_upper);
 
 /* IO-only drive script: run every drive event of an inject document. */

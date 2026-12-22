@@ -2801,9 +2801,34 @@ int sz_testrt_sys_is_fake(void) { return g_sys_fake; }
 
 /* --- install / reset ----------------------------------------------------- */
 
+static void delay_ms(long ms) {
+  struct timespec ts;
+  if (ms <= 0)
+    return;
+  ts.tv_sec = (time_t)(ms / 1000);
+  ts.tv_nsec = (long)(ms % 1000) * 1000000L;
+  while (nanosleep(&ts, &ts) != 0 && errno == EINTR)
+    ;
+}
+
+static void run_delay(void) {
+  const char *raw = getenv("SCUZZ_RUN_DELAY_MS");
+  const char *probe = getenv("SCUZZ_REJECTION_DUMP");
+  char *end;
+  long ms;
+  if (!raw || !raw[0] || !probe || !probe[0])
+    return;
+  ms = strtol(raw, &end, 10);
+  if (*end || ms < 0 || ms > 30000)
+    sz_panic("invalid run delay");
+  unsetenv("SCUZZ_RUN_DELAY_MS");
+  delay_ms(ms);
+}
+
 void sz_testrt_install(void) {
   uint64_t rand_seed = 42;
   const char *rs;
+  run_delay();
   fault_arm_from_env();
   sz_testrt_clock_install(1);
   rs = getenv("SCUZZ_RAND_SEED");
@@ -2957,6 +2982,18 @@ static void print_drive_args(void) {
   fclose(f);
 }
 
+static void rejection_delay(void) {
+  const char *raw = getenv("SCUZZ_REJECTION_DELAY_MS");
+  char *end;
+  long ms;
+  if (!raw || !raw[0])
+    return;
+  ms = strtol(raw, &end, 10);
+  if (*end || ms < 0 || ms > 30000)
+    sz_panic("invalid rejection delay");
+  delay_ms(ms);
+}
+
 static void rejection_record(const char *reason) {
   const char *path = getenv("SCUZZ_REJECTION_DUMP");
   char temporary[4096];
@@ -2964,6 +3001,7 @@ static void rejection_record(const char *reason) {
   int failed;
   if (!path || !path[0])
     return;
+  rejection_delay();
   if (snprintf(temporary, sizeof temporary, "%s.tmp", path) >=
       (int)sizeof temporary)
     sz_panic("rejection path is too long");
@@ -5325,6 +5363,38 @@ void sz_property_session_step(void) {
   if (!tr || tr[0] != '1')
     return;
   tl_push();
+}
+
+/* A clean script pump records only when the observation changed. */
+int sz_timeline_idle_needs_record(void) {
+  SzString *dump;
+  char *files;
+  char fibers[96];
+  char fault[96];
+  const char *signals;
+  int need = 0;
+  if (!tl_log_armed())
+    return 0;
+  if (g_tl_n <= 0 || g_effects_len > 0)
+    return 1;
+  dump = sz_signal_dump_json_string();
+  files = tl_files_snapshot();
+  signals = dump ? sz_string_cstr(dump) : "";
+  tl_fmt_fibers(fibers, sizeof fibers);
+  tl_fmt_fault(fault, sizeof fault);
+  if (!g_tl[g_tl_n - 1].signals || strcmp(g_tl[g_tl_n - 1].signals, signals) != 0)
+    need = 1;
+  else if (!g_tl[g_tl_n - 1].files ||
+           strcmp(g_tl[g_tl_n - 1].files, files ? files : "") != 0)
+    need = 1;
+  else if (!g_tl[g_tl_n - 1].fibers || strcmp(g_tl[g_tl_n - 1].fibers, fibers) != 0)
+    need = 1;
+  else if (!g_tl[g_tl_n - 1].fault || strcmp(g_tl[g_tl_n - 1].fault, fault) != 0)
+    need = 1;
+  if (dump)
+    sz_string_free(dump);
+  free(files);
+  return need;
 }
 
 /* Record a trailing effect before signal values go back. The claim reads

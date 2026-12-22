@@ -1,0 +1,14 @@
+[package]
+name = "Scuzz"
+version = "0.1.0"
+description = "OS chat and checked local tool generation session"
+
+[ui]
+default_runtime = "desktop"
+headless_size = [960, 720]
+headless_scale = 1.0
+bundle_id = "dev.scuzz.os"
+
+[dependencies]
+generation = { path = "../editor/generation" }
+repair = { path = "../repair" }

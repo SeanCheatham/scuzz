@@ -152,6 +152,8 @@ typedef struct SzSignal SzSignalList;
 typedef void *(*SzSignalMapFn)(void *value, void *env);
 SzSignal *sz_signal_new(void *value, int64_t kind, SzString *name);
 void *sz_signal_read(SzSignal *s);
+/* 1 when session observations omit this signal. */
+int sz_signal_is_hidden(const SzSignal *s);
 void sz_signal_free(SzSignal *s);
 void sz_signal_session_push(void);
 void sz_signal_session_pop(void);
@@ -432,6 +434,9 @@ SzView *sz_view_unconstrained_box(SzView *child);
 /* 8 px slot, `control_h` tall, muted vertical hairline. Not a tap target. */
 SzView *sz_view_vertical_divider(void);
 SzView *sz_view_text_field(SzSignalStr *text, const char *placeholder);
+/* Same text field. Enter runs `on_tap`. Other views are unchanged.
+ * Returns `field` with one extra retain. */
+SzView *sz_view_on_submit(SzView *field, SzViewTapFn on_tap, void *env);
 /* Multiline buffer on `text`. Insert includes newline and a two-space soft-tab.
  * Not a TextField: omitted from `[fields]` / field inject indices. */
 SzView *sz_view_editor(SzSignalStr *text);
@@ -826,6 +831,8 @@ typedef struct SzA11yRequest {
 /* Use the current visible semantic tree. Reject stale and excluded targets.
  * Call on the runtime worker after layout. */
 int sz_view_a11y_action(SzView *root, const SzA11yRequest *request);
+/* 1 when the field uses a hidden Signal. Dumps omit its text and preedit. */
+int sz_view_text_field_is_secret(const SzView *view);
 /* Live TextField string, or "" if not a field. */
 const char *sz_view_text_field_value(const SzView *view);
 /* Live editor buffer, or "" if not an editor. */
@@ -1010,6 +1017,7 @@ SzView *sz_lang_view_text_button(SzString *label, SzViewTapFn tap, void *env);
 SzView *sz_lang_view_action_text(const SzText *text, SzViewTapFn tap, void *env);
 SzView *sz_lang_view_tooltip(SzString *message, SzView *child);
 SzView *sz_lang_view_on_secondary(SzView *child, SzViewTapFn tap, void *env);
+SzView *sz_lang_view_on_submit(SzView *field, SzViewTapFn tap, void *env);
 SzView *sz_lang_view_focus_group(SzView *child);
 SzView *sz_lang_view_placeholder(SzView *child);
 SzView *sz_lang_view_semantics(SzString *label, SzView *child);

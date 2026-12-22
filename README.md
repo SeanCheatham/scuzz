@@ -1,17 +1,33 @@
-# Scuzz Lang
+# Scuzz
 
-Scuzz is a functional programming language for native applications.
-Its syntax takes ideas from Scala. Its UI design takes ideas from Flutter.
-Scuzz does not support Scala or JVM libraries.
+Scuzz is a programming language and an OS application.
+Agents write the language.
+The OS generates tools and experiences in Scuzz for a human user.
+The user and the OS create each tool together.
+The user directs the job, tries the result, and accepts or refuses the behavior.
+The first OS interface is a chat window.
+That interface can change.
+A local model is the default generator.
+The OS is for a machine that can run that model.
+It can also run an installed host command headlessly when that provider's terms permit the use.
+Peer-to-peer networking is later work.
+The main network use is encrypted sync across one user's devices.
+Users can also chat with other users, share programs, and share selected data.
 
-One toolchain builds, runs, formats, checks, verifies, and packages applications.
+The current release is the language and its tools.
+One toolchain builds, runs, formats, checks, verifies, and packages programs.
 The compiler and command-line tools are written in Scuzz.
 The standard library includes IO operations and a UI toolkit.
 Use properties, fuzzing, mutation, and deterministic simulation to check behavior.
-Run UI applications without a display. Record input and replay it.
+Run a UI program without a display.
+Record input and replay it.
 Use hot reload to update a running UI.
 
-Scuzz is in active development.
+The chat window keeps messages.
+The Tools screen creates one single-file UI tool with the pinned local model.
+Scuzz checks and runs each candidate on Headless before Open becomes available.
+The user can open, accept, reject, or revise the tool.
+Host-command detection and the peer network are not in this release.
 See [compatibility](docs/compatibility.md) for platforms and
 [known gaps](docs/gaps.md) for open work.
 
@@ -71,6 +87,23 @@ Omit `--exec` to keep the session active. Send input with `scuzz exec`.
 To open a desktop window, set `default_runtime = "desktop"` in `[ui]` in `scuzz.toml`.
 Then run `scuzz run`. Linux desktop applications need X11 and its development libraries.
 Close the window to exit.
+
+Open the OS chat from a checkout:
+
+```bash
+scuzz run examples/os
+```
+
+The window keeps each message.
+Enter sends the current message.
+The pinned local model is the default provider.
+Settings can select Kimi with a session API key.
+When the Settings key is empty, Kimi reads `KIMI_API_KEY` from the process environment.
+The session does not download model weights by itself.
+Open Tools and describe one small UI tool to create a checked candidate.
+Use the green window button to enter full screen.
+Package a Finder app with `scuzz package --target macos examples/os`.
+The bundle is `examples/os/build/package/host/Scuzz.app`.
 
 For a command-line application, omit `--ui`. Then use `scuzz run`.
 

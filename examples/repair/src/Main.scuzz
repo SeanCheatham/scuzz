@@ -1,0 +1,166 @@
+def lines(xs: List[String]): String =
+  List.join(xs, """
+""")
+
+def created(): String =
+  lines(["record Habit(name: String, count: Int)", "", "def addHabit(habits: Signal[List[Habit]], draft: Signal[String]): Unit =", "  for {", "    _ = Signal.set(habits, List.append(Signal.get(habits), record Habit(name: Signal.get(draft), count: 0)))", "    _ = Signal.set(draft, \"\")", "  } yield ()", "", "def doneHabit(habits: Signal[List[Habit]], target: Habit): Unit =", "  for {", "    _ = Signal.set(habits, List.map(Signal.get(habits), h => if h.name == target.name then record Habit(name: h.name, count: h.count + 1) else h))", "  } yield ()", "", "@main def main: IO[Unit] =", "  for {", "    habits = Signal.make([]: List[Habit])", "    draft = Signal.make(\"\")", "    _ <- Ui.run(_ => View.column([", "      View.textField(draft, \"Habit name\"),", "      View.button(\"Add\", _ => addHabit(habits, draft)),", "      View.each(habits, habit => View.row([", "        View.text(habit.name),", "        View.text(habit.count.toString()),", "        View.button(\"Done\", _ => doneHabit(habits, habit))", "      ]))", "    ]))", "  } yield ()"])
+
+def parenthesized(): String =
+  lines(["record Habit(name: String, count: Int)", "", "def doneHabit(habits: Signal[List[Habit]], target: Habit): Unit =", "  for {", "    _ = Signal.set(habits, List.map(Signal.get(habits), h => if (h.name == target.name) then Habit(name: h.name, count: h.count + 1) else h))", "  } yield ()", "", "@main def main: IO[Unit] =", "  for {", "    habits = Signal.make([]: List[Habit])", "    _ <- Ui.run(_ => View.button(\"Done\", _ => doneHabit(habits, Habit(name = \"\", count = 0))))", "  } yield ()"])
+
+def modified(): String =
+  lines(["def addHabit(habits: Signal[List[String]], draft: Signal[String]): Unit =", "  for {", "    _ = Signal.set(habits, List.append(Signal.get(habits), Signal.get(draft)))", "    _ = Signal.set(draft, \"\")", "  } yield ()", "", "def removeHabit(habits: Signal[List[String]], habit: String): Unit =", "  for {", "    _ = Signal.set(habits, List.filter(Signal.get(habits), h => h != habit))", "  } yield ()", "", "@main def main: IO[Unit] =", "  for {", "    habits = Signal.make([]: List[String])", "    draft = Signal.make(\"\")", "    total = Signal.map(habits, h => \"Total: \" + List.len(h))", "    _ <- Ui.run(_ => View.column([View.text(\"Habits\"), View.textField(draft, \"Habit\"), View.button(\"Add\", _ => addHabit(habits, draft)), View.bindText(total), View.each(habits, habit => View.row([View.text(habit), View.button(\"Remove\", _ => removeHabit(habits, habit))]))]))", "  } yield ()"])
+
+def converted(): String =
+  lines(["def addHabit(habits: Signal[List[String]], draft: Signal[String]): Unit =", "  for {", "    _ = Signal.set(habits, List.append(Signal.get(habits), Signal.get(draft)))", "    _ = Signal.set(draft, \"\")", "  } yield ()", "", "@main def main: IO[Unit] =", "  for {", "    habits = Signal.make([]: List[String])", "    total = Signal.map(habits, h => \"Total: \" + String.fromInt(List.len(h)))", "    _ <- Ui.run(_ => View.bindText(total))", "  } yield ()"])
+
+def folded(): String =
+  lines(["record Spend(label: String, cents: Int)", "", "def centsOf(line: String): Int =", "  for {", "    parts = Str.split(line, \"|\")", "    cents = if (List.len(parts) < 2) 0 else {", "      let raw = Str.trim(List.at(parts, 1))", "      if (raw == \"\") 0 else Str.toInt(raw, 0)", "    }", "  } yield cents", "", "def total(xs: List[Spend]): Int =", "  List.map(xs, spend => spend.cents) |> List.fold(0, (acc, c) => acc + c)", "", "@main def main: IO[Unit] =", "  for {", "    n = total([Spend(label = \"a\", cents = centsOf(\"a|2\"))])", "    _ <- IO.println(Str.fromInt(n))", "  } yield ()"])
+
+def scored(): String =
+  lines(["def addScore(scores: Signal[Scores], player: String): Unit =", "  for {", "    current = Signal.get(scores)", "    next = if (player == \"A\") Scores(a = current.a + 1, b = current.b) else Scores(a = current.a, b = current.b + 1)", "    _ = Signal.set(scores, next)", "  } yield ()", "", "def resetScores(scores: Signal[Scores]): Unit =", "  for {", "    _ = Signal.set(scores, Scores(a = 0, b = 0))", "  } yield ()", "", "@main def main: IO[Unit] =", "  for {", "    scores = Signal.make(Scores(a = 0, b = 0))", "    status = Signal.map(scores, s => if (s.a > s.b) \"Ahead A\" else if (s.b > s.a) \"Ahead B\" else \"Tie\")", "    _ <- Ui.run(_ => View.column([View.bindText(status), View.button(\"Player A +1\", _ => addScore(scores, \"A\")), View.button(\"Player B +1\", _ => addScore(scores, \"B\")), View.button(\"Reset\", _ => resetScores(scores))]))", "  } yield ()"])
+
+def labeled(): String =
+  lines(["@main def main: IO[Unit] =", "  for {", "    _ <- Ui.run(_ => View.column([View.caption(\"Total\"), View.text(\"Habits\")]))", "  } yield ()"])
+
+def aliased(): String =
+  lines(["def clean(items: List[String], draft: String): List[String] =", "  for {", "    val trimmed = draft.trim().toLowerCase()", "    var next = items.filter(item => item != trimmed).append(trimmed);", "    // keep the newest item", "    _ = List.length(next)", "    _ = String.length(trimmed)", "    _ = next.reverse().head()", "  } yield if (next.isEmpty()) items else next", "", "@main def main: IO[Unit] =", "  for {", "    items = Signal.make([]: List[String])", "    _ <- Ui.run(_ => View.hstack([View.label(\"Items\"), View.vstack([View.text(Str.fromInt(List.size(Signal.get(items))))])]))", "  } yield ()"])
+
+def must(ok: Bool, why: String): IO[Unit] =
+  if (ok) IO.pure(()) else IO.fail(why)
+
+def show(name: String, src: String): IO[Unit] =
+  must(Repair.report(src) == "[]", Str.concat(Str.concat(name, Repair.report(src)), Str.concat("""
+""", Repair.finish(src))))
+
+def agent(): IO[Unit] =
+  for {
+    flag <- Sys.getenv("SCUZZ_REPAIR_AGENT")
+    url <- Sys.getenv("SCUZZ_REPAIR_URL")
+    key <- Sys.getenv("SCUZZ_REPAIR_KEY")
+    model <- Sys.getenv("SCUZZ_REPAIR_MODEL")
+    _ <- if (flag == "1") runAgent(if (url == "") "http://127.0.0.1:8099" else url, if (key == "") "trialkey" else key, if (model == "") "inkling-trial" else model) else IO.pure(())
+  } yield ()
+
+def runAgent(url: String, key: String, model: String): IO[Unit] =
+  for {
+    ready = Repair.finish(labeled())
+    found = Repair.report(labeled())
+    _ <- must(Str.contains(found, "unknown function"), found)
+    _ <- must(Str.contains(ready, "View.caption"), ready)
+    fixed <- Repair.repairLine(labeled(), url, key, model)
+    _ <- IO.println(fixed)
+    _ <- must(Repair.report(fixed) == "[]", fixed)
+    _ <- IO.println("agent ok")
+  } yield ()
+
+def cannedReply(): String =
+  Repair.text(Json.Obj([("choices", Json.Arr([Json.Obj([("message", Json.Obj([("content", Json.Str(Repair.text(Json.Obj([("summary", Json.Str("A spending total.")), ("source", Json.Str(folded()))]))))]))])]))]))
+
+def cannedEmptySummary(): String =
+  Repair.text(Json.Obj([("choices", Json.Arr([Json.Obj([("message", Json.Obj([("content", Json.Str(Repair.text(Json.Obj([("summary", Json.Str("")), ("source", Json.Str(folded()))]))))]))])]))]))
+
+def cannedTruncated(): String =
+  "{\"choices\":[{\"finish_reason\":\"length\",\"message\":{\"content\":\"\"}}]}"
+
+def showEdit(): IO[Unit] =
+  for {
+    edit <- Repair.editDetails(cannedReply())
+    _ <- must(edit.summary == "A spending total.", edit.summary)
+    _ <- must(Repair.report(edit.source) == "[]", edit.source)
+    rejected <- IO.attempt(Repair.editDetails(cannedEmptySummary()))
+    _ <- must(rejected match {
+  case Result.Ok(_) => false
+  case Result.Err(_) => true
+}, "empty edit summary passed")
+    truncated <- IO.attempt(Repair.editSource(cannedTruncated()))
+    _ <- must(truncated match {
+  case Result.Ok(_) => false
+  case Result.Err(error) => Str.contains(error, "output limit")
+}, "truncated edit passed")
+    _ <- showKeep(edit.source)
+  } yield ()
+
+def toolToml(): String =
+  "[package]\nname = \"tool\"\nversion = \"0.1.0\"\n\n[ui]\ndefault_runtime = \"headless\"\nheadless_size = [360, 640]\nheadless_scale = 1.0\nbundle_id = \"dev.scuzz.tool\"\n"
+
+def keepTool(dir: String, src: String): IO[Unit] =
+  if (dir == "") IO.fail("edit has no output path") else if (Repair.report(src) != "[]") IO.fail(Repair.report(src)) else writeTool(dir, src)
+
+def writeTool(dir: String, src: String): IO[Unit] =
+  for {
+    _ <- Fs.mkdirs(dir)
+    nest = Fs.join(dir, "src")
+    _ <- Fs.mkdirs(nest)
+    _ <- Fs.write(Fs.join(dir, "scuzz.toml"), toolToml())
+    _ <- Fs.write(Fs.join(nest, "Main.scuzz"), src)
+  } yield ()
+
+def showKeep(src: String): IO[Unit] =
+  for {
+    dir = "/tmp/scuzz-repair-keep"
+    _ <- keepTool(dir, src)
+    back <- Fs.read(Fs.join(Fs.join(dir, "src"), "Main.scuzz"))
+    toml <- Fs.read(Fs.join(dir, "scuzz.toml"))
+    _ <- must(back == src, "kept source differs")
+    _ <- must(Str.contains(toml, "headless"), toml)
+    _ <- must(Repair.report(back) == "[]", back)
+  } yield ()
+
+def proof(): IO[Unit] =
+  for {
+    _ <- show("create ", created())
+    _ <- show("if ", parenthesized())
+    _ <- show("modify ", modified())
+    _ <- show("convert ", converted())
+    _ <- show("alias ", aliased())
+    _ <- show("score ", scored())
+    _ <- show("fold ", folded())
+    _ <- showEdit()
+    _ <- must(Str.contains(Repair.finish(labeled()), "View.caption"), Repair.finish(labeled()))
+    _ <- must(Str.contains(Repair.editRules(), "View.each(signal, x => view)"), "edit rules omit View.each")
+    _ <- must(Str.contains(Repair.prompt("diagnostic", "line"), "x != target"), "repair rules omit removal by value")
+    _ <- agent()
+    _ <- IO.println("repair ok")
+  } yield ()
+
+def editFile(path: String, request: String): IO[Unit] =
+  for {
+    src <- Fs.read(path)
+    url <- Sys.getenv("SCUZZ_REPAIR_URL")
+    key <- Sys.getenv("SCUZZ_REPAIR_KEY")
+    model <- Sys.getenv("SCUZZ_REPAIR_MODEL")
+    fixed <- Repair.editTool(src, request, if (url == "") "http://127.0.0.1:8099" else url, if (key == "") "trialkey" else key, if (model == "") "inkling-trial" else model)
+    _ <- IO.println(fixed)
+    found = Repair.report(fixed)
+    out <- Sys.getenv("SCUZZ_REPAIR_OUT")
+    _ <- if (found == "[]") keepMaybe(out, fixed) else IO.fail(found)
+    _ <- IO.println("repair ok")
+  } yield ()
+
+def keepMaybe(dir: String, src: String): IO[Unit] =
+  if (dir == "") IO.pure(()) else keepTool(dir, src)
+
+def repairFile(path: String): IO[Unit] =
+  for {
+    src <- Fs.read(path)
+    ready = Repair.finish(src)
+    _ <- IO.println(ready)
+    flag <- Sys.getenv("SCUZZ_REPAIR_AGENT")
+    url <- Sys.getenv("SCUZZ_REPAIR_URL")
+    key <- Sys.getenv("SCUZZ_REPAIR_KEY")
+    model <- Sys.getenv("SCUZZ_REPAIR_MODEL")
+    fixed <- if (flag == "1") Repair.repairLine(src, if (url == "") "http://127.0.0.1:8099" else url, if (key == "") "trialkey" else key, if (model == "") "inkling-trial" else model) else IO.pure(ready)
+    _ <- IO.println("---")
+    _ <- IO.println(fixed)
+    found = Repair.report(fixed)
+    _ <- if (found == "[]") IO.println("repair ok") else IO.fail(found)
+  } yield ()
+
+@main def main: IO[Unit] =
+  for {
+    path <- Sys.getenv("SCUZZ_REPAIR_FILE")
+    edit <- Sys.getenv("SCUZZ_REPAIR_EDIT")
+    request <- Sys.getenv("SCUZZ_REPAIR_REQUEST")
+    _ <- if (path == "") proof() else if (edit == "1") editFile(path, request) else repairFile(path)
+  } yield ()

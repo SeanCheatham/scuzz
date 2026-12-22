@@ -22,6 +22,30 @@ private def liveTime(): IO[Unit] =
     _ <- IO.println(s"parse-frac:${showParse("1970-01-01T00:00:00.1Z")}")
     _ <- IO.println(s"parse-plain:${showParse("1970-01-01T00:00:01Z")}")
     _ <- IO.println(s"parse-y0:${showParse("0000-01-01T00:00:00.000Z")}")
+    _ <- IO.println(s"date:${Clock.formatDate(0)}")
+    _ <- IO.println(s"year:${Str.fromInt(Clock.year(0))}")
+    _ <- IO.println(s"dow:${Str.fromInt(Clock.dayOfWeek(0))}")
+    _ <- IO.println(s"add:${Clock.formatDate(Clock.addDays(0, 1))}")
+  } yield ()
+
+def showFloat(r: Result[String, Float]): String =
+  r match {
+    case Result.Ok(n) => Float.toStr(n)
+    case Result.Err(_) => "err"
+  }
+
+private def liveKits(): IO[Unit] =
+  for {
+    _ <- IO.println(s"fabs:${Float.toStr(Float.abs(0.0 - 1.5))}")
+    _ <- IO.println(s"fround:${Str.fromInt(Float.round(1.5))}")
+    _ <- IO.println(s"fparse:${showFloat(Float.parse("1.5"))}")
+    _ <- IO.println(s"ffmt:${Float.format(1.5, 2)}")
+    _ <- Store.set("habit", "walk")
+    got <- Store.get("habit")
+    _ <- IO.println(s"store:$got")
+    _ <- Store.delete("habit")
+    gone <- Store.get("habit")
+    _ <- IO.println(s"store-miss:${if (gone == "") "empty" else gone}")
   } yield ()
 
 private def liveFs(): IO[Unit] =
@@ -69,6 +93,7 @@ private def nestedComposition(flag: Bool): IO[Unit] =
     _ <- nestedComposition(false)
     _ <- liveClock()
     _ <- liveTime()
+    _ <- liveKits()
     _ <- liveRe()
     _ <- liveHash()
     _ <- liveHex()

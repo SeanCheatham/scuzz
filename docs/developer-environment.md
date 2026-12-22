@@ -13,13 +13,14 @@ Fail on the first missing tool with one install line.
 | `curl` | fetch tagged bootstrap `scuzz` (`scripts/bootstrap.sh`; newest GitHub `v*` release) |
 | `zlib` + `bzip2` | Linux Skia CPU prebuilt |
 | OpenSSL | Live `https://` on the built-in HTTP kit |
+| `ld64.lld` | macOS links. Homebrew `lld` supplies this tool |
 
 ```bash
 # Debian/Ubuntu
 sudo apt-get install -y clang make curl zlib1g-dev libbz2-dev libssl-dev
 
 # macOS (Homebrew keeps OpenSSL keg-only; the Makefiles and link lines use its prefix)
-brew install openssl@3
+brew install openssl@3 lld
 ```
 
 If `clang` cannot find libstdc++ when it links Skia:
@@ -42,7 +43,7 @@ The target first checks that ASan rejects a known heap buffer overflow.
 It keeps test binaries and file fixtures in `crates/runtime/build/asan-tests/`.
 It preserves the normal build and the `lib-asan` archive.
 C tests disable leak detection. They still check invalid memory access.
-Compiled corpus replay uses `lib-asan` and `scuzz fuzz --asan` with leak detection.
+Compiled corpus replay uses `lib-asan` and `scuzz fuzz --asan` with leak detection on Linux. Darwin disables leak detection because its ASan runtime does not support it.
 GPU needs `LIBGL_ALWAYS_SOFTWARE=1` when the host has no GPU.
 Set `LP_NUM_THREADS=0` for software OpenGL checks.
 This disables Mesa worker threads within the Linux probe memory limit.
@@ -87,6 +88,11 @@ Same slices as GitHub. List them, then run the required PR path:
 ```
 
 `pr` runs macos-smoke, oracles, kernel, ui, fuzz, and delta.
+The `ui` slice checks `examples/repair` and `examples/os`, runs the OS chat on Headless, and replays the OS corpus.
+Open the OS chat with `./examples/cli/build/cli run examples/os`.
+The window keeps each message.
+Use the green button to enter full screen.
+`./examples/cli/build/cli package --target macos examples/os` writes `examples/os/build/package/host/Scuzz.app`.
 The Darwin smoke checks a macOS UI app bundle after a directory move.
 It also checks source reload.
 A local run removes example `build/` directories except `examples/cli/build`.

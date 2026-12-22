@@ -1,0 +1,140 @@
+def promptWhileEmpty(t: Timeline): Verdict =
+  Verdict.every(t, i => Timeline.signalInt(t, i, "page") != 0 || (if (Timeline.signalInt(t, i, "count") == 0) Timeline.signalListLen(t, i, "turns") == 0 && Timeline.a11yHas(t, i, "text:Send a message.") && Timeline.a11yHas(t, i, "button:Send") && Timeline.a11yHas(t, i, "textfield:Message") else !Timeline.a11yHas(t, i, "text:Send a message.") && Timeline.signalListLen(t, i, "turns") == Timeline.signalInt(t, i, "count")))
+
+def sendKeepsMessage(t: Timeline): Verdict =
+  Verdict.onHit(t, "button:Send", pair => pair match {
+  case (before, after) => kept(t, before, after)
+})
+
+def sendClearsDraft(t: Timeline): Verdict =
+  Verdict.every(t, i => !Timeline.lastHitHas(t, i, "button:Send") || Timeline.signalStrHas(t, i, "draft", ""))
+
+def enterSends(t: Timeline): Verdict =
+  Verdict.every(t, i => enterDone(t, i))
+
+private def kept(t: Timeline, before: Int, after: Int): Bool =
+  keptBlank(t, before, after, Timeline.signalInt(t, after, "blank"))
+
+private def keptBlank(t: Timeline, before: Int, after: Int, blank: Int): Bool =
+  if (blank == 0) keptGrew(t, before, after) else if (blank == 1) keptSame(t, before, after) else false
+
+private def keptGrew(t: Timeline, before: Int, after: Int): Bool =
+  Timeline.signalInt(t, after, "count") == Timeline.signalInt(t, before, "count") + 1 && Timeline.signalListLen(t, after, "turns") == Timeline.signalInt(t, after, "count") && Timeline.signalStrHas(t, after, "draft", "") && keptHello(t, before, after) && keptEmpty(t, before, after)
+
+private def keptSame(t: Timeline, before: Int, after: Int): Bool =
+  Timeline.signalInt(t, after, "count") == Timeline.signalInt(t, before, "count") && Timeline.signalListLen(t, after, "turns") == Timeline.signalInt(t, after, "count") && Timeline.signalStrHas(t, after, "draft", "") && keptHello(t, before, after) && keptEmpty(t, before, after)
+
+private def keptHello(t: Timeline, before: Int, after: Int): Bool =
+  if (Timeline.signalStrHas(t, before, "draft", "Hello")) Timeline.a11yHas(t, after, "text:Hello") && Timeline.a11yHas(t, after, "text:You") && Timeline.signalInt(t, after, "blank") == 0 else true
+
+private def keptEmpty(t: Timeline, before: Int, after: Int): Bool =
+  if (Timeline.signalStrHas(t, before, "draft", "")) Timeline.signalInt(t, after, "blank") == 1 && Timeline.signalInt(t, after, "count") == Timeline.signalInt(t, before, "count") else true
+
+private def sawHello(t: Timeline, i: Int): Bool =
+  if (i < 0) false else if (Timeline.signalStrHas(t, i, "draft", "Hello") || Timeline.a11yHas(t, i, "text:Hello")) true else sawHello(t, i - 1)
+
+private def enterDone(t: Timeline, i: Int): Bool =
+  if (Timeline.len(t) != i + 1 || Timeline.signalInt(t, i, "page") != 0 || !sawHello(t, i)) true else Timeline.signalInt(t, i, "count") == 1 && Timeline.signalStrHas(t, i, "draft", "") && Timeline.a11yHas(t, i, "text:Hello") && Timeline.a11yHas(t, i, "text:You")
+
+def settingsOpens(t: Timeline): Verdict =
+  Verdict.onHit(t, "button:Settings", pair => pair match {
+  case (before, after) => Timeline.signalInt(t, after, "page") == 1 && Timeline.a11yHas(t, after, "combobox:Provider") && Timeline.a11yHas(t, after, "text:Settings")
+})
+
+def settingsBack(t: Timeline): Verdict =
+  Verdict.onHit(t, "button:Back", pair => pair match {
+  case (before, after) => Timeline.signalInt(t, after, "page") == 0 && Timeline.a11yHas(t, after, "textfield:Message")
+})
+
+def kimiShowsSecret(t: Timeline): Verdict =
+  Verdict.every(t, i => Timeline.signalInt(t, i, "page") != 1 || Timeline.signalInt(t, i, "provider") != 1 || Timeline.a11yHas(t, i, "textfield:API key") && Timeline.a11yHas(t, i, "text:Kimi uses the Anthropic Messages API at api.kimi.ai."))
+
+def localHidesSecret(t: Timeline): Verdict =
+  Verdict.every(t, i => Timeline.signalInt(t, i, "page") != 1 || Timeline.signalInt(t, i, "provider") != 0 || !Timeline.a11yHas(t, i, "textfield:API key"))
+
+oracle kimiParsesText(): Bool =
+  Kimi.parseReply("{\"content\":[{\"type\":\"thinking\",\"thinking\":\"hidden\"},{\"type\":\"text\",\"text\":\" Hello \"}]}") match {
+    case Result.Ok(text) => text == "Hello"
+    case Result.Err(_) => false
+  }
+
+oracle kimiRejectsInvalid(): Bool =
+  Kimi.parseReply("not json") match {
+    case Result.Ok(_) => false
+    case Result.Err(_) => true
+  }
+
+oracle kimiUsesEnvironmentCredential(): Bool =
+  Kimi.credentialText("", " environment-key ") == "environment-key"
+
+oracle kimiSettingsCredentialFirst(): Bool =
+  Kimi.credentialText(" settings-key ", "environment-key") == "settings-key"
+
+def toolsOpen(t: Timeline): Verdict =
+  Verdict.onHit(t, "button:Tools", pair => pair match {
+  case (before, after) => Timeline.signalInt(t, after, "page") == 2 && Timeline.a11yHas(t, after, "text:Create a tool") && Timeline.a11yHas(t, after, "textfield:Tool request")
+})
+
+def toolCandidatePassesGate(t: Timeline): Verdict =
+  Verdict.onHit(t, "button:Create tool", pair => pair match {
+  case (before, after) => if (Timeline.signalStrHas(t, before, "draft", "invalid tool")) Timeline.signalInt(t, after, "stage") == 0 && Timeline.signalStrHas(t, after, "acceptedSource", "") && Timeline.a11yHas(t, after, "text:the generated source did not pass scuzz check") && !Timeline.a11yHas(t, after, "button:Open") else Timeline.signalInt(t, after, "stage") == 2 && Timeline.signalStrHas(t, after, "candidateId", "canned") && Timeline.signalStrHas(t, after, "summary", "A small checked tool.") && Timeline.signalStrHas(t, after, "draft", "") && Timeline.a11yHas(t, after, "button:Accept") && Timeline.a11yHas(t, after, "button:Open")
+})
+
+def toolOpenIsGated(t: Timeline): Verdict =
+  Verdict.every(t, i => Timeline.signalInt(t, i, "page") != 2 || !Timeline.a11yHas(t, i, "button:Open") || Timeline.signalInt(t, i, "stage") == 2 || Timeline.signalInt(t, i, "stage") == 3)
+
+def toolAcceptKeepsSource(t: Timeline): Verdict =
+  Verdict.onHit(t, "button:Accept", pair => pair match {
+  case (before, after) => Timeline.signalInt(t, after, "stage") == 3 && !Timeline.signalStrHas(t, after, "acceptedSource", "") && (Timeline.signalStrHas(t, before, "candidateSource", Tool.fixtureSource("A habit tracker")) && Timeline.signalStrHas(t, after, "acceptedSource", Tool.fixtureSource("A habit tracker")) || Timeline.signalStrHas(t, before, "candidateSource", Tool.fixtureSource("A repaired weekly view")) && Timeline.signalStrHas(t, after, "acceptedSource", Tool.fixtureSource("A repaired weekly view"))) && Timeline.a11yHas(t, after, "button:Open") && Timeline.a11yHas(t, after, "button:Revise tool")
+})
+
+def toolRejectClearsCandidate(t: Timeline): Verdict =
+  Verdict.onHit(t, "button:Reject", pair => pair match {
+  case (before, after) => Timeline.signalInt(t, after, "stage") == 0 && Timeline.signalStrHas(t, after, "candidateId", "") && Timeline.signalStrHas(t, after, "acceptedSource", "") && !Timeline.a11yHas(t, after, "button:Open")
+})
+
+def toolOpens(t: Timeline): Verdict =
+  Verdict.onHit(t, "button:Open", pair => pair match {
+  case (before, after) => Timeline.signalInt(t, after, "stage") == 4 && Timeline.a11yHas(t, after, "button:Close") && !Timeline.a11yHas(t, after, "button:Open")
+})
+
+def toolCloses(t: Timeline): Verdict =
+  Verdict.onHit(t, "button:Close", pair => pair match {
+  case (before, after) => Timeline.signalInt(t, after, "stage") == 3 && Timeline.a11yHas(t, after, "button:Open") && !Timeline.a11yHas(t, after, "button:Close")
+})
+
+def toolRevisionFailurePreservesAccepted(t: Timeline): Verdict =
+  Verdict.onHit(t, "button:Revise tool", pair => pair match {
+  case (before, after) => if (Timeline.signalStrHas(t, before, "draft", "invalid revision")) Timeline.signalInt(t, after, "stage") == 3 && Timeline.signalStrHas(t, after, "acceptedSource", Tool.fixtureSource("A repaired weekly view")) && Timeline.a11yHas(t, after, "text:the generated source did not pass scuzz check") && Timeline.a11yHas(t, after, "button:Open") else Timeline.signalInt(t, after, "stage") == 2 && Timeline.signalStrHas(t, after, "candidateSource", Tool.fixtureSource("A repaired weekly view"))
+})
+
+def toolFailureBlocksOpen(t: Timeline): Verdict =
+  Verdict.every(t, i => !Timeline.a11yHas(t, i, "text:the generated source did not pass scuzz check") || !Timeline.signalStrHas(t, i, "acceptedSource", "") || Timeline.signalInt(t, i, "stage") == 0 && !Timeline.a11yHas(t, i, "button:Open"))
+
+oracle toolStarterChecks(): Bool =
+  Tool.sourceOk(Tool.starter())
+
+oracle toolRepairChecks(): Bool =
+  Tool.fakeCandidate("A repaired weekly view") match {
+    case Result.Ok(candidate) => Tool.sourceOk(candidate.source) && Str.contains(candidate.source, "View.text(") && !Str.contains(candidate.source, "View.label(")
+    case Result.Err(_) => false
+  }
+
+oracle toolRejectsInvalid(): Bool =
+  Tool.fakeCandidate("invalid tool") match {
+    case Result.Ok(_) => false
+    case Result.Err(_) => true
+  }
+
+oracle toolFixtureQuotesRequest(): Bool =
+  Tool.sourceOk(Tool.fixtureSource("A \"quoted\" tool"))
+
+oracle toolManifestUsesDesktop(): Bool =
+  Str.contains(Tool.manifest(), "default_runtime = \"desktop\"") && Str.contains(Tool.manifest(), "headless_size")
+
+oracle toolQuotesProcessPaths(): Bool =
+  Tool.quote("a'b") == "'a'\"'\"'b'"
+
+oracle toolClearsParentChannels(): Bool =
+  List.forall(["SCUZZ_UI_DEBUG_DUMP", "SCUZZ_UI_RECORD", "SCUZZ_UI_INJECT", "SCUZZ_UI_SCRIPT", "SCUZZ_UI_SERVE", "SCUZZ_FUZZ_DUMP"], name => Str.contains(Tool.childEnv(), Str.concat("-u ", name)))
+

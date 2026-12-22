@@ -1,6 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "scuzz_ui.h"
 #include "../src/text.h"
+#include "scuzz_embedder.h"
 #include "sk_capi.h"
 #include "../src/ui_script.h"
 
@@ -1004,6 +1005,46 @@ static void test_dump_json_schema(void) {
   sz_signal_free(ints);
   remove(path);
   remove(plain_path);
+}
+
+static void test_secret_text_field_dump(void) {
+  const char *path = "/tmp/scuzz_ui_secret.json";
+  char buf[4096];
+  size_t n;
+  FILE *f;
+  SzString *value = sz_string_from_cstr("s3cr3t");
+  SzString *name = sz_string_from_cstr("$mirror");
+  SzSignal *secret = sz_signal_new(value, 2, name);
+  SzView *root = sz_view_column();
+  SzView *field = sz_view_text_field(secret, "API key");
+  SzUiConfig cfg;
+  SzUiSession *session;
+  sz_release(value);
+  sz_release(name);
+  sz_view_add_child(root, field);
+  assert(sz_view_text_field_is_secret(field));
+  assert(strcmp(sz_view_text_field_value(field), "s3cr3t") == 0);
+  memset(&cfg, 0, sizeof(cfg));
+  cfg.kind = SZ_UI_RUNTIME_HEADLESS;
+  cfg.width = 200;
+  cfg.height = 100;
+  cfg.scale = 1.0;
+  session = sz_ui_mount(&cfg, root);
+  assert(session);
+  sz_ui_session_take_root(session);
+  assert(sz_ui_pump_sync(session));
+  remove(path);
+  assert(sz_ui_session_write_dump(session, path));
+  f = fopen(path, "r");
+  assert(f);
+  n = fread(buf, 1, sizeof(buf) - 1, f);
+  fclose(f);
+  buf[n] = '\0';
+  assert(strstr(buf, "s3cr3t") == NULL);
+  assert(strstr(buf, "\"label\":\"API key\",\"value\":\"\"") != NULL);
+  sz_ui_unmount(session);
+  sz_signal_free(secret);
+  remove(path);
 }
 
 /* --- typed session schema v=1 (JSON inject + record) ---------------------- */
@@ -3347,8 +3388,15 @@ static void test_code_copy_and_heading(void) {
   assert(sz_ui_pump_sync(session));
   assert(sz_view_collect_tap_targets(root, targets, 4) >= 1);
   assert(sz_ui_session_activate_view(session, targets[0]));
+  if (sz_embedder_available())
+    assert(sz_embedder_clipboard_set("host clipboard") == 1);
   assert(sz_ui_session_paste(session, NULL));
   assert(strcmp(sz_signal_str_get(draft), source) == 0);
+  if (sz_embedder_available()) {
+    char *host = sz_embedder_clipboard_get();
+    assert(host && strcmp(host, "host clipboard") == 0);
+    free(host);
+  }
   SzString *dump = sz_view_a11y_dump(root);
   assert(strstr(sz_string_cstr(dump), "heading:1"));
   assert(strstr(sz_string_cstr(dump), "outlined:Copied"));
@@ -23382,6 +23430,7 @@ int main(int argc, char **argv) {
   test_ui_run_rebuild_keepalive();
   test_ui_async_handlers();
   test_dump_json_schema();
+  test_secret_text_field_dump();
   test_script_json_inject();
   test_script_tap_named_id();
   test_record_json();

@@ -651,6 +651,10 @@ static int ensure_window_on_main(const char *title, int width, int height) {
   [g_win setContentMinSize:NSMakeSize(64, 64)];
   g_delegate = [[ScuzzWindowDelegate alloc] init];
   [g_win setDelegate:g_delegate];
+  /* The green button enters full screen. Managed keeps Spaces behavior. */
+  [g_win setCollectionBehavior:NSWindowCollectionBehaviorFullScreenPrimary |
+                               NSWindowCollectionBehaviorManaged |
+                               NSWindowCollectionBehaviorFullScreenAllowsTiling];
 
   g_content = [[ScuzzContentView alloc] initWithFrame:NSMakeRect(0, 0, width, height)];
   g_view = [[NSImageView alloc] initWithFrame:NSMakeRect(0, 0, width, height)];

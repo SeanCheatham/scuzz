@@ -1,6 +1,6 @@
-# Scuzz Lang philosophy
+# Scuzz philosophy
 
-Scuzz Lang uses a language inspired by Scala and a UI design inspired by Flutter.
+Scuzz is a programming language and an OS application.
 This file defines product intent, fixed design decisions, and language direction.
 Edit it when a decision changes.
 
@@ -12,25 +12,54 @@ App instructions, manifests, and kits: run `scuzz docs start`, `scuzz docs manif
 
 ## Thesis
 
-Use a small functional language for native CLI, server, desktop, and mobile applications.
-Keep syntax concise. Use `for` as the primary binder.
-Effects use built-in `IO`, inspired by ZIO.
-The language and standard kits cover common application needs.
-Scala Native supplies a reference. It is not a dependency.
+Agents write the language.
+A human uses the OS application.
+The OS generates tools and experiences in Scuzz when that user needs them.
+The user and the OS create each tool together.
+The user directs the job, tries the result, and accepts or refuses the behavior.
+The OS writes and checks the Scuzz.
+The first OS interface is a chat window.
+The interface can change.
+A local model is the default generator.
+Install the OS on a machine that can run that model.
+Peer-to-peer networking comes later.
+The main network use is sync across one user's devices.
+Encrypt that data before it leaves a device.
+Users can also chat with other users, share Scuzz programs, and share selected data.
+See [OS](#os).
 
-Compile applications through LLVM to native binaries.
-GUI applications can also target WebAssembly.
+The language stays small and functional.
+Keep syntax concise.
+Use `for` as the primary binder.
+Effects use built-in `IO`.
+The language and standard kits cover common needs.
+Ship one compiler, one formatter, one linter, and one verification strategy.
+The compiler can compile itself.
+Headless mode, hot reload, and debugging tools support agents.
+
+Compile programs through LLVM to native binaries.
+GUI programs can also target WebAssembly.
 Scuzz Docs is the first browser application.
 One evaluator supports verification, `scuzz eval`, the browser playground, and IDE review.
-Deployment uses compiled applications.
+Deployment uses compiled programs.
 
 Use one UI design language and Skia through the `Ui` effect.
 Headless, Desktop, and Mobile are peer runtimes.
-Headless, hot reload, and debugging tools support automated development and CI.
 Examples in `examples/` check language behavior.
 The compiler and CLI are Scuzz source.
 
-The target development loop uses proposal review.
+The current development loop uses proposal review.
+Proposal review checks generated language changes.
+The OS chat window is `examples/os`.
+That session keeps messages.
+The pinned local model is the default provider.
+The session does not download model weights by itself.
+The Tools screen creates one single-file UI tool with the pinned local model.
+Scuzz repairs and checks the generated source.
+A finite Headless run must paint the candidate before Open becomes available.
+The user can open, accept, reject, or revise the candidate.
+A revision starts from the accepted source.
+A failed revision preserves the accepted tool.
 A developer sets an objective.
 The laptop runs unattended local generation and checks observable effects.
 It buffers verified proposal cards and serves a local HTTP sync API.
@@ -59,7 +88,80 @@ See [Proposal review](#proposal-review) for the design and `vision.md` for remai
 
 ### Product name
 
-Brand in prose: **Scuzz Lang** (short form **Scuzz**). CLI `scuzz`; compiler package `examples/compiler`; manifest `scuzz.toml`; sources `*.scuzz` (plus `*.scuzz_scenario` and `*.scuzz_verify`); C ABI `sz_` / `Sz*` / `SZ_*`. No dual names or legacy aliases.
+Brand in prose: **Scuzz**. Scuzz names the language and the OS application. CLI `scuzz`; compiler package `examples/compiler`; manifest `scuzz.toml`; sources `*.scuzz` (plus `*.scuzz_scenario` and `*.scuzz_verify`); C ABI `sz_` / `Sz*` / `SZ_*`. Do not add a second product name.
+
+### OS
+
+The OS is the application a human uses.
+It runs on the current host.
+It generates tools and experiences in the Scuzz language.
+Do not add a second language for those tools.
+
+The user and the OS create a tool in one session.
+The user supplies the job, tries the tool, and accepts or refuses the behavior.
+The OS writes the Scuzz and checks it.
+The next step uses the user's latest decision.
+The user does not edit the language dialect.
+
+The first interface is a chat window.
+The interface can change.
+Do not treat the chat window as the only interface.
+The chat window is `examples/os`.
+Headless and Desktop run the same session.
+The macOS window can enter full screen.
+The session keeps each message.
+Enter in the message field sends that message.
+The pinned local model is the default provider.
+The Settings screen also selects Kimi.
+Kimi uses the Anthropic Messages endpoint `https://api.kimi.ai/coding/v1/messages` and the `kimi-for-coding` model.
+The user can enter the Kimi API key in Settings.
+The Settings key takes precedence over `KIMI_API_KEY`.
+When Settings is empty, Kimi reads `KIMI_API_KEY` from the process environment.
+Scuzz does not save either value or include it in UI dumps.
+The session does not download model weights by itself.
+When the weights are cached, the session installs the pinned inference program if it is missing.
+The Tools screen generates one `src/Main.scuzz` file through the shared local inference owner.
+Each candidate lives under `.scuzz/os/tools/<id>/`.
+A live session restores the accepted tool from `.scuzz/os/tool`.
+Accept writes that directory.
+Revision copies the accepted Store file into the candidate before the Headless gate.
+Accept copies the candidate Store file.
+When the candidate has no Store file, accept removes Store data from the accepted tool.
+A live tool run uses the tool directory as the working directory.
+The starter habit tracker loads and saves habits through Store.
+The current request and raw model reply live under `build/os/generation/`.
+Scuzz resolves the CLI through `SCUZZ`, then `SCUZZ_HOME/bin/scuzz`, then `scuzz` on PATH.
+It checks the candidate and runs it on Headless before enabling Open.
+Open uses Desktop.
+Close, replacement, and session exit stop the owned tool process.
+Chat and tool generation share one local inference process.
+The owned process bounds thinking to 256 tokens and output to 1024 tokens.
+
+A local model is the default for every generation task.
+Install the OS on a machine that can run a local model.
+The current generator stays the pinned local catalog in [Proposal review](#proposal-review).
+The OS can also detect an installed host command.
+The first commands are `claude`, `codex`, `kimi`, `grok`, and `agy`.
+A similar installed command can join that set.
+Run a detected command headlessly only when that provider's terms of service permit the use.
+Skip the command when the terms do not permit it.
+Record the command name and the terms decision for the session.
+A local model stays the default when a host command is also available.
+Do not add a provider SDK or a Scuzz-operated remote model service for this path.
+The direct Kimi chat provider uses the Settings or environment credential described above.
+Host-command detection stays later.
+
+Peer-to-peer networking is later work.
+Build it into the OS.
+Do not add a hosted relay or a remote model service for this network.
+The main use is sync across one user's devices.
+Encrypt the data before it leaves a device.
+Other uses are chat between users, sharing Scuzz programs, and sharing selected data.
+A share names its data.
+Do not sync every local file by default.
+
+The current review loop stays [Proposal review](#proposal-review).
+Order and open limits stay in [`vision.md`](vision.md) and [`gaps.md`](gaps.md).
 
 ### Tooling
 
@@ -75,6 +177,7 @@ One CLI. One typer. One formatter. One linter. One compiler. One evaluator. One 
 - **`scuzz.toml` is data** - package, path deps, `[ui]`, optional `[fuzz].score_floor`. No plugin DSL. Unknown keys rejected. `run --target` and `ide --target` take an explicit platform (`linux` / `macos` / `headless` / `android` / `ios`) and override `[ui].default_runtime`. A package without `[ui]` accepts only the host platform. No `scuzz add`. No git or registry deps. No library publishing. A hosted registry may never ship.
 - **Docs.** `scuzz docs` prints the technical manual from `examples/manual`. Kit rows come from `examples/compiler/src/Kits.scuzz`. App instructions stay in the manual. Do not add `guide.md`. `examples/docs` supplies the [Counter walkthrough](#counter-walkthrough). It uses live code and verification artifacts.
 - **Fingerprint** (incremental): miss -> rebuild. The compiler reads source modules in name order within each package. This order keeps seeded mutation sites stable across filesystems. Cache keys include the SHA-256 of the executing compiler. A compiler change invalidates live and verification artifacts. Each output directory owns its live and verification cache stamps. The runtime supplies this identity through the reserved SCUZZ_EXECUTABLE_SHA256 key in Sys.getenv. A host environment value cannot replace it. Simulation reads this key from its fake environment only. Native make stays quiet on success. Fail on the first missing tool with one install line.
+- **Build.** `scuzz build` emits LLVM IR and links the native executable. A fingerprint hit keeps the existing LLVM IR. `--full` forces emission and linking.
 - **`scuzz package`:** `--target` is linux, macos, android, ios, web, or all. linux and macos must match the host. Hardware device runs stay open ([`gaps.md`](gaps.md)).
 - **iOS local loop.** `scuzz devices` lists available iOS simulators. `scuzz run --target ios` selects or boots a simulator, builds and installs the app, and streams app output. `--device` selects an exact name or ID. `--watch` reloads Views after source changes. It preserves Signals. Manifest changes and the r command rebuild and restart. A build error or an incompatible capture preserves the running app. Restart resets app state. Host and simulator reload use the same capture checks. Native UI loops yield to the IO scheduler. IO tap handlers run as session-owned fibers. Session exit cancels their work. Native object caches shorten source rebuilds. A cold simulator boot waits up to seven minutes for data migration. A boot timeout shuts the simulator down and tries one more boot. The iOS viewport excludes safe areas and the docked keyboard. UIKit layout changes send shared resize events. Live records include viewport, keyboard, and lifecycle changes. Headless replays these events. Run `scuzz docs ios`.
 
@@ -176,7 +279,7 @@ These are the target design locks. Missing behavior stays in [`gaps.md`](gaps.md
 
   Use the pinned CPU archive when Linux has no usable Vulkan device. Use CPU inference when the backend reports no supported GPU. Offer one pinned model, Inkling 2 Mini. Choose its quant from total host memory. A host below 18 GiB uses the 2-bit quant UD-Q2_K_XL. A host with at least 18 GiB uses UD-Q3_K_XL. A host with at least 24 GiB uses UD-Q4_K_XL. A host with at least 32 GiB uses UD-Q8_K_XL. The files are the mainline GGUF builds in the pinned Hugging Face revision. The exact catalog lives in the [generation catalog](../examples/editor/generation/src/Models.scuzz). Do not accept arbitrary model names, repositories, files, or paths. Do not switch the model id automatically.
 
-  Linux and macOS host support use the same process contract. Record platform proof limits. Do not embed an inference engine in the compiler. There is no configurable remote inference endpoint or OpenAI API key.
+  Linux and macOS host support use the same process contract. Record platform proof limits. Do not embed an inference engine in the compiler. This generator has no configurable remote inference endpoint and no API key. The OS model policy is in [OS](#os).
 
 - **Resource use.** Expect generation to take minutes on CPU. Keep progress, elapsed time, cancellation, and review navigation available. Bound CPU threads, context, output, requests, and memory. Let llama.cpp fit GPU use to available device memory. Available host memory below the model budget plus 2 GiB gives a warning. It does not block setup or generation. Measure actual latency and quality on each supported backend.
 
@@ -192,7 +295,7 @@ These are the target design locks. Missing behavior stays in [`gaps.md`](gaps.md
 
 - **Owned inference.** Start one local inference process for the selected model. Bind private transport to loopback only. A protocol-compatible HTTP route can be an internal detail; it is not a user-configured endpoint. Stop owned inference on pause, model change, and session exit. Restart on resume from the same cached snapshot. Do not run a system service or terminate unrelated model processes.
 
-  No source or preference data goes to a remote inference service.
+  This owned process sends no source or preference data to a remote inference service.
 
 - **Generation input and output.** Supply the objective, frozen sources, allowed paths, fixed verification and scenario files, corpus inputs, recent feedback, and limits to the local model. Fit the prompt and output within the model context. Reject an oversized request instead of silently omitting source or constraints. Use the objective as a long-term direction. Request one small useful addition per candidate.
 
@@ -247,11 +350,11 @@ The product CLI is Scuzz (`examples/cli`). `scripts/bootstrap.sh` fetches the ne
 `Eval.scuzz` in `examples/compiler` evaluates a checked program. It is Scuzz. It is one module of the one compiler, not a second toolchain.
 
 - **Scope.** `scuzz eval` runs a package on the host. `scuzz fuzz` searches, mutates, and measures coverage on the evaluator. The [Counter walkthrough](#counter-walkthrough) compiles the evaluator to WebAssembly. IDE review uses the shared evaluator server and forked probes. `scuzz run` and `scuzz package` use compiled applications.
-- **Same meaning.** A program has one meaning. A difference between evaluator output and emitted output, other than speed, is a compiler bug or an evaluator bug. Hide internal signal storage from IO and UI probe timelines. Internal storage writes do not request a UI frame. Keep user signals visible. Build each UI row in the render scope of `View.each`. `scuzz fuzz` replays the corpus on the compiled binary after an evaluator campaign. A difference fails the campaign.
+- **Same meaning.** A program has one meaning. A difference between evaluator output and emitted output, other than speed, is a compiler bug or an evaluator bug. Hide internal signal storage from IO and UI probe timelines. Internal storage writes do not request a UI frame. Keep non-secret user signals visible. A text field on a hidden Signal omits its text and preedit from UI dumps. Build each UI row in the render scope of `View.each`. `scuzz fuzz` replays the corpus on the compiled binary after an evaluator campaign. A difference fails the campaign.
 - **Child failures.** Preserve a child's error value through `Fiber.join`. The evaluator stores the child result before it crosses the native fiber interface. A join returns the child value or propagates its error. The shared native scheduler supplies cancellation errors. Check String failures, file faults, and cancellation with exact native replay.
 - **Tap timing.** A tap closure on the evaluator host runs its synchronous part at the tap and submits the IO tail to the probe scheduler, as compiled emission does. A pure tap submits nothing. A callback error fails the probe even when the callback returns no IO. Under simulation `Sys.args` returns the fake argument list. It is empty without an override.
 - **Probe readiness.** A server reports readiness after it loads the program. The client allows 30 seconds for startup. Each probe response has a separate 1250-second wait. A failed source check reports its error before a request. The client keeps invalid-source status `3`. A failed startup clears the server. One idle type-checker probe on the evaluator takes 1041 seconds on Linux 6.12. An empty-script evaluator probe has a 1250-second deadline. A drive or UI script probe has a 20-second deadline. A compiled shell probe keeps a 20-second deadline.
-- **One scheduler.** The evaluator maps `IO` to native `IO`. It does not own a scheduler, fibers, fakes, faults, clocks, or timelines. TestRuntime, hermetic simulation, schedule seeds, and `Timeline` are shared with compiled programs. One probe path: the runtime registers setup, drivers, and claims as function pointers from emitted code or as closures from the evaluator (`Fuzz.*` kits) and runs both the same way. A corpus entry records the fiber picked at each contention step in `schedule_picks`. Retain every recorded choice. Keep replay storage separate from the schedule sampling bound. Error conversion does not add a scheduler choice. Replay follows the recorded picks. A recorded fiber that is not ready, or a run that outlasts its recorded picks, fails the probe as schedule drift. A probe env reaches the evaluator process under the `SCUZZ_EV_` prefix, so the toolchain itself runs live until `Fuzz.probe` starts.
+- **One scheduler.** The evaluator maps `IO` to native `IO`. It does not own a scheduler, fibers, fakes, faults, clocks, or timelines. TestRuntime, hermetic simulation, schedule seeds, and `Timeline` are shared with compiled programs. One probe path: the runtime registers setup, drivers, and claims as function pointers from emitted code or as closures from the evaluator (`Fuzz.*` kits) and runs both the same way. A UI file script paints one input, then lets other application fibers finish, then paints again. A clean paint after that yield still records the timeline. A corpus entry records the fiber picked at each contention step in `schedule_picks`. Retain every recorded choice. Keep replay storage separate from the schedule sampling bound. Error conversion does not add a scheduler choice. Replay follows the recorded picks. A recorded fiber that is not ready, or a run that outlasts its recorded picks, fails the probe as schedule drift. A probe env reaches the evaluator process under the `SCUZZ_EV_` prefix, so the toolchain itself runs live until `Fuzz.probe` starts.
 - **A scheduler step is one effect.** `pure`, `flatMap`, `handleError`, `attempt`, `ensure`, and loop entry run in the same step as the effect that follows them. A fiber yields at an effect, at a fork, or at a park. The evaluator wraps values in more `IO` nodes than emitted code, so this rule is what keeps the deterministic schedule the same on both engines. Under simulation one step runs at most 1000000 structural nodes; more fails the probe like a zero-delay loop does.
 - **Views are data at `Value`.** A `View.*` call evaluates to a description (`VView(kind, args)`) with its closures and signals inside. `Signal.*` calls are native signals. `Ui.run` hands the description to the host `Ref` the embedding program installs (`Eval.withHost`) and fails without one. The host converts the description to a native View. The compiler package links without the UI runtime. An IO package can evaluate UI code until mounting requires a UI host. Only a `[ui]` package can mount these values. Docs and the native probe host use the same mount package. A signal dump writes a View as its constructor kind and arguments. A child list stays one list argument. A function, signal, text value, image, or theme argument stays a handle. Native Headless and the evaluator write this same graph.
 - **One kit table.** `Kits.scuzz` is the one list of builtins. The evaluator dispatches by kit name. A kit without an evaluator case fails the compiler's own verification. Kits are native runtime calls in both engines.
@@ -321,7 +424,9 @@ Keep pure kits small. Signatures come from `scuzz docs kits`.
 
 | Kit | Behavior and limits |
 | --- | --- |
-| Clock | `iso8601` formats UTC from epoch milliseconds. `parse` returns `Option[Int]` for an ISO-8601 instant with seconds, an optional fraction of one to three digits, and `Z` or a fixed offset. Invalid text returns None. `zone` formats an offset in minutes east of UTC. Offsets range from -1080 to 1080. An invalid offset returns an empty string. Named time zones remain unsupported |
+| Clock | `iso8601` formats UTC from epoch milliseconds. `parse` returns `Option[Int]` for an ISO-8601 instant with seconds, an optional fraction of one to three digits, and `Z` or a fixed offset. Invalid text returns None. `zone` formats an offset in minutes east of UTC. Offsets range from -1080 to 1080. An invalid offset returns an empty string. `year`, `month`, `day`, `dayOfWeek`, `addDays`, and `formatDate` read UTC civil dates from epoch milliseconds. `dayOfWeek` is 0 for Sunday through 6 for Saturday. `addDays` returns the original instant when the result does not fit in a signed 64-bit integer. `formatDate` writes `YYYY-MM-DD`. Named time zones remain unsupported |
+| Float | `fromInt` and `toInt` convert between Int and Float. `abs`, `min`, and `max` keep Float values. `round` returns the nearest Int and rounds halves away from zero. `toStr` uses the same text as `Str.fromFloat`. `parse` returns `Result[String, Float]`. `format` writes a fixed decimal count from 0 through 6. An invalid decimal count returns an empty string |
+| Store | `get`, `set`, and `delete` keep string keys and values in `.scuzz/store.json`. A missing key returns an empty string. An empty key fails. Simulation uses the fake filesystem |
 | String patterns | Use POSIX ERE on UTF-8 bytes. `matches` checks the complete string. `capture` returns the first complete match and its groups. An empty list means no match or an invalid pattern. `replaceMatch` replaces the first match with literal text. It does not expand backreferences. An empty pattern copies the input |
 | Hash | Software SHA-256 and HMAC-SHA-256 return lowercase hex of UTF-8 bytes. `constantTimeEqual` compares equal-length byte strings without an early exit. Length is public. Do not add other digests or an OpenSSL dependency |
 | Hex | Encode UTF-8 bytes as lowercase hex. Decode reverses this. An odd length or invalid digit returns an empty string |
@@ -514,7 +619,9 @@ Locks (not an API catalog - run `scuzz docs language` and `scuzz docs kits`):
 
 Expression-only dialect. **`for` is the kernel binder**. `=` aliases a pure value. `<-` sequences an effect. No `val`. No `var`. No statement blocks. `{ case ... }` is a lambda, not a block. Surface sugar elaborates to a small core.
 
-Scala **nouns**, Rust/Cargo **verbs**. No JVM packages. Direction: payload **enums** / **`record`** + thin **traits**. Monomorphize generics early. No classes. Path deps remain the unit of reuse. Do not add a package registry. Details: run `scuzz docs language`. Keep/cut: [`compatibility.md`](compatibility.md).
+Repair rewrites generated tool source into this dialect before check. The rewrite covers an `if` condition without parentheses, the keyword `then`, a `record` keyword in expression position, a colon in a named field, `String.fromInt`, a `toString` call, and `+` after a string literal. It also drops `val`, `var`, semicolons, and line comments. It renames `List.length`, `List.size`, `String.trim`, `String.length`, `View.label`, `View.hstack`, and `View.vstack`. It rewrites `filter`, `append`, `isEmpty`, `reverse`, `trim`, `toLowerCase`, and `toUpperCase` calls into prefix kit calls. It inserts a missing record when every constructor field has a literal type. It rewrites a `let` binding in a brace block into a `for` expression. It rewrites a pipe into a call and renames `List.fold` to `List.foldLeft`. The rewrite does not delete a definition. A remaining diagnostic sends that diagnostic and its source line to one local model request. The request returns one replacement line. The repair repeats for at most four diagnostics. Keep a line only when later check accepts the file and the line keeps the quoted text. The parser does not accept these foreign spellings. An edit request returns one JSON object with summary and source. Repair runs on that source before check. A checked edit writes a Headless package when an output path is set.
+
+Scala **nouns**, Rust/Cargo **verbs**. No JVM packages. Scala Native is not a dependency. Direction: payload **enums** / **`record`** + thin **traits**. Monomorphize generics early. No classes. Path deps remain the unit of reuse. Do not add a package registry. Details: run `scuzz docs language`. Keep/cut: [`compatibility.md`](compatibility.md).
 
 ## Verification posture
 
@@ -558,7 +665,7 @@ An exhaustive application check must retain every scheduler choice for exact rep
 
   GPU pixels stay within a channel tolerance of `sk_sw`.
 
-- **ASan replay.** `scuzz fuzz --asan` replays the corpus (`--iterations 0`) or one `--replay` file on the compiled binary under AddressSanitizer. Leak and use-after-free reports fail the probe. Search and mutation stay off. A `[ui]` package links sanitized runtime, portable software paint, and native embedder archives on Headless. Prebuilt Skia and GPU backends stay outside this path. Linux ASan probes skip the 512 MiB virtual memory limit because AddressSanitizer needs a large virtual address space.
+- **ASan replay.** `scuzz fuzz --asan` replays the corpus (`--iterations 0`) or one `--replay` file on the compiled binary under AddressSanitizer. Leak and use-after-free reports fail the probe. Darwin disables leak detection because its ASan runtime does not support it. Search and mutation stay off. A `[ui]` package links sanitized runtime, portable software paint, and native embedder archives on Headless. Prebuilt Skia and GPU backends stay outside this path. Linux ASan probes skip the 512 MiB virtual memory limit because AddressSanitizer needs a large virtual address space.
 
 - **Behavioral diff.** `scuzz diff [REV] [PATH]` compares a git revision with the working tree. `REV` defaults to `HEAD`. The CLI is the only caller of `git`. It checks out `REV` in a detached worktree under `build/delta/`. The same compiler builds both sides into `build/delta/a` and `build/delta/b`. Both sides run hermetically under TestRuntime.
 
@@ -568,7 +675,7 @@ An exhaustive application check must retain every scheduler choice for exact rep
 
   The exit code is 1 only for a regression.
 
-- **Probe limits.** One idle type-checker probe on the evaluator takes 1041 seconds on Linux 6.12. An empty-script evaluator probe has a 1250-second deadline. A drive or UI script probe has a 20-second deadline. A compiled shell probe has a 20-second deadline. Linux probes also have a 512 MiB virtual memory limit. Darwin has no `RLIMIT_AS`. `--asan` skips the Linux virtual memory limit. Simulation stops after 1000000 scheduler steps per IO run. A limit failure fails the probe. Process cancellation kills the shell and its process group. The iOS console runs as the owned child.
+- **Probe limits.** `SCUZZ_REJECTION_DELAY_MS` delays rejection evidence by 0 through 30000 milliseconds for deadline checks. `SCUZZ_RUN_DELAY_MS` applies the same bound when a TestRuntime workload probe starts. One idle type-checker probe on the evaluator takes 1041 seconds on Linux 6.12. An empty-script evaluator probe has a 1250-second deadline. A drive or UI script probe has a 20-second deadline. A compiled shell probe has a 20-second deadline. Linux probes also have a 512 MiB virtual memory limit. Darwin has no `RLIMIT_AS`. `--asan` skips the Linux virtual memory limit. Simulation stops after 1000000 scheduler steps per IO run. A limit failure fails the probe. Process cancellation kills the shell and its process group. The iOS console runs as the owned child.
 
   Its cleanup trap stops the simulator app. `Sys.kill` discards unread child output. The runtime keeps the child slot until it collects the exit status.
 
@@ -715,6 +822,10 @@ Pinned Noto fonts supply fallback for Arabic, Devanagari, Thai, and Simplified C
 Font selection keeps source clusters together. Text line boxes contain fallback marks.
 Web packages include the same fonts. Font loading updates layout and keeps input state.
 Text fields track leading and trailing caret affinity at bidirectional run boundaries for paint, pointer input, and visual arrow movement.
+Use `View.onSubmit(field, action)` on a text field.
+Enter runs that action.
+The field stays one line.
+Enter on a text field without that action does not change its text.
 Other contextual scripts and mark placement across font changes remain open.
 Software and OpenGL use the same font selection, script runs, clusters, and carets.
 They rasterize HarfBuzz glyph outlines inside the visible clip.

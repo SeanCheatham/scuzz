@@ -1,0 +1,65 @@
+record Secret private(cell: Signal[String])
+
+def secret(): Secret =
+  Secret(Signal.makeN("$mirror", ""))
+
+def secretText(value: Secret): String =
+  Signal.get(value.cell)
+
+def credentialText(entered: String, configured: String): String =
+  for {
+    direct = Str.trim(entered)
+    inherited = Str.trim(configured)
+  } yield if (direct == "") inherited else direct
+
+def secretField(value: Secret, hint: String): View =
+  View.textField(value.cell, hint)
+
+def endpoint(): String =
+  "https://api.kimi.ai/coding/v1/messages"
+
+private def field(j: Json, key: String): Json =
+  List.head(Json.get(j, key)) match {
+    case Option.Some(value) => value
+    case Option.None => Json.Null()
+  }
+
+private def contentBlock(j: Json): String =
+  if (Json.getStr(j, "type", "") == "text") Json.getStr(j, "text", "") else ""
+
+def parseReply(raw: String): Result[String, String] =
+  Json.parse(raw) match {
+    case Result.Err(_) => Result.Err("Kimi returned invalid JSON")
+    case Result.Ok(j) => for {
+  text = Str.trim(List.join(List.map(Json.arr(field(j, "content")), contentBlock), ""))
+} yield if (text == "") Result.Err("Kimi returned no text") else Result.Ok(text)
+  }
+
+private def message(item: (String, String)): Json =
+  Json.Obj([("role", Json.Str(if (item._1 == "you") "user" else "assistant")), ("content", Json.Str(item._2))])
+
+private def request(history: List[(String, String)]): Json =
+  Json.Obj([("model", Json.Str("kimi-for-coding")), ("max_tokens", Json.Int(1024)), ("system", Json.Str("Reply to the user. Use short sentences. The Tools screen creates checked Scuzz tools.")), ("messages", Json.Arr(List.map(List.takeRight(history, 16), message)))])
+
+private def jsonText(j: Json): String =
+  Json.stringify(j) match {
+    case Result.Ok(text) => text
+    case Result.Err(error) => error
+  }
+
+private def headers(key: String): Map[String, String] =
+  Map.set(Map.set(Map.set(Map.set(Map.set(Map.empty(), "x-api-key", key), "anthropic-version", "2023-06-01"), "Content-Type", "application/json"), "User-Agent", "Scuzz"), "Prefer", "wait=120")
+
+def chatReply(key: Secret, history: List[(String, String)]): IO[String] =
+  for {
+    configured <- Sys.getenv("KIMI_API_KEY")
+    text = credentialText(secretText(key), configured)
+    _ <- if (text == "") IO.fail("Enter a Kimi API key in Settings or set KIMI_API_KEY.") else IO.pure(())
+    response <- IO.timeout(130000, Net.httpPost(endpoint(), headers(text), jsonText(request(history))))
+    _ <- if (response._1 >= 200 && response._1 < 300) IO.pure(()) else IO.fail(Str.concat("Kimi request failed with HTTP ", Str.fromInt(response._1)))
+    reply <- parseReply(response._3) match {
+  case Result.Ok(value) => IO.pure(value)
+  case Result.Err(error) => IO.fail(error)
+}
+  } yield reply
+

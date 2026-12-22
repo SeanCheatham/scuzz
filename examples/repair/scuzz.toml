@@ -1,0 +1,7 @@
+[package]
+name = "repair"
+version = "0.1.0"
+description = "Rewrite generated tool source, then repair one remaining line"
+
+[dependencies]
+compiler = { path = "../compiler" }

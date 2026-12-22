@@ -52,7 +52,7 @@ def isOracle(f: String): Bool =
   f == "Property.check" || f == "Property.assert" || f == "Property.force"
 
 def isHandler(f: String): Bool =
-  f == "View.button" || f == "View.iconButton" || f == "View.fab" || f == "View.outlinedButton" || f == "View.textButton" || f == "View.actionChip" || f == "View.onSecondary"
+  f == "View.button" || f == "View.iconButton" || f == "View.fab" || f == "View.outlinedButton" || f == "View.textButton" || f == "View.actionChip" || f == "View.onSecondary" || f == "View.onSubmit"
 
 def flipRel(op: String): String =
   if (op == "==") "!=" else if (op == "!=") "==" else if (op == "<") ">=" else if (op == "<=") ">" else if (op == ">") "<=" else if (op == ">=") "<" else if (op == "&&") "||" else if (op == "||") "&&" else ""

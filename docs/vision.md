@@ -1,10 +1,46 @@
-# Scuzz Lang vision
+# Scuzz vision
 
 Open work and implementation order. Design locks: [`philosophy.md`](philosophy.md). Ranked gaps: [`gaps.md`](gaps.md). Platforms and toolchain: [`compatibility.md`](compatibility.md). Next slice and later tune work: [`optimization.md`](optimization.md).
 
 Edit this file when the order changes. Remove completed work. Keep only the next slice in `plans.md`.
 
-## Next: useful development
+## Product direction
+
+Scuzz is one language and one OS application.
+Agents write the language.
+The OS generates tools and experiences in Scuzz for a human user.
+The user and the OS create each tool together.
+The user directs the job, tries the result, and accepts or refuses the behavior.
+The first OS interface is a chat window.
+The interface can change.
+A local model is the default generator.
+Chat Settings can select Kimi with a session API key.
+An empty Settings key uses `KIMI_API_KEY` from the process environment.
+Install the OS on a machine that can run that model.
+A detected host command can run headlessly only when its provider's terms permit that use.
+Peer-to-peer networking is later.
+The main network use is encrypted sync across one user's devices.
+Users can also chat with other users, share Scuzz programs, and share selected data.
+Locks: [`philosophy.md`](philosophy.md#os).
+
+The chat window is `examples/os`.
+CI checks that package, runs it on Headless, and replays its corpus.
+It keeps messages on Headless and Desktop.
+The macOS window can enter full screen.
+Enter sends the current message.
+The pinned local model is the default provider.
+The session does not download model weights by itself.
+The Tools screen creates one single-file UI tool with the pinned local model.
+Scuzz checks and runs each candidate on Headless before Open becomes available.
+The user can open, accept, reject, or revise the tool.
+The real local-model proof covers creation, use, and revision of one checked tool.
+A live session restores the accepted tool and its Store data.
+Hold host-command detection.
+Start the peer network after the host-command path works.
+The measured developer session remains open.
+It does not block the OS tool session.
+
+## Open: useful development
 
 One idle type-checker probe on the evaluator takes 1041 seconds on Linux 6.12. The empty-script evaluator deadline is 1250 seconds. A drive or UI script probe keeps a 20-second deadline. A compiled shell probe keeps a 20-second deadline. Startup keeps a 30-second deadline. Detail: [`optimization.md`](optimization.md#type-checker-evaluation-cost).
 
@@ -237,7 +273,7 @@ Measure changes that affect compile time and parity.
 Standard kits follow when an ordinary program or this review loop needs them.
 Ranked work: [`gaps.md`](gaps.md).
 
-Do not start FFI, a registry, plugins, provider SDKs, a remote generator service, Tailscale or external relay tunnels, model training, physical-device packaging, or `*.scuzz_tune`.
+Do not start FFI, a registry, plugins, provider SDKs, a remote generator service, Tailscale or external relay tunnels, peer-to-peer sync, model training, physical-device packaging, or `*.scuzz_tune`.
 Keep one pinned llama.cpp release and one model format.
 Use Metal on Apple Silicon and Vulkan on Linux when a supported GPU is available.
 Fall back to CPU inference when the platform backend or GPU is unavailable.
@@ -246,10 +282,37 @@ Do not add pixel preview infrastructure, semantic timeline alignment, social acc
 Keep keyboard and shared Headless input as peers.
 Native file dialogs, menus, multi-window, debugger, and general editor expansion stay later.
 
+## Active arc: OS tool generation
+
+The chat window keeps messages.
+Enter sends the current message.
+The pinned local model is the default provider.
+The session does not download model weights by itself.
+The Tools screen creates one checked single-file UI tool.
+A finite Headless run gates Open.
+The user can open, accept, reject, or revise the tool.
+A live session restores one accepted tool and its Store data.
+Host-command detection stays later. The peer network stays later.
+The first generation session is a local chat on a machine that can run a local model.
+The user and the OS create one tool in that session.
+The user tries the tool and continues from that result.
+The tool is checked Scuzz.
+A local model generates it.
+Hold host-command detection.
+Run a detected command only when its provider's terms permit headless use.
+Keep the local model as the default.
+Peer networking stays after that local path works.
+Encrypt sync data before it leaves a device.
+The main sync use is one user and several devices.
+Later peer uses are chat between users, shared Scuzz programs, and selected data.
+Do not add an unencrypted sync path, a hosted relay, a provider SDK, or a Scuzz-operated remote model service for this arc.
+The direct Kimi chat provider uses the Settings key or `KIMI_API_KEY`.
+
 ## Risks
 
 | Risk | Required control |
 | --- | --- |
+| A Kimi API key enters a session dump | Keep the Settings key in a hidden Signal. Use the environment value only for authentication. Redact field text and preedit |
 | A blind control selects an unseen state | Select a lane by fixed card identity |
 | Acceptance writes bytes other than those reviewed | Freeze inputs and revalidate before writing |
 | An offline mobile acceptance targets an outdated baseline | Require the expected baseline hash on `accept` and return `stale` without changing files |
@@ -271,3 +334,10 @@ Native file dialogs, menus, multi-window, debugger, and general editor expansion
 | A quick choice does not reflect a useful preference | Measure retention and obtain human evidence |
 | Evaluator and emitted behavior differ | Shared witness replay; preserve parity failures |
 | Review cost makes the loop unusable | Measure readiness separately from cached navigation |
+| A chat reply runs unchecked Scuzz | Check the program before the OS runs it |
+| A host command sends data against its terms | Check the provider terms before launch. Skip the command when the terms do not permit headless use. Record the command and the decision |
+| A host command replaces the local model without notice | Keep the local model as the default. Record which generator ran |
+| Sync sends private data in the clear | Encrypt data before it leaves the device |
+| Sync copies every local file | Share only selected data |
+| A relay can read user data | Keep peer delivery inside the OS. Do not add a hosted relay for this arc |
+| The chat window becomes the only interface | Keep the interface replaceable |

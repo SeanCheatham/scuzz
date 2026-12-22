@@ -71,7 +71,7 @@ def lsp_format_edits(root, source):
     raise AssertionError('missing formatting response')
 
 with tempfile.TemporaryDirectory(prefix='scuzz-project-check-') as directory:
-    root = Path(directory)
+    root = Path(directory).resolve()
     (root / 'src').mkdir()
     manifest = root / 'scuzz.toml'
     source_file = root / 'src/Main.scuzz'
@@ -302,7 +302,7 @@ def lsp_session(root, messages):
     return out
 
 with tempfile.TemporaryDirectory(prefix='scuzz-lsp-editor-') as directory:
-    ws = Path(directory)
+    ws = Path(directory).resolve()
     (ws / 'src').mkdir()
     (ws / 'dep/src').mkdir(parents=True)
     (ws / 'scuzz.toml').write_text('[package]\nname="lsp-ws"\n[dependencies]\ndep={path="dep"}\n')
@@ -662,7 +662,7 @@ def array(texts):
     return '[' + ', '.join(f'Hex.decode("{text.encode().hex()}")' for text in texts) + ']'
 
 with tempfile.TemporaryDirectory(prefix='scuzz-input-') as directory:
-    root = Path(directory)
+    root = Path(directory).resolve()
     (root / 'src').mkdir()
     (root / 'scuzz.toml').write_text('[package]\nname="input"\nversion="0.1.0"\n[fuzz]\nscore_floor=0\n')
     shutil.copy('examples/kernel/src/Input.scuzz', root / 'src/Input.scuzz')
@@ -929,7 +929,7 @@ def valid(path):
     return bool(path) and all(ord(c) >= 32 and ord(c) != 127 and c not in '\\:' for c in path) and all(part not in ('', '.', '..') for part in path.split('/'))
 expected = ['true' if valid(path) else 'false' for path in inputs]
 with tempfile.TemporaryDirectory(prefix='scuzz-validated-path-') as directory:
-    root = Path(directory)
+    root = Path(directory).resolve()
     (root / 'src').mkdir()
     (root / 'scuzz.toml').write_text('[package]\nname="validated-path"\n')
     (root / 'src/Proposal.scuzz').write_text(source)
@@ -991,7 +991,7 @@ def model(a, b):
     return f'{wrapped},{r}'
 
 with tempfile.TemporaryDirectory(prefix='scuzz-arithmetic-') as directory:
-    root = Path(directory)
+    root = Path(directory).resolve()
     (root / 'src').mkdir()
     (root / 'scuzz.toml').write_text('[package]\nname="arithmetic"\n')
     shutil.copy('examples/kernel/src/Input.scuzz', root / 'src/Input.scuzz')
@@ -1074,9 +1074,9 @@ import tempfile
 repo = Path.cwd()
 cli = Path(os.environ.get('SCUZZ', 'examples/cli/build/cli')).resolve()
 with tempfile.TemporaryDirectory(prefix='scuzz-json-large-') as directory:
-    root = Path(directory)
+    root = Path(directory).resolve()
     (root / 'src').mkdir()
-    dependency = os.path.relpath(repo / 'examples/compiler', root)
+    dependency = str(repo / 'examples/compiler')
     (root / 'scuzz.toml').write_text('[package]\nname="json-large"\n[dependencies]\ncompiler={path="' + dependency + '"}\n')
     (root / 'src/Main.scuzz').write_text('@main def main: IO[Unit] =\n  Fs.read("input").flatMap(s => IO.println(Check.jsonStr(s)))\n')
     unit = 'prefix "\\\t\n\r' + ''.join(chr(i) for i in range(32)) + 'éλ🙂 suffix\n'
@@ -1119,7 +1119,7 @@ def command(args, ok=True, env=None):
     return result
 
 with tempfile.TemporaryDirectory(prefix='scuzz-result-') as directory:
-    root = Path(directory)
+    root = Path(directory).resolve()
     (root / 'src').mkdir()
     (root / 'scuzz.toml').write_text('[package]\nname="result"\nversion="0.1.0"\n[fuzz]\nscore_floor=0\n')
     shutil.copy('examples/kernel/src/Input.scuzz', root / 'src/Input.scuzz')
@@ -1701,6 +1701,16 @@ grep -q "parse-leap:none" /tmp/io.out
 grep -q "parse-frac:100" /tmp/io.out
 grep -q "parse-plain:1000" /tmp/io.out
 grep -q "parse-y0:-62167219200000" /tmp/io.out
+grep -q "date:1970-01-01" /tmp/io.out
+grep -q "year:1970" /tmp/io.out
+grep -q "dow:4" /tmp/io.out
+grep -q "add:1970-01-02" /tmp/io.out
+grep -q "fabs:1.5" /tmp/io.out
+grep -q "fround:2" /tmp/io.out
+grep -q "fparse:1.5" /tmp/io.out
+grep -q "ffmt:1.50" /tmp/io.out
+grep -q "store:walk" /tmp/io.out
+grep -q "store-miss:empty" /tmp/io.out
 grep -q "re:hit" /tmp/io.out
 grep -q "re-miss:miss" /tmp/io.out
 grep -q "re-bad:miss" /tmp/io.out
@@ -1730,6 +1740,16 @@ grep -q "parse:0" /tmp/io-test.out
 grep -q "zone:1970-01-01T05:30:00.000+05:30" /tmp/io-test.out
 grep -q "parse-bad:none" /tmp/io-test.out
 grep -q "parse-y0:-62167219200000" /tmp/io-test.out
+grep -q "date:1970-01-01" /tmp/io-test.out
+grep -q "year:1970" /tmp/io-test.out
+grep -q "dow:4" /tmp/io-test.out
+grep -q "add:1970-01-02" /tmp/io-test.out
+grep -q "fabs:1.5" /tmp/io-test.out
+grep -q "fround:2" /tmp/io-test.out
+grep -q "fparse:1.5" /tmp/io-test.out
+grep -q "ffmt:1.50" /tmp/io-test.out
+grep -q "store:walk" /tmp/io-test.out
+grep -q "store-miss:empty" /tmp/io-test.out
 grep -q "re:hit" /tmp/io-test.out
 grep -q "re-miss:miss" /tmp/io-test.out
 grep -q "re-bad:miss" /tmp/io-test.out
@@ -2159,6 +2179,7 @@ with tempfile.TemporaryDirectory(prefix="scuzz-probe-memory-") as tmp:
     assert b"fuzz live graph failed" in output, output.decode()
     assert resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss < 524288
 PYMEM
+rm -f examples/kernel/build/kernel
 "$SCUZZ" build examples/kernel
 "$SCUZZ" build examples/kernel 2>&1 | tee /tmp/incr.out
 if grep -q "^ok$" /tmp/incr.out; then echo "fingerprint hit should not rebuild" && exit 1; fi

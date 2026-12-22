@@ -695,17 +695,18 @@ int sz_ui_session_write_dump(SzUiSession *session, const char *path) {
   field_target = (session && session->root) ? sz_view_edit_target(session->root)
                                             : NULL;
   for (i = 0; i < n_fields; i++) {
+    int secret = sz_view_text_field_is_secret(fields[i]);
     const char *pre = sz_view_text_field_preedit(fields[i]);
     fprintf(f, "%s{\"i\":%d,\"target\":%s,\"label\":", i ? "," : "", i,
             fields[i] == field_target ? "true" : "false");
     fputs_json_str(f, sz_view_a11y_label(fields[i]));
     fputs(",\"value\":", f);
-    fputs_json_str(f, sz_view_text_field_value(fields[i]));
+    fputs_json_str(f, secret ? "" : sz_view_text_field_value(fields[i]));
     fprintf(f, ",\"caret\":%d,\"sel_start\":%d,\"sel_end\":%d,\"preedit\":",
             sz_view_text_field_caret(fields[i]),
             sz_view_text_field_sel_start(fields[i]),
             sz_view_text_field_sel_end(fields[i]));
-    fputs_json_str(f, pre ? pre : "");
+    fputs_json_str(f, !secret && pre ? pre : "");
     fputc('}', f);
   }
   fputs("],\"editors\":[", f);
@@ -1485,10 +1486,12 @@ static void session_set_clipboard(SzUiSession *session, const char *text) {
   session->clipboard = sz_strdup(text ? text : "");
 }
 
-static void clipboard_os_set(const char *text) {
-  if (sz_embedder_available())
+static void clipboard_os_set(SzUiSession *session, const char *text) {
+  if (!session)
+    return;
+  if (session->cfg.kind == SZ_UI_RUNTIME_DESKTOP && sz_embedder_available())
     (void)sz_embedder_clipboard_set(text ? text : "");
-  if (sz_mobile_available())
+  if (session->cfg.kind == SZ_UI_RUNTIME_MOBILE && sz_mobile_available())
     (void)sz_mobile_clipboard_set(text ? text : "");
 }
 
@@ -1496,9 +1499,9 @@ static void clipboard_os_pull(SzUiSession *session) {
   char *os = NULL;
   if (!session)
     return;
-  if (sz_embedder_available())
+  if (session->cfg.kind == SZ_UI_RUNTIME_DESKTOP && sz_embedder_available())
     os = sz_embedder_clipboard_get();
-  if (!os && sz_mobile_available())
+  if (!os && session->cfg.kind == SZ_UI_RUNTIME_MOBILE && sz_mobile_available())
     os = sz_mobile_clipboard_get();
   if (os) {
     session_set_clipboard(session, os);
@@ -1763,9 +1766,23 @@ int sz_ui_pump_sync(SzUiSession *session) {
   pthread_mutex_unlock(&session->bridge_lock);
   if (need_dump) record_painted_pump(session);
   if (!need_dump) {
+    int recorded = 0;
     session->pumps += 1;
+    /* A clean paint still records file writes from the previous input. */
+    if (sz_ui_script_pending() && sz_testrt_oracles_armed() &&
+        (sz_property_session_armed() || getenv("SCUZZ_TIMELINE_DUMP")) &&
+        sz_timeline_idle_needs_record()) {
+      if (session->root) {
+        SzString *views = sz_view_a11y_dump(session->root);
+        sz_property_stash_a11y(sz_string_cstr(views));
+        sz_string_free(views);
+      }
+      sz_property_stash_last_hit(NULL);
+      sz_property_session_step();
+      recorded = 1;
+    }
     if (sz_testrt_oracles_armed()) {
-      if (sz_io_ui_pending()) sz_testrt_ui_idle_reset();
+      if (recorded || sz_io_ui_pending()) sz_testrt_ui_idle_reset();
       else {
         sz_testrt_ui_idle_check();
         sz_testrt_ui_idle_snapshot();
@@ -2420,7 +2437,7 @@ int sz_ui_session_copy(SzUiSession *session) {
   sel = field_sel_dup(target);
   if (sel[0]) {
     session_set_clipboard(session, sel);
-    clipboard_os_set(sel);
+    clipboard_os_set(session, sel);
   }
   sz_free(sel);
   session_mark_dirty(session);
@@ -2465,7 +2482,7 @@ int sz_ui_session_paste(SzUiSession *session, const char *text) {
     return 0;
   if (text && text[0]) {
     session_set_clipboard(session, text);
-    clipboard_os_set(text);
+    clipboard_os_set(session, text);
   } else
     clipboard_os_pull(session);
   payload = session->clipboard ? session->clipboard : "";

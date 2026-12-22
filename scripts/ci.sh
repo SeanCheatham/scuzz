@@ -85,7 +85,7 @@ Slices (same names as ci.yml where one step maps to one slice):
   fixedpoint      LLVM IR fixed-point
   kernel          ./scripts/ci-kernel.sh
   package         release tarball + install smoke
-  ui              headless counter/studio/editor + fuzz --iterations 0
+  ui              headless counter/studio/os/editor + fuzz --iterations 0
   ui-test         corpus-only fuzz for counter/studio/editor
   gpu             GPU presenter (needs xvfb)
   differential    skia vs sk_sw vs gpu dumps (needs xvfb)
@@ -309,7 +309,7 @@ slice_asan() {
     nm "$ar_path" | grep '__asan_' >/dev/null
   done
   local pkg slug
-  for pkg in examples/counter examples/ide-mobile examples/studio; do
+  for pkg in examples/counter examples/ide-mobile examples/studio examples/os; do
     slug="${pkg#examples/}"
     if ! "$SCUZZ" fuzz --asan --iterations 0 "$pkg" | tee "/tmp/scuzz-ui-asan-$slug.log"; then
       echo "$pkg: ASan corpus replay failed" >&2
@@ -325,7 +325,7 @@ slice_asan() {
   python3 - <<'PY_UI_ASAN_FUZZ'
 import json
 from pathlib import Path
-for pkg in ("counter", "ide-mobile", "studio"):
+for pkg in ("counter", "ide-mobile", "studio", "os"):
     summary = json.loads(Path(f"examples/{pkg}/build/fuzz/summary.json").read_text())
     assert summary["v"] == 1 and summary["kind"] == "fuzz", summary
     assert summary["status"] == "passed" and summary["fuzz"]["ok"] is True, summary
@@ -920,7 +920,7 @@ import os
 import pathlib
 import sys
 root, target = map(pathlib.Path, sys.argv[1:])
-compiler = os.path.relpath(root / 'examples/compiler', target)
+compiler = str(root / 'examples/compiler')
 (target / 'scuzz.toml').write_text('[package]\nname="compiler-cases"\n[dependencies]\ncompiler={path="' + compiler + '"}\n')
 PY_GENERATOR
   mkdir -p "$cases_dir/selector/src"
@@ -1223,6 +1223,11 @@ PY_MOTION
   "$SCUZZ" run --target headless --exec "" examples/ide-mobile
   test -f examples/ide-mobile/build/snapshot.png
   "$SCUZZ" fuzz --iterations 0 examples/ide-mobile
+  "$SCUZZ" check examples/repair
+  "$SCUZZ" check examples/os
+  "$SCUZZ" run --target headless --exec "" examples/os
+  test -f examples/os/build/snapshot.png
+  "$SCUZZ" fuzz --iterations 0 examples/os
   "$SCUZZ" check examples/layout
   "$SCUZZ" fuzz --iterations 16 examples/layout
   prove_evaluator_replay layout
@@ -1889,7 +1894,7 @@ def free_port():
 root = pathlib.Path(tempfile.mkdtemp(prefix='scuzz-gate3-command-live-')).resolve()
 generation = root / 'generation'
 shutil.copytree(repo / 'examples/editor/generation', generation, ignore=shutil.ignore_patterns('build'))
-(generation / 'scuzz.toml').write_text('[package]\nname="generation"\n[dependencies]\ncompiler={path="' + os.path.relpath(repo / 'examples/compiler', generation) + '"}\n')
+(generation / 'scuzz.toml').write_text('[package]\nname="generation"\n[dependencies]\ncompiler={path="' + str(repo / 'examples/compiler') + '"}\n')
 server = b'''#!/usr/bin/env python3
 import http.server,json,os,pathlib,sys,time
 if '--version' in sys.argv:
@@ -2037,11 +2042,17 @@ finally:
 PYGENCOMMAND
   # Live choices select the displayed lane and retain complete local evidence.
   python3 - <<'PYDECK'
-import hashlib, json, os, subprocess, time
+import hashlib, json, os, shutil, subprocess, time
 from pathlib import Path
 repo = Path.cwd()
 root = (repo / "scratchpad/review").resolve()
+shutil.rmtree(root / ".scuzz/ide", ignore_errors=True)
+shutil.rmtree(root / "build/ide", ignore_errors=True)
+shutil.rmtree(root / "build/proposals/p1", ignore_errors=True)
 src = (root / "src/Main.scuzz").read_text()
+if '"Counter app"' in src:
+    src = src.replace('"Counter app"', '"Counter"', 1)
+    (root / "src/Main.scuzz").write_text(src)
 prop = src.replace('"Counter"', '"Counter app"', 1)
 d = root / "build/proposals/p1"
 stage = root / "build/p1.stage"
@@ -2054,10 +2065,12 @@ records = [{"path": "src/" + p.name, "content": p.read_text()} for p in sorted((
 baseline = hashlib.sha256(json.dumps(records, ensure_ascii=False, separators=(',', ':')).encode()).hexdigest()
 
 ops = {"v": 1, "kind": "inject", "events": [{"op": "tap", "id": "button:Start"}]}
-path = root / "ops-deck.json"
-path.write_text(json.dumps(ops))
+script = root / "ops-deck.json"
+path = root / "ops-deck-live.json"
+script.write_text(json.dumps(ops))
+path.unlink(missing_ok=True)
 (root / "deck-debug.json").unlink(missing_ok=True)
-env = dict(os.environ, SCUZZ_HOME=str(repo), SCUZZ_UI_RUNTIME="headless", SCUZZ_UI_WIDTH="960", SCUZZ_UI_HEIGHT="560", SCUZZ_UI_SERVE="1", SCUZZ_LIVE_FRAMES="15000", SCUZZ_UI_SCRIPT=str(path), SCUZZ_UI_INJECT=str(path), SCUZZ_UI_DEBUG_DUMP=str(root / "deck-debug.json"))
+env = dict(os.environ, SCUZZ_HOME=str(repo), SCUZZ_UI_RUNTIME="headless", SCUZZ_UI_WIDTH="960", SCUZZ_UI_HEIGHT="560", SCUZZ_UI_SERVE="1", SCUZZ_LIVE_FRAMES="15000", SCUZZ_UI_SCRIPT=str(script), SCUZZ_UI_INJECT=str(path), SCUZZ_UI_DEBUG_DUMP=str(root / "deck-debug.json"))
 with open(root / "deck-live.log", "w") as log:
     proc = subprocess.Popen([str(repo / "examples/editor/build/editor")], cwd=root, env=env, stdout=log, stderr=log)
     def await_state(predicate):
@@ -4548,7 +4561,7 @@ if name == 'tyck':
     (target / 'work').mkdir()
     (target / 'scuzz.toml').write_text(
         '[package]\nname="signal-parity"\n[dependencies]\ncompiler={path="' +
-        os.path.relpath(repo / 'examples/compiler', target) + '"}\n')
+        str(repo / 'examples/compiler') + '"}\n')
     (target / 'src/Main.scuzz').write_text('''def signals(): Bool =
   for {
     count = Signal.makeN("count", 4)
@@ -4856,7 +4869,7 @@ with tempfile.TemporaryDirectory(prefix='scuzz-probe-startup-') as directory:
     console.write_text("trap 'printf stopped > \"$2/stopped\"; exit 0' TERM\nprintf '%s' \"$$\" > \"$2/owner\"\nwhile :; do sleep .01; done\n")
     (target / 'scuzz.toml').write_text(
         '[package]\nname="probe-startup"\n[dependencies]\ncompiler={path="' +
-        os.path.relpath(repo / 'examples/compiler', target) + '"}\n')
+        str(repo / 'examples/compiler') + '"}\n')
     (target / 'src/Main.scuzz').write_text('''import Drive.FuzzJob
 import Parse.En
 
@@ -4986,7 +4999,7 @@ with tempfile.TemporaryDirectory(prefix='scuzz-lexer-') as directory:
     (target / 'src').mkdir()
     (target / 'scuzz.toml').write_text(
         '[package]\nname="lexer-stack"\n[dependencies]\nsyntax={path="' +
-        os.path.relpath(repo / 'examples/syntax', target) + '"}\n')
+        str(repo / 'examples/syntax') + '"}\n')
     (target / 'src/Main.scuzz').write_text('''import Lexer.SpTok
 import Lexer.Tok
 
