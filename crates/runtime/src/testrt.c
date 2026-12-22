@@ -2801,6 +2801,16 @@ int sz_testrt_sys_is_fake(void) { return g_sys_fake; }
 
 /* --- install / reset ----------------------------------------------------- */
 
+static void delay_ms(long ms) {
+  struct timespec ts;
+  if (ms <= 0)
+    return;
+  ts.tv_sec = (time_t)(ms / 1000);
+  ts.tv_nsec = (long)(ms % 1000) * 1000000L;
+  while (nanosleep(&ts, &ts) != 0 && errno == EINTR)
+    ;
+}
+
 static void run_delay(void) {
   const char *raw = getenv("SCUZZ_RUN_DELAY_MS");
   const char *probe = getenv("SCUZZ_REJECTION_DUMP");
@@ -2812,8 +2822,7 @@ static void run_delay(void) {
   if (*end || ms < 0 || ms > 30000)
     sz_panic("invalid run delay");
   unsetenv("SCUZZ_RUN_DELAY_MS");
-  if (ms > 0)
-    (void)usleep((useconds_t)ms * 1000);
+  delay_ms(ms);
 }
 
 void sz_testrt_install(void) {
@@ -2982,8 +2991,7 @@ static void rejection_delay(void) {
   ms = strtol(raw, &end, 10);
   if (*end || ms < 0 || ms > 30000)
     sz_panic("invalid rejection delay");
-  if (ms > 0)
-    (void)usleep((useconds_t)ms * 1000);
+  delay_ms(ms);
 }
 
 static void rejection_record(const char *reason) {

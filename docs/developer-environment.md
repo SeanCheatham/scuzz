@@ -13,13 +13,14 @@ Fail on the first missing tool with one install line.
 | `curl` | fetch tagged bootstrap `scuzz` (`scripts/bootstrap.sh`; newest GitHub `v*` release) |
 | `zlib` + `bzip2` | Linux Skia CPU prebuilt |
 | OpenSSL | Live `https://` on the built-in HTTP kit |
+| `ld64.lld` | macOS links. Homebrew `lld` supplies this tool |
 
 ```bash
 # Debian/Ubuntu
 sudo apt-get install -y clang make curl zlib1g-dev libbz2-dev libssl-dev
 
 # macOS (Homebrew keeps OpenSSL keg-only; the Makefiles and link lines use its prefix)
-brew install openssl@3
+brew install openssl@3 lld
 ```
 
 If `clang` cannot find libstdc++ when it links Skia:
