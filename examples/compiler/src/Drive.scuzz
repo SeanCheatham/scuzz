@@ -108,7 +108,7 @@ def mobLib(h: String): String =
   crateAt(h, "crates/embedder-mobile/build/libscuzz_mobile.a")
 
 def uiFlags1(mac: Bool): String =
-  if (mac) " -lc++ -lm -lz -lbz2 -framework CoreFoundation -framework CoreGraphics -framework CoreText -framework Foundation -framework Carbon " else " -lstdc++ -lm -lz -lbz2 -Wl,--whole-archive "
+  if (mac) " -fuse-ld=lld -lc++ -lm -lz -lbz2 -framework CoreFoundation -framework CoreGraphics -framework CoreText -framework Foundation -framework Carbon " else " -lstdc++ -lm -lz -lbz2 -Wl,--whole-archive "
 
 def uiFlags2(mac: Bool): String =
   if (mac) " -framework Cocoa -lobjc " else " -Wl,--no-whole-archive -lX11 -ldbus-1 -Wl,--whole-archive "
@@ -140,7 +140,7 @@ def hostMacGot(r: (Int, String, String)): IO[Bool] =
   }
 
 def linkLineMac(clang: String, ll: String, lib: String, exe: String): String =
-  Str.concat(clang, Str.concat(" -O0 -Wno-override-module ", Str.concat(shQuote(ll), Str.concat(" ", Str.concat(shQuote(lib), Str.concat(" -framework CoreFoundation -L/opt/homebrew/opt/openssl@3/lib -L/usr/local/opt/openssl@3/lib -lpthread -lssl -lcrypto -o ", shQuote(exe)))))))
+  Str.concat(clang, Str.concat(" -O0 -Wno-override-module -fuse-ld=lld ", Str.concat(shQuote(ll), Str.concat(" ", Str.concat(shQuote(lib), Str.concat(" -framework CoreFoundation -L/opt/homebrew/opt/openssl@3/lib -L/usr/local/opt/openssl@3/lib -lpthread -lssl -lcrypto -o ", shQuote(exe)))))))
 
 def linkLineHost(hasUi: Bool, mac: Bool, clang: String, ll: String, lib: String, exe: String, h: String, gpu: Bool): String =
   if (hasUi) linkLineUi(clang, ll, lib, exe, h, gpu, mac) else if (mac) linkLineMac(clang, ll, lib, exe) else linkLine(clang, ll, lib, exe)
@@ -228,7 +228,7 @@ def cycleErr(dir: String): String =
   Str.concat("dependency cycle: ", dir)
 
 def depDir(dir: String, path: String): String =
-  if (path == ".") dir else joinSlash(dir, path)
+  if (path == ".") dir else if (Str.startsWith(path, "/")) path else joinSlash(dir, path)
 
 def compilePkg(toml: String, src: String, outDir: String, clang: String, lib: String): PkgOut =
   compilePkg2(Manifest.parse(toml), src, outDir, clang, lib)
@@ -628,7 +628,7 @@ def runProbeAt(asan: Bool, cmd: String): IO[(Int, String, String)] =
   hostMac().flatMap(mac => runProbeGo(mac, asan, cmd))
 
 def runProbeGo(mac: Bool, asan: Bool, cmd: String): IO[(Int, String, String)] =
-  IO.timeout(20000, runLine(Str.concat(probeLimit(mac, asan), cmd))).handleErrorWith(e => runProbeTimed(e))
+  IO.timeout(20000, runLine(Str.concat(probeLimit(mac, asan), Str.concat(if (asan) asanEnv(mac) else "", cmd)))).handleErrorWith(e => runProbeTimed(e))
 
 def probeLimit(mac: Bool, asan: Bool): String =
   if (mac || asan) "exec env " else "ulimit -v 524288 && exec env "
@@ -1674,7 +1674,7 @@ def fuzzLivePaint(job: FuzzJob): IO[Unit] =
   Fs.mkdirs(joinSlash(joinSlash(job.outDir, "fuzz"), "live")).flatMap(_ => if (job.hasUi) fuzzLivePaintUi(job) else fuzzLivePaintIo(job))
 
 def fuzzLivePaintIo(job: FuzzJob): IO[Unit] =
-  runProbeAt(job.asan, Str.concat(asanEnv(job.asan), Str.concat(testEnv(), Str.concat(fuzzReachEnv("SCUZZ_", job.outDir), shQuote(fuzzLiveExe(job)))))).flatMap(r => fuzzLivePaintIoGot(job, r))
+  runProbeAt(job.asan, Str.concat(testEnv(), Str.concat(fuzzReachEnv("SCUZZ_", job.outDir), shQuote(fuzzLiveExe(job))))).flatMap(r => fuzzLivePaintIoGot(job, r))
 
 def fuzzLivePaintIoGot(job: FuzzJob, r: (Int, String, String)): IO[Unit] =
   r match {
@@ -1685,7 +1685,7 @@ def fuzzLivePaintUi(job: FuzzJob): IO[Unit] =
   Fs.exists(joinSlash(job.dir, "sample.txt")).flatMap(hit => fuzzLivePaintUiGo(job, if (hit != 0) Str.concat(" ", shQuote(joinSlash(job.dir, "sample.txt"))) else ""))
 
 def fuzzLivePaintUiGo(job: FuzzJob, arg: String): IO[Unit] =
-  runProbeAt(job.asan, Str.concat(asanEnv(job.asan), Str.concat(fuzzSplitEnv(true, fuzzLiveDump(job), fuzzLiveTl(job), job.uiEnv, job.outDir), Str.concat(shQuote(fuzzLiveExe(job)), arg)))).flatMap(r => fuzzLivePaintUiGot(job, r))
+  runProbeAt(job.asan, Str.concat(fuzzSplitEnv(true, fuzzLiveDump(job), fuzzLiveTl(job), job.uiEnv, job.outDir), Str.concat(shQuote(fuzzLiveExe(job)), arg))).flatMap(r => fuzzLivePaintUiGot(job, r))
 
 def fuzzLiveDump(job: FuzzJob): String =
   joinSlash(joinSlash(joinSlash(job.outDir, "fuzz"), "live"), "dump.json")
@@ -1738,7 +1738,7 @@ def fuzzSplitViews(job: FuzzJob, dump: String): IO[Unit] =
   if (!dumpHasView(dump)) failAt(job.quiet, "fuzz verify graph produced no view tree", "scuzz fuzz") else fuzzHasSim(job.dir).flatMap(sim => if (sim) IO.pure(()) else fuzzSplitCmp(job))
 
 def fuzzSplitProbe(exe: String, hasUi: Bool, dump: String, tl: String, uiEnv: String, outDir: String, asan: Bool, quiet: Bool): IO[Int] =
-  runProbeAt(asan, Str.concat(asanEnv(asan), Str.concat(fuzzSplitEnv(hasUi, dump, tl, uiEnv, outDir), shQuote(exe)))).flatMap(r => fuzzProbeCodeIoAt(r, quiet))
+  runProbeAt(asan, Str.concat(fuzzSplitEnv(hasUi, dump, tl, uiEnv, outDir), shQuote(exe))).flatMap(r => fuzzProbeCodeIoAt(r, quiet))
 
 def fuzzSplitEnv(hasUi: Bool, dump: String, tl: String, uiEnv: String, outDir: String): String =
   Str.concat(testEnv(), Str.concat(if (hasUi) uiEnv else kv("SCUZZ_", "UI_RUNTIME", ""), Str.concat(kv("SCUZZ_", "FUZZ_DUMP", dump), Str.concat(fuzzTlEnv("SCUZZ_", tl), fuzzReachEnv("SCUZZ_", outDir)))))
@@ -2207,7 +2207,7 @@ def fuzzRecord(outDir: String, acc: FuzzAcc, run: FuzzRun, label: String, requir
   fuzzReadOr(fuzzRejectionPath(outDir)).flatMap(rejection => fuzzReadOr(fuzzExclusionPath(outDir)).flatMap(reason => fuzzReadOr(fuzzSchedPicksPath(outDir)).map(picks => FuzzAcc(acc.search, acc.searchFail, acc.corpFail, acc.repro, acc.climb, Verify.Workload(label, required, run.script, run.sched, run.fault, if (picks == "") run.picks else List.filter(Verify.linesOf(picks), l => l != ""), engine, fuzzWorkloadStatus(code, rejection), if (code == 77) reason else if (code == 0) "" else Str.concat("exit ", Str.fromInt(code))) :: acc.workloads))))
 
 def fuzzProbeRunAt(exe: String, hasUi: Bool, outDir: String, run: FuzzRun, uiEnv: String, live: Bool, asan: Bool, session: Bool, quiet: Bool): IO[Int] =
-  fuzzProbeClear(outDir).flatMap(_ => runProbeAt(asan, Str.concat(asanEnv(asan), Str.concat(fuzzProbeEnv("SCUZZ_", hasUi, fuzzDrivePath(outDir), fuzzDumpPath(outDir), run.script != "", run.sched, run.fault, run.picks, outDir, uiEnv, live, session), shQuote(exe)))).flatMap(r => fuzzProbeCodeIoAt(r, quiet)))
+  fuzzProbeClear(outDir).flatMap(_ => runProbeAt(asan, Str.concat(fuzzProbeEnv("SCUZZ_", hasUi, fuzzDrivePath(outDir), fuzzDumpPath(outDir), run.script != "", run.sched, run.fault, run.picks, outDir, uiEnv, live, session), shQuote(exe))).flatMap(r => fuzzProbeCodeIoAt(r, quiet)))
 
 def fuzzProbeJob(job: FuzzJob, run: FuzzRun): IO[Int] =
   if (!job.ev) fuzzProbeRunAt(job.exe, job.hasUi, job.outDir, run, job.uiEnv, job.live, job.asan, job.session, job.quiet) else fuzzProbeClear(job.outDir).flatMap(_ => evProbe(job, fuzzEvDir(job.outDir), fuzzProbeEnv("", job.hasUi, fuzzDrivePath(job.outDir), fuzzDumpPath(job.outDir), run.script != "", run.sched, run.fault, run.picks, job.outDir, job.uiEnv, false, false)).flatMap(code => IO.pure(code)))
@@ -2216,8 +2216,8 @@ def kv(pre: String, key: String, val: String): String =
   if (pre == "") Str.concat(key, Str.concat("=", Str.concat(val, """
 """))) else Str.concat(pre, Str.concat(key, Str.concat("=", Str.concat(shQuote(val), " "))))
 
-def asanEnv(asan: Bool): String =
-  if (!asan) "" else "SCUZZ_SKIA=sk_sw ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 "
+def asanEnv(mac: Bool): String =
+  Str.concat("SCUZZ_SKIA=sk_sw ASAN_OPTIONS=detect_leaks=", if (mac) "0:halt_on_error=1 " else "1:halt_on_error=1 ")
 
 def uiEnvFor(pre: String, uiEnv: String): String =
   if (pre == "") shellToReq(uiEnv) else uiEnv
@@ -2639,7 +2639,7 @@ def fuzzProbeAt(job: FuzzJob, exe: String, mutDir: String, script: String, sched
   Fs.mkdirs(joinSlash(mutDir, "fuzz")).flatMap(_ => Fs.write(fuzzClaimPath(mutDir), "").flatMap(_ => Fs.write(joinSlash(mutDir, "rejection.txt"), "").flatMap(_ => Fs.write(joinSlash(mutDir, "timeline.txt"), "").flatMap(_ => Fs.write(joinSlash(mutDir, "replay.toml"), Verify.reproText(sched, fault, picks, Verify.linesOf(script))).flatMap(_ => Fs.write(joinSlash(mutDir, "drive.json"), Verify.scriptJson(script)).flatMap(_ => fuzzProbeAtRun(job, exe, mutDir, script, sched, fault, picks).flatMap(code => fuzzIdleRead(mutDir, code))))))))
 
 def fuzzProbeAtRun(job: FuzzJob, exe: String, mutDir: String, script: String, sched: String, fault: String, picks: List[String]): IO[Int] =
-  if (job.ev) evProbe(job, exe, fuzzProbeAtEnv("", job, mutDir, script, sched, fault, picks)) else runProbeAt(job.asan, Str.concat(asanEnv(job.asan), Str.concat(fuzzProbeAtEnv("SCUZZ_", job, mutDir, script, sched, fault, picks), shQuote(exe)))).flatMap(r => Fs.write(joinSlash(mutDir, "probe.log"), Str.concat(r._2, r._3)).map(_ => r._1))
+  if (job.ev) evProbe(job, exe, fuzzProbeAtEnv("", job, mutDir, script, sched, fault, picks)) else runProbeAt(job.asan, Str.concat(fuzzProbeAtEnv("SCUZZ_", job, mutDir, script, sched, fault, picks), shQuote(exe))).flatMap(r => Fs.write(joinSlash(mutDir, "probe.log"), Str.concat(r._2, r._3)).map(_ => r._1))
 
 def fuzzProbeAtEnv(pre: String, job: FuzzJob, mutDir: String, script: String, sched: String, fault: String, picks: List[String]): String =
   Str.concat(kv(pre, "REJECTION_DUMP", joinSlash(mutDir, "rejection.txt")), Str.concat(fuzzProbeEnv(pre, job.hasUi, joinSlash(mutDir, "drive.json"), joinSlash(mutDir, "dump.json"), script != "", sched, fault, picks, mutDir, job.uiEnv, false, false), fuzzTlEnv(pre, joinSlash(mutDir, "timeline.txt"))))

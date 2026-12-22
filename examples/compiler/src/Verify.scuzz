@@ -271,19 +271,19 @@ def nls(xs: List[String]): String =
   if (List.isEmpty(xs)) "" else Str.concat(List.at(xs, 0), Str.concat(nl(), nls(List.tail(xs))))
 
 def linesOf(s: String): List[String] =
-  linesFrom(s, 0)
+  linesFrom(s, 0, noStr())
 
-def linesFrom(s: String, start: Int): List[String] =
-  if (start >= Str.len(s)) noStr() else linesFrom2(s, start, nextNl(s, start))
+def linesFrom(s: String, start: Int, acc: List[String]): List[String] =
+  if (start >= Str.len(s)) List.reverse(acc) else linesFrom2(s, start, nextNl(s, start), acc)
 
 def nextNl(s: String, i: Int): Int =
   if (i >= Str.len(s)) i else if (Str.charAt(s, i) == 10) i else nextNl(s, i + 1)
 
-def linesFrom2(s: String, start: Int, nl: Int): List[String] =
-  if (nl >= Str.len(s)) lineRest(s, start, nl) else Str.slice(s, start, nl) :: linesFrom(s, nl + 1)
+def linesFrom2(s: String, start: Int, nl: Int, acc: List[String]): List[String] =
+  if (nl >= Str.len(s)) lineRest(s, start, nl, acc) else linesFrom(s, nl + 1, Str.slice(s, start, nl) :: acc)
 
-def lineRest(s: String, start: Int, i: Int): List[String] =
-  if (start >= i) noStr() else Str.slice(s, start, i) :: noStr()
+def lineRest(s: String, start: Int, i: Int, acc: List[String]): List[String] =
+  List.reverse(if (start >= i) acc else Str.slice(s, start, i) :: acc)
 
 def parseEvents(src: String): List[String] =
   parseStrArr(src, "events")

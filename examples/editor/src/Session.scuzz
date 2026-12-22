@@ -22,8 +22,13 @@ def create(root: String): IO[SessionS] =
     savedRaw <- Fs.read(Fs.join(Cards.storage(root), "session.json")).handleErrorWith(_ => IO.pure("{}"))
     saved <- Proposal.parse(if (Str.isEmpty(Str.trim(savedRaw))) "{}" else savedRaw, 8192)
     id = Json.getStr(saved, "model", "inkling-2-mini")
-    selected <- Models.select(id)
+    _ <- Models.need(List.exists(Models.catalog(), m => m.id == id), "unknown model ID; use inkling-2-mini")
     resolved = Proposal.field(saved, "resolved_model")
+    restoredModel = List.head(List.filter(Models.catalog(), m => m.revision == Proposal.str(resolved, "revision") && m.sha256 == Proposal.str(resolved, "sha256"))) match {
+  case Option.Some(m) => m
+  case Option.None => List.at(Models.catalog(), 0)
+}
+    selected = restoredModel
     _ <- Models.need(Json.getStr(saved, "mode", "external") != "local" || Proposal.str(resolved, "revision") == selected.revision && Proposal.str(resolved, "sha256") == selected.sha256 && Proposal.str(saved, "backend") == Models.backendBuild(), "saved local model identity does not match the pinned catalog")
     count = Json.getInt(saved, "requests", 0)
     _ <- Models.need(count >= 0 && count <= 8 && (List.isEmpty(Json.keys(saved)) || Proposal.version(saved)), "local session metadata is invalid")

@@ -750,7 +750,7 @@ static void *thunk_run_rebuild(void *env) {
   {
     const char *script = getenv("SCUZZ_UI_SCRIPT");
     if (script && script[0])
-      sz_ui_script_run_file(session, script);
+      sz_ui_script_start_file(session, script);
   }
 
   if (getenv("SCUZZ_UI_TAP")) {
@@ -811,20 +811,27 @@ static SzIo *pump_run(void *unused, void *env) {
   (void)unused;
   RunCell *run = env;
   sz_io_ui_reap();
+  if (sz_ui_script_pump_pending() && sz_ui_session_alive(run->session) &&
+      !sz_ui_pump_sync(run->session))
+    sz_panic("Ui.run script pump failed");
+  int scripted = sz_ui_script_step(run->session);
   int alive = sz_ui_session_alive(run->session);
   if (!alive || (run->still && (!run->still() ||
                     (run->limit > 0 && run->frames >= run->limit)))) {
     if (!run->closing) sz_io_ui_cancel();
     run->closing = 1;
   }
-  if ((run->closing || !run->still) && !sz_io_ui_pending())
+  if ((run->closing || !run->still) && !sz_io_ui_pending() && !scripted &&
+      !sz_ui_script_pending())
     return sz_io_pure(NULL);
-  if (alive && !run->closing) {
+  if (alive && !run->closing && !scripted) {
     if (!sz_ui_pump_sync(run->session) && sz_ui_session_alive(run->session))
       sz_panic("Ui.run live pump failed");
     run->frames++;
   }
-  SzIo *sleep = sz_io_sleep_ms(run->still ? 16 : 1);
+  SzIo *sleep = sz_io_sleep_ms(scripted || sz_ui_script_pending()
+                                   ? 0
+                                   : run->still ? 16 : 1);
   SzIo *next = sz_io_flatmap(sleep, pump_run, run);
   sz_release(sleep);
   return next;

@@ -282,7 +282,7 @@ def wantLinkUi(): String =
   "clang -O0 -Wno-override-module 'a.ll' 'rt.a' './crates/ffi-skia/build/libsk_capi.a' -lstdc++ -lm -lz -lbz2 -Wl,--whole-archive './crates/embedder-desktop/build/libscuzz_embedder.a' -Wl,--no-whole-archive -lX11 -ldbus-1 -Wl,--whole-archive './crates/embedder-mobile/build/libscuzz_mobile.a' -Wl,--no-whole-archive -lpthread -lssl -lcrypto -rdynamic -o 'app'"
 
 def wantLinkMacUi(): String =
-  "clang -O0 -Wno-override-module 'a.ll' 'rt.a' './crates/ffi-skia/build/libsk_capi.a' -lc++ -lm -lz -lbz2 -framework CoreFoundation -framework CoreGraphics -framework CoreText -framework Foundation -framework Carbon -Xlinker -force_load -Xlinker './crates/embedder-desktop/build/libscuzz_embedder.a' -framework Cocoa -lobjc -Xlinker -force_load -Xlinker './crates/embedder-mobile/build/libscuzz_mobile.a' -L/opt/homebrew/opt/openssl@3/lib -L/usr/local/opt/openssl@3/lib -lpthread -lssl -lcrypto -o 'app'"
+  "clang -O0 -Wno-override-module 'a.ll' 'rt.a' './crates/ffi-skia/build/libsk_capi.a' -fuse-ld=lld -lc++ -lm -lz -lbz2 -framework CoreFoundation -framework CoreGraphics -framework CoreText -framework Foundation -framework Carbon -Xlinker -force_load -Xlinker './crates/embedder-desktop/build/libscuzz_embedder.a' -framework Cocoa -lobjc -Xlinker -force_load -Xlinker './crates/embedder-mobile/build/libscuzz_mobile.a' -L/opt/homebrew/opt/openssl@3/lib -L/usr/local/opt/openssl@3/lib -lpthread -lssl -lcrypto -o 'app'"
 
 def wantHumanUnbound(): String =
   "Main.scuzz:2:14: error: type error: unbound variable nope"
@@ -522,8 +522,11 @@ def campReproSeeds(): Bool =
 def campaignOk(): Bool =
   Verify.seeds(srcAddVerify()) == wantAddSeeds() && Verify.drivers(srcAddVerify()) == wantAddDrivers() && Verify.wrapSrc("bump", srcBumpVerify()) == wantWrapBump() && Verify.nls(Verify.parseEvents(srcBumpRepro())) == wantBumpEvents() && Verify.nls(Verify.linesOf(wantBumpEvents())) == wantBumpEvents() && Verify.tomlQuoted(srcBumpRepro(), "schedule_seed") == "42" && campReproOk() && Verify.checkVerify("", "bad-intent/empty.scuzz_verify") == wantEmptyVerify() && Verify.checkVerify(srcAddVerify(), "add.scuzz_verify") == "scuzz check ok" && Verify.checkVerify(srcBadDrive(), "bad.scuzz_verify") == wantBadDrive() && Verify.checkVerify(srcOpaqueDrive(), "bad.scuzz_verify") == wantOpaqueDrive() && Verify.checkVerify(srcNotOracle(), "bad.scuzz_verify") == wantNotOracle() && Verify.checkVerify("nope", "junk.scuzz_verify") != wantEmptyVerify() && Verify.simLeftoverMsg("src/Shared.scuzz_sim") == "src/Shared.scuzz_sim:1:1: error: leftover *.scuzz_sim; move replacements into *.scuzz_scenario or delete the file" && Verify.drvLeftoverMsg("src/Main.scuzz_drivers") == "src/Main.scuzz_drivers:1:1: error: leftover *.scuzz_drivers; move drivers into *.scuzz_scenario or delete the file" && Verify.manyScenarioMsg() == "scuzz.toml:1:1: error: at most one *.scuzz_scenario file is allowed" && Verify.checkScenario("", "bad.scuzz_scenario", []) == "bad.scuzz_scenario:1:1: error: scenario file needs a setup entrypoint"
 
+def linesManyOk(): Bool =
+  Verify.linesOf(Verify.nls(List.fill(10000, "x"))) == List.fill(10000, "x")
+
 def verifyOk(): Bool =
-  Cli.runCmd(Cli.parse(a2("check", "--message-format=json")), srcTyUnbound()) == wantTyUnbound() && Cli.runCmd(Cli.parse(a1("check")), srcTyUnbound()) == wantHumanUnbound() && Cli.runCmd(Cli.parse(a1("check")), srcIrHi()) == "scuzz check ok" && Cli.runCmd(Cli.parse(a1("fmt")), srcHi()) == wantHi() && campaignOk()
+  Cli.runCmd(Cli.parse(a2("check", "--message-format=json")), srcTyUnbound()) == wantTyUnbound() && Cli.runCmd(Cli.parse(a1("check")), srcTyUnbound()) == wantHumanUnbound() && Cli.runCmd(Cli.parse(a1("check")), srcIrHi()) == "scuzz check ok" && Cli.runCmd(Cli.parse(a1("fmt")), srcHi()) == wantHi() && campaignOk() && linesManyOk()
 
 def wantPkg(): String =
   "ok name=hello ll=build/hello.ll link=clang -O0 -Wno-override-module 'build/hello.ll' 'crates/runtime/build/libscuzz_rt.a' -lpthread -lssl -lcrypto -o 'build/hello'"

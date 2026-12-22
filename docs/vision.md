@@ -32,20 +32,19 @@ The session does not download model weights by itself.
 The Tools screen creates one single-file UI tool with the pinned local model.
 Scuzz checks and runs each candidate on Headless before Open becomes available.
 The user can open, accept, reject, or revise the tool.
-The next slice proves the complete session with a real local model.
-See [`plans.md`](plans.md).
-The first generation session uses a local model.
-Start host-command detection after that local session can generate and run one checked tool.
-Start the peer network after that local path works.
+The real local-model proof covers creation, use, and revision of one checked tool.
+The next slice detects installed host commands and records their headless-use decisions.
+Start the peer network after that path works.
 The measured developer session remains open.
-It does not block the local tool session.
+It does not block the OS tool session.
 
-## Next: prove one local tool
+## Next: detect host commands
 
-Create, open, and revise a habit tracker with the pinned local model in `examples/os`.
-Check the real model, backend, device, generation time, repair count, and revised behavior.
-Keep the accepted tool when a candidate fails.
-Complete [`plans.md`](plans.md) before starting host-command detection or peer networking.
+Detect the installed commands in the existing provider catalog.
+Record each provider, version, and headless-use decision.
+Check provider terms before a command runs.
+Keep the local model as the default.
+Do not start peer networking in this slice.
 
 ## Open: useful development
 
@@ -280,7 +279,7 @@ Measure changes that affect compile time and parity.
 Standard kits follow when an ordinary program or this review loop needs them.
 Ranked work: [`gaps.md`](gaps.md).
 
-Do not start FFI, a registry, plugins, provider SDKs, a remote generator service, host-command detection, Tailscale or external relay tunnels, peer-to-peer sync, model training, physical-device packaging, or `*.scuzz_tune`.
+Do not start FFI, a registry, plugins, provider SDKs, a remote generator service, Tailscale or external relay tunnels, peer-to-peer sync, model training, physical-device packaging, or `*.scuzz_tune`.
 Keep one pinned llama.cpp release and one model format.
 Use Metal on Apple Silicon and Vulkan on Linux when a supported GPU is available.
 Fall back to CPU inference when the platform backend or GPU is unavailable.
@@ -298,13 +297,13 @@ The session does not download model weights by itself.
 The Tools screen creates one checked single-file UI tool.
 A finite Headless run gates Open.
 The user can open, accept, reject, or revise the tool.
-Host-command detection and the peer network are not in this slice.
+Host-command detection is the next slice. The peer network stays later.
 The first generation session is a local chat on a machine that can run a local model.
 The user and the OS create one tool in that session.
 The user tries the tool and continues from that result.
 The tool is checked Scuzz.
 A local model generates it.
-Host-command detection stays after that local path works.
+The next slice detects installed host commands.
 Run a detected command only when its provider's terms permit headless use.
 Keep the local model as the default.
 Peer networking stays after that local path works.

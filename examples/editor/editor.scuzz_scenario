@@ -315,6 +315,9 @@ button:+1
 """)
   } yield ()
 
+def Models.totalMemory(): IO[Int] =
+  IO.pure(12884901888)
+
 def LspClient.lspCall(_root: String, _path: String, _body: String, method: String): IO[Json] =
   IO.pure(parseJson(method match {
   case "textDocument/hover" => "{\"result\":{\"contents\":{\"kind\":\"plaintext\",\"value\":\"hover\"}}}"
@@ -463,6 +466,9 @@ private def proofLanes(): LaneS =
 
 private def proofDeck(session: SessionS, lanes: LaneS): DeckS =
   Main.DeckS(Signal.make(""), Signal.make([]: List[String]), Signal.make(""), Signal.make(""), lanes.flip, Signal.make(""), Signal.make(""), Signal.make([]: List[String]), Signal.make(0), Signal.makeN("$mirror", Main.emptyTiming()), Signal.make(0), session, Signal.makeN("$mirror", Main.emptyQueue(Signal.get(session.epoch))), Signal.make(""), Signal.make("proof"))
+
+def settle(): IO[Unit] =
+  IO.sleep(500)
 
 private def waitPreparation(s: SessionS, remaining: Int): IO[Unit] =
   Ref.get(s.reviews).flatMap(owner => if (Str.isEmpty(owner.token)) IO.pure(()) else if (remaining <= 0) IO.fail("controlled preparation did not finish") else IO.sleep(1).flatMap(_ => waitPreparation(s, remaining - 1)))
@@ -647,6 +653,8 @@ def queueFlow(phase: Int where phase >= 0 && phase <= 9): IO[Unit] =
     finalQueue <- Main.queueRead(deck)
     queueBound = Signal.make(if (Signal.get(result) == 1 && List.isEmpty(finalQueue.cards) && List.isEmpty(finalQueue.slots) && Str.isEmpty(generation.token) && Str.isEmpty(review.token)) 1 else 0)
     _ = Signal.set(queueBound, Signal.get(queueBound))
+    _ <- Fs.mkdirs("obs")
+    _ <- Fs.write("obs/queue.txt", Str.fromInt(Signal.get(queueBound)))
   } yield ()
 
 def queueCacheFlow(phase: Int where phase >= 0 && phase <= 16): IO[Unit] =
@@ -1050,33 +1058,35 @@ def generationFlow(model: Int, cancel: Int): IO[Unit] =
     _ = Signal.set(session.config, Session.settings(session))
     _ <- Session.start("generation-proof", session).flatMap(_ => IO.sleep(500))
     cleanup = Session.pause(session)
-    lazyPause = Signal.make(if (Signal.get(session.active) == 1) 1 else 0)
+    lazyPause = Signal.makeN("$mirror", if (Signal.get(session.active) == 1) 1 else 0)
     _ = Signal.set(lazyPause, if (Signal.get(session.active) == 1) 1 else 0)
     _ <- Session.generate("generation-proof", session, _ => IO.pure(true), _ => IO.pure(()), _ => IO.pure(()))
     _ <- if (cancel == 0) IO.sleep(500) else if (cancel == 2) Session.changeModel(session, "inkling-2-mini") else if (cancel == 3) IO.ensure(IO.pure(()), cleanup) else cleanup
     frozen <- Fs.read("generation-proof/build/ide/request.json")
     _ <- if (cancel == 4) Session.start("generation-proof", session).flatMap(_ => IO.sleep(500)).flatMap(_ => Session.pause(session)) else IO.pure(())
     _ <- if (cancel == 0) Session.pause(session) else IO.pure(())
-    frozenRequest = Signal.make(frozen)
-    resumedRequest = Signal.make(Signal.get(session.request))
+    frozenRequest = Signal.makeN("$mirror", frozen)
+    resumedRequest = Signal.makeN("$mirror", Signal.get(session.request))
     _ = Signal.set(frozenRequest, frozen)
     _ = Signal.set(resumedRequest, Signal.get(session.request))
-    lifecycleIdentity = Signal.make(if ((cancel != 2 || Signal.get(session.model) == "inkling-2-mini") && (cancel != 4 || Signal.get(session.request) == frozen)) 1 else 0)
+    lifecycleIdentity = Signal.makeN("$mirror", if ((cancel != 2 || Signal.get(session.model) == "inkling-2-mini") && (cancel != 4 || Signal.get(session.request) == frozen)) 1 else 0)
     _ = Signal.set(lifecycleIdentity, if ((cancel != 2 || Signal.get(session.model) == "inkling-2-mini") && (cancel != 4 || Signal.get(session.request) == frozen)) 1 else 0)
     jobs <- Ref.get(session.jobs)
     reviews <- Ref.get(session.reviews)
     savedRaw <- Fs.read(Fs.join(Cards.storage("generation-proof"), "session.json"))
     saved <- Proposal.parse(savedRaw, 8192)
-    stopped = Signal.make(if (Str.isEmpty(jobs.token) && List.isEmpty(jobs.fibers) && Str.isEmpty(reviews.token) && List.isEmpty(reviews.fibers) && Signal.get(session.active) == 0 && Signal.get(session.count) == 1 && Json.getInt(saved, "requests", 0) == 1) 1 else 0)
+    stopped = Signal.makeN("$mirror", if (Str.isEmpty(jobs.token) && List.isEmpty(jobs.fibers) && Str.isEmpty(reviews.token) && List.isEmpty(reviews.fibers) && Signal.get(session.active) == 0 && Signal.get(session.count) == 1 && Json.getInt(saved, "requests", 0) == 1) 1 else 0)
     _ = Signal.set(stopped, if (Str.isEmpty(jobs.token) && List.isEmpty(jobs.fibers) && Str.isEmpty(reviews.token) && List.isEmpty(reviews.fibers) && Signal.get(session.active) == 0 && Signal.get(session.count) == 1 && Json.getInt(saved, "requests", 0) == 1) 1 else 0)
     requestRaw <- Fs.read("generation-proof/build/ide/request.json")
     request <- Proposal.parse(requestRaw, 1048576)
     candidate = Fs.join("generation-proof/build/proposals", Str.concat("local-", Proposal.str(request, "request")))
     exists <- Fs.exists(candidate)
-    generationPublished = Signal.make(if (exists != 0) 1 else 0)
-    generationCancelled = Signal.make(if (cancel == 0) 0 else 1)
+    generationPublished = Signal.makeN("$mirror", if (exists != 0) 1 else 0)
+    generationCancelled = Signal.makeN("$mirror", if (cancel == 0) 0 else 1)
     _ = Signal.set(generationPublished, if (exists != 0) 1 else 0)
     _ = Signal.set(generationCancelled, if (cancel == 0) 0 else 1)
+    _ <- Fs.mkdirs("obs")
+    _ <- Fs.write("obs/generation.txt", List.join([Str.fromInt(Signal.get(lazyPause)), Str.fromInt(Signal.get(stopped)), Str.fromInt(Signal.get(lifecycleIdentity)), Str.fromInt(Signal.get(generationPublished) + Signal.get(generationCancelled))], ";"))
   } yield ()
 
 def outputFlow(kind: Int): IO[Unit] =
@@ -1209,6 +1219,8 @@ def generationBurst(model: Int): IO[Unit] =
     review <- Ref.get(session.reviews)
     burstBound = Signal.make(0)
     _ = Signal.set(burstBound, if (Signal.get(session.count) == 8 && Json.getInt(counted, "requests", 0) == 8 && List.len(List.filter(published, entry => entry._2)) == 1 && Str.isEmpty(owner.token) && List.isEmpty(owner.fibers) && Str.isEmpty(review.token) && List.isEmpty(review.fibers)) 1 else 0)
+    _ <- Fs.mkdirs("obs")
+    _ <- Fs.write("obs/burst.txt", Str.fromInt(Signal.get(burstBound)))
   } yield ()
 
 private def hasCheckError(raw: String): Bool =

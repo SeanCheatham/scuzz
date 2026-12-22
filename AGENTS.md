@@ -21,7 +21,7 @@ If a decision changes, edit `philosophy.md`. If the next-step order changes, edi
 
 ## Keep the codebase small
 
-Scuzz is a language, an OS application, a runtime, UI, and tooling. Keep a small subset. Ship vertical slices. The OS generates Scuzz with the user. A local model is the default generator. Do not add a second language. The chat window is `examples/os`. A sent message asks the pinned local model for a reply. Do not download model weights from the chat. The Tools screen creates one checked local tool session. The next slice is `docs/plans.md`. It proves that session with a real local model. Host-command detection and the peer network stay later. See `philosophy.md`.
+Scuzz is a language, an OS application, a runtime, UI, and tooling. Keep a small subset. Ship vertical slices. The OS generates Scuzz with the user. A local model is the default generator. Do not add a second language. The chat window is `examples/os`. A sent message asks the pinned local model for a reply. Do not download model weights from the chat. The Tools screen creates one checked local tool session. A real local-model session passed. The next slice detects installed host commands and records their headless-use decisions. The peer network stays later. See `philosophy.md`.
 
 - **No extra docs.** Do not add README, GUIDE, or ARCHITECTURE files per crate for completeness. A stub crate may have a short README that states its role. Put other docs in `docs/` or in code comments. Update existing files. Do not add sibling files.
 - **No early abstraction.** Write one clear implementation for one caller. Add a seam only when a second backend needs it (Headless vs Desktop).

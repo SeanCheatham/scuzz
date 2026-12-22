@@ -1076,7 +1076,7 @@ cli = Path(os.environ.get('SCUZZ', 'examples/cli/build/cli')).resolve()
 with tempfile.TemporaryDirectory(prefix='scuzz-json-large-') as directory:
     root = Path(directory).resolve()
     (root / 'src').mkdir()
-    dependency = os.path.relpath(repo / 'examples/compiler', root)
+    dependency = str(repo / 'examples/compiler')
     (root / 'scuzz.toml').write_text('[package]\nname="json-large"\n[dependencies]\ncompiler={path="' + dependency + '"}\n')
     (root / 'src/Main.scuzz').write_text('@main def main: IO[Unit] =\n  Fs.read("input").flatMap(s => IO.println(Check.jsonStr(s)))\n')
     unit = 'prefix "\\\t\n\r' + ''.join(chr(i) for i in range(32)) + 'éλ🙂 suffix\n'

@@ -40,7 +40,9 @@ def ruleSetOk(files: List[(String, String)]): Bool =
   List.len(files) == 1 && safeVerifyPath(List.at(files, 0)._1) && Str.byteLen(List.at(files, 0)._2) > 0 && Str.byteLen(List.at(files, 0)._2) <= 65536
 
 def relativePath(path: String): Result[String, RelativePath] =
-  if (Str.len(path) > 0 && pathChars(path, 0) && List.forall(Str.split(path, "/"), part => part != "" && part != "." && part != "..")) Result.Ok(RelativePath(path)) else Result.Err(Str.concat("invalid relative path: ", path))
+  for {
+    _ = Property.assume("nonempty relative path", Str.len(path) > 0)
+  } yield if (Str.len(path) > 0 && pathChars(path, 0) && List.forall(Str.split(path, "/"), part => part != "" && part != "." && part != "..")) Result.Ok(RelativePath(path)) else Result.Err(Str.concat("invalid relative path: ", path))
 
 private def pathChars(path: String, i: Int): Bool =
   if (i == Str.len(path)) true else for {

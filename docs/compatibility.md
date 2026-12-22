@@ -62,6 +62,7 @@ Commands and file formats: run `scuzz docs verify`.
 
 The IDE keeps Headless as a peer runtime.
 Its UI host supplies native editor effects. The IO compiler does not link a UI renderer.
+macOS links use LLVM `ld64.lld` for stable executable identities.
 Local generation and external import use the same validation and review path.
 Model management and finite CLI generation use the same catalog and cache as the IDE.
 IDE behavior, generation limits, and exclusions are defined in

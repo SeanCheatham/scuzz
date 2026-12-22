@@ -1486,10 +1486,12 @@ static void session_set_clipboard(SzUiSession *session, const char *text) {
   session->clipboard = sz_strdup(text ? text : "");
 }
 
-static void clipboard_os_set(const char *text) {
-  if (sz_embedder_available())
+static void clipboard_os_set(SzUiSession *session, const char *text) {
+  if (!session)
+    return;
+  if (session->cfg.kind == SZ_UI_RUNTIME_DESKTOP && sz_embedder_available())
     (void)sz_embedder_clipboard_set(text ? text : "");
-  if (sz_mobile_available())
+  if (session->cfg.kind == SZ_UI_RUNTIME_MOBILE && sz_mobile_available())
     (void)sz_mobile_clipboard_set(text ? text : "");
 }
 
@@ -1497,9 +1499,9 @@ static void clipboard_os_pull(SzUiSession *session) {
   char *os = NULL;
   if (!session)
     return;
-  if (sz_embedder_available())
+  if (session->cfg.kind == SZ_UI_RUNTIME_DESKTOP && sz_embedder_available())
     os = sz_embedder_clipboard_get();
-  if (!os && sz_mobile_available())
+  if (!os && session->cfg.kind == SZ_UI_RUNTIME_MOBILE && sz_mobile_available())
     os = sz_mobile_clipboard_get();
   if (os) {
     session_set_clipboard(session, os);
@@ -2421,7 +2423,7 @@ int sz_ui_session_copy(SzUiSession *session) {
   sel = field_sel_dup(target);
   if (sel[0]) {
     session_set_clipboard(session, sel);
-    clipboard_os_set(sel);
+    clipboard_os_set(session, sel);
   }
   sz_free(sel);
   session_mark_dirty(session);
@@ -2466,7 +2468,7 @@ int sz_ui_session_paste(SzUiSession *session, const char *text) {
     return 0;
   if (text && text[0]) {
     session_set_clipboard(session, text);
-    clipboard_os_set(text);
+    clipboard_os_set(session, text);
   } else
     clipboard_os_pull(session);
   payload = session->clipboard ? session->clipboard : "";

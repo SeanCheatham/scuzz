@@ -42,7 +42,7 @@ The target first checks that ASan rejects a known heap buffer overflow.
 It keeps test binaries and file fixtures in `crates/runtime/build/asan-tests/`.
 It preserves the normal build and the `lib-asan` archive.
 C tests disable leak detection. They still check invalid memory access.
-Compiled corpus replay uses `lib-asan` and `scuzz fuzz --asan` with leak detection.
+Compiled corpus replay uses `lib-asan` and `scuzz fuzz --asan` with leak detection on Linux. Darwin disables leak detection because its ASan runtime does not support it.
 GPU needs `LIBGL_ALWAYS_SOFTWARE=1` when the host has no GPU.
 Set `LP_NUM_THREADS=0` for software OpenGL checks.
 This disables Mesa worker threads within the Linux probe memory limit.

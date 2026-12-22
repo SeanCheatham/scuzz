@@ -1,6 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "scuzz_ui.h"
 #include "../src/text.h"
+#include "scuzz_embedder.h"
 #include "sk_capi.h"
 #include "../src/ui_script.h"
 
@@ -3387,8 +3388,15 @@ static void test_code_copy_and_heading(void) {
   assert(sz_ui_pump_sync(session));
   assert(sz_view_collect_tap_targets(root, targets, 4) >= 1);
   assert(sz_ui_session_activate_view(session, targets[0]));
+  if (sz_embedder_available())
+    assert(sz_embedder_clipboard_set("host clipboard") == 1);
   assert(sz_ui_session_paste(session, NULL));
   assert(strcmp(sz_signal_str_get(draft), source) == 0);
+  if (sz_embedder_available()) {
+    char *host = sz_embedder_clipboard_get();
+    assert(host && strcmp(host, "host clipboard") == 0);
+    free(host);
+  }
   SzString *dump = sz_view_a11y_dump(root);
   assert(strstr(sz_string_cstr(dump), "heading:1"));
   assert(strstr(sz_string_cstr(dump), "outlined:Copied"));

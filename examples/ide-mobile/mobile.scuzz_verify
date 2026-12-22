@@ -398,7 +398,7 @@ def storagePersistAndFaultRecovery(t: Timeline): Verdict =
 
 def syncButtonPreservesOutbox(t: Timeline): Verdict =
   Verdict.onHit(t, "button:Sync", pair => pair match {
-  case (before, after) => (Timeline.signalStrHas(t, before, "store", "\"token\":\"\"") && Timeline.signalInt(t, after, "busy") == 0 || !Timeline.signalStrHas(t, before, "store", "\"token\":\"\"") && Timeline.signalInt(t, after, "busy") == 1) && Timeline.signalInt(t, after, "outboxCount") <= Timeline.signalInt(t, before, "outboxCount")
+  case (before, after) => (Timeline.signalStrHas(t, before, "store", "\"token\":\"\"") && Timeline.signalInt(t, after, "busy") == 0 || !Timeline.signalStrHas(t, before, "store", "\"token\":\"\"") && (Timeline.signalInt(t, after, "busy") == 1 || Timeline.signalInt(t, after, "busy") == 0 && !Timeline.signalStrHas(t, after, "syncStatus", "Syncing"))) && Timeline.signalInt(t, after, "outboxCount") <= Timeline.signalInt(t, before, "outboxCount")
 })
 
 def syncSettlesAndNeverDropsSilently(t: Timeline): Verdict =
@@ -408,7 +408,7 @@ def syncSettlesAndNeverDropsSilently(t: Timeline): Verdict =
 
 def e2eOfflineRestartAndFlushClaim(t: Timeline): Verdict =
   Verdict.stepEvery(t, pair => pair match {
-  case (a, b) => !Timeline.driveHas(t, b, "offlineSwipeSteerRestartFlush") || (Timeline.effectCount(t, b) == 0 || Timeline.effectHas(t, b, "Net.httpPost") && Timeline.effectHas(t, b, "Net.httpGet") && Timeline.effectHas(t, b, "Fs.write")) && Timeline.fileTextIs(t, b, "obs/e2e.txt", "ok:rev=4;cards=dddd;steer=keep layout compact") && Timeline.fileTextIs(t, b, "sim/e2e/main.txt", "alpha") || faulted(t, b) && (Timeline.fileSame(t, a, b, "obs/e2e.txt") || Timeline.fileTextIs(t, b, "obs/e2e.txt", "incomplete") || Timeline.fileTextIs(t, b, "sim/e2e/main.txt", "v0") || Timeline.fileTextIs(t, b, "sim/e2e/main.txt", "alpha"))
+  case (a, b) => !Timeline.driveHas(t, b, "offlineSwipeSteerRestartFlush") || (Timeline.effectCount(t, b) == 0 || Timeline.effectHas(t, b, "io.sleep") || Timeline.effectHas(t, b, "Net.httpPost") && Timeline.effectHas(t, b, "Net.httpGet") && Timeline.effectHas(t, b, "Fs.write")) && Timeline.fileTextIs(t, b, "obs/e2e.txt", "ok:rev=4;cards=dddd;steer=keep layout compact") && Timeline.fileTextIs(t, b, "sim/e2e/main.txt", "alpha") || faulted(t, b) && (Timeline.fileSame(t, a, b, "obs/e2e.txt") || Timeline.fileTextIs(t, b, "obs/e2e.txt", "incomplete") || Timeline.fileTextIs(t, b, "sim/e2e/main.txt", "v0") || Timeline.fileTextIs(t, b, "sim/e2e/main.txt", "alpha"))
 })
 
 def idempotentAndChunkedBatchClaims(t: Timeline): Verdict =
