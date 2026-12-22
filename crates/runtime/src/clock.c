@@ -2,6 +2,7 @@
 #include "scuzz_rt.h"
 
 #include <inttypes.h>
+#include <limits.h>
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
@@ -496,4 +497,65 @@ SzString *sz_clock_zone(int64_t ms, int64_t offset_min) {
     return sz_string_from_cstr("");
   shifted = ms + delta;
   return zone_suffix(sz_clock_iso8601(shifted), offset_min);
+}
+
+static void clock_civil(int64_t ms, int64_t *y, int *month, int *day, int64_t *days) {
+  int64_t sec = floor_div(ms, 1000);
+  *days = floor_div(sec, 86400);
+  civil_from_days(*days, y, month, day);
+}
+
+int64_t sz_clock_year(int64_t ms) {
+  int64_t y, days;
+  int month, day;
+  clock_civil(ms, &y, &month, &day, &days);
+  return y;
+}
+
+int64_t sz_clock_month(int64_t ms) {
+  int64_t y, days;
+  int month, day;
+  clock_civil(ms, &y, &month, &day, &days);
+  return month;
+}
+
+int64_t sz_clock_day(int64_t ms) {
+  int64_t y, days;
+  int month, day;
+  clock_civil(ms, &y, &month, &day, &days);
+  return day;
+}
+
+int64_t sz_clock_day_of_week(int64_t ms) {
+  int64_t y, days;
+  int month, day;
+  clock_civil(ms, &y, &month, &day, &days);
+  return floor_mod(days + 4, 7);
+}
+
+int64_t sz_clock_add_days(int64_t ms, int64_t days) {
+  int64_t delta;
+  if (days > 0 && days > INT64_MAX / 86400000)
+    return ms;
+  if (days < 0 && days < INT64_MIN / 86400000)
+    return ms;
+  delta = days * 86400000;
+  if ((delta > 0 && ms > INT64_MAX - delta) || (delta < 0 && ms < INT64_MIN - delta))
+    return ms;
+  return ms + delta;
+}
+
+SzString *sz_clock_format_date(int64_t ms) {
+  int64_t y, days;
+  int month, day;
+  char buf[32];
+  int n;
+  clock_civil(ms, &y, &month, &day, &days);
+  if (y >= 0 && y <= 9999)
+    n = snprintf(buf, sizeof buf, "%04" PRId64 "-%02d-%02d", y, month, day);
+  else
+    n = snprintf(buf, sizeof buf, "%" PRId64 "-%02d-%02d", y, month, day);
+  if (n < 0 || (size_t)n >= sizeof buf)
+    return sz_string_from_cstr("");
+  return sz_string_from_cstr(buf);
 }

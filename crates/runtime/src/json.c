@@ -1154,3 +1154,16 @@ SzAdt *sz_json_drop_at(SzAdt *j, int64_t i) {
   sz_release(suffix);
   return json_mk(JSON_ARR, out);
 }
+
+SzAdt *sz_json_empty_obj(void) {
+  return json_mk(JSON_OBJ, sz_list_nil());
+}
+
+SzAdt *sz_json_text(SzString *s) {
+  if (!s) {
+    SzString *empty = sz_string_from_cstr("");
+    return json_str(empty);
+  }
+  sz_retain(s);
+  return json_str(s);
+}

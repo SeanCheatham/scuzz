@@ -837,7 +837,7 @@ def editBody(model: String, request: String, src: String): Json =
 
 def editRules(): String =
   """You edit a working Scuzz file. Return one JSON object with summary and source immediately. summary is one short sentence. source is the full edited file. Do not explain or deliberate. The working file is valid Scuzz. Reuse its exact idioms and keep source below 60 lines.
-No val, var, null, methods, semicolons, or the keyword then. name = value inside for. name <- effect for IO. End with yield. if (condition) value else other. Declare record Name(field: Type) at column 0. Construct with Name(field = expr). Match with value match { case Result.Ok(x) => expr case Result.Err(_) => expr }. Str.concat joins strings. Str.fromInt converts an Int. List.map, List.filter, List.len, and List.foldLeft are prefix calls. List.filter(xs, x => condition) keeps matching items. View.each(signal, x => view) takes one item. View.row lays out children. Signal.map reads only its own signal.
+No val, var, null, methods, semicolons, or the keyword then. name = value inside for. name <- effect for IO. End with yield. if (condition) value else other. Declare record Name(field: Type) at column 0. Construct with Name(field = expr). Match with value match { case Result.Ok(x) => expr case Result.Err(_) => expr }. Str.concat joins strings. Str.fromInt converts an Int. List.map, List.filter, List.len, and List.foldLeft are prefix calls. List.filter(xs, x => condition) keeps matching items. View.each(signal, x => view) takes one item. View.row lays out children. Signal.map reads only its own signal. Store.get, Store.set, and Store.delete keep tool data. Validate Store.get with if or match.
 """
 
 def editUser(request: String, src: String): String =

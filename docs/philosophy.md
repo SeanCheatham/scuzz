@@ -122,6 +122,13 @@ The session does not download model weights by itself.
 When the weights are cached, the session installs the pinned inference program if it is missing.
 The Tools screen generates one `src/Main.scuzz` file through the shared local inference owner.
 Each candidate lives under `.scuzz/os/tools/<id>/`.
+A live session restores the accepted tool from `.scuzz/os/tool`.
+Accept writes that directory.
+Revision copies the accepted Store file into the candidate before the Headless gate.
+Accept copies the candidate Store file.
+When the candidate has no Store file, accept removes Store data from the accepted tool.
+A live tool run uses the tool directory as the working directory.
+The starter habit tracker loads and saves habits through Store.
 The current request and raw model reply live under `build/os/generation/`.
 Scuzz resolves the CLI through `SCUZZ`, then `SCUZZ_HOME/bin/scuzz`, then `scuzz` on PATH.
 It checks the candidate and runs it on Headless before enabling Open.
@@ -142,7 +149,7 @@ Record the command name and the terms decision for the session.
 A local model stays the default when a host command is also available.
 Do not add a provider SDK or a Scuzz-operated remote model service for this path.
 The direct Kimi chat provider uses the Settings or environment credential described above.
-Do not start host-command detection in the current slice.
+Host-command detection stays later.
 
 Peer-to-peer networking is later work.
 Build it into the OS.
@@ -417,7 +424,9 @@ Keep pure kits small. Signatures come from `scuzz docs kits`.
 
 | Kit | Behavior and limits |
 | --- | --- |
-| Clock | `iso8601` formats UTC from epoch milliseconds. `parse` returns `Option[Int]` for an ISO-8601 instant with seconds, an optional fraction of one to three digits, and `Z` or a fixed offset. Invalid text returns None. `zone` formats an offset in minutes east of UTC. Offsets range from -1080 to 1080. An invalid offset returns an empty string. Named time zones remain unsupported |
+| Clock | `iso8601` formats UTC from epoch milliseconds. `parse` returns `Option[Int]` for an ISO-8601 instant with seconds, an optional fraction of one to three digits, and `Z` or a fixed offset. Invalid text returns None. `zone` formats an offset in minutes east of UTC. Offsets range from -1080 to 1080. An invalid offset returns an empty string. `year`, `month`, `day`, `dayOfWeek`, `addDays`, and `formatDate` read UTC civil dates from epoch milliseconds. `dayOfWeek` is 0 for Sunday through 6 for Saturday. `addDays` returns the original instant when the result does not fit in a signed 64-bit integer. `formatDate` writes `YYYY-MM-DD`. Named time zones remain unsupported |
+| Float | `fromInt` and `toInt` convert between Int and Float. `abs`, `min`, and `max` keep Float values. `round` returns the nearest Int and rounds halves away from zero. `toStr` uses the same text as `Str.fromFloat`. `parse` returns `Result[String, Float]`. `format` writes a fixed decimal count from 0 through 6. An invalid decimal count returns an empty string |
+| Store | `get`, `set`, and `delete` keep string keys and values in `.scuzz/store.json`. A missing key returns an empty string. An empty key fails. Simulation uses the fake filesystem |
 | String patterns | Use POSIX ERE on UTF-8 bytes. `matches` checks the complete string. `capture` returns the first complete match and its groups. An empty list means no match or an invalid pattern. `replaceMatch` replaces the first match with literal text. It does not expand backreferences. An empty pattern copies the input |
 | Hash | Software SHA-256 and HMAC-SHA-256 return lowercase hex of UTF-8 bytes. `constantTimeEqual` compares equal-length byte strings without an early exit. Length is public. Do not add other digests or an OpenSSL dependency |
 | Hex | Encode UTF-8 bytes as lowercase hex. Decode reverses this. An odd length or invalid digit returns an empty string |

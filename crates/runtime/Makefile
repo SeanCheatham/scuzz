@@ -25,7 +25,7 @@ INCLUDES := -Iinclude -I$(FFI_SKIA)/include -I$(EMBEDDER)/include -I$(MOBILE)/in
 SRC := src/runtime.c src/resource.c src/ref.c src/deferred.c src/queue.c src/stream.c \
 	src/theme.c src/signal.c src/image.c src/text.c src/text_layout.c src/casefold.c src/view.c src/view_graph.c src/ui.c \
 	src/ui_script.c src/lang_ui.c \
-	src/list.c src/map.c src/fs.c src/sys.c src/clock.c src/hash.c src/hex.c src/base64.c src/bytes.c src/random.c src/uuid.c src/net.c \
+	src/list.c src/map.c src/fs.c src/store.c src/sys.c src/clock.c src/hash.c src/hex.c src/base64.c src/bytes.c src/random.c src/uuid.c src/net.c \
 	src/net_http.c src/net_request.c src/net_sock.c src/json.c src/testrt.c src/impurity.c
 BUILDDIR ?= build
 OBJ := $(SRC:src/%.c=$(BUILDDIR)/%.o) $(BUILDDIR)/image_dec.o

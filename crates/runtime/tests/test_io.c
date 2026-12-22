@@ -8394,6 +8394,104 @@ int main(void) {
     }
   }
 
+  /* Clock civil dates: UTC from epoch ms. */
+  {
+    SzString *s;
+    assert(sz_clock_year(0) == 1970);
+    assert(sz_clock_month(0) == 1);
+    assert(sz_clock_day(0) == 1);
+    assert(sz_clock_day_of_week(0) == 4);
+    assert(sz_clock_year(-1) == 1969);
+    assert(sz_clock_month(-1) == 12);
+    assert(sz_clock_day(-1) == 31);
+    assert(sz_clock_day_of_week(-1) == 3);
+    assert(sz_clock_year(1582934400000) == 2020);
+    assert(sz_clock_month(1582934400000) == 2);
+    assert(sz_clock_day(1582934400000) == 29);
+    assert(sz_clock_add_days(0, 1) == 86400000);
+    assert(sz_clock_add_days(0, -1) == -86400000);
+    assert(sz_clock_add_days(INT64_MAX, 1) == INT64_MAX);
+    s = sz_clock_format_date(0);
+    assert(strcmp(sz_string_cstr(s), "1970-01-01") == 0);
+    sz_release(s);
+    s = sz_clock_format_date(1582934400000);
+    assert(strcmp(sz_string_cstr(s), "2020-02-29") == 0);
+    sz_release(s);
+  }
+
+  /* Float helpers. */
+  {
+    int64_t bits;
+    double x;
+    SzString *s;
+    SzAdt *r;
+    x = -1.5;
+    memcpy(&bits, &x, sizeof bits);
+    bits = sz_float_abs(bits);
+    memcpy(&x, &bits, sizeof x);
+    assert(x == 1.5);
+    x = 1.25;
+    memcpy(&bits, &x, sizeof bits);
+    assert(sz_float_round(bits) == 1);
+    x = 1.5;
+    memcpy(&bits, &x, sizeof bits);
+    assert(sz_float_round(bits) == 2);
+    x = -1.5;
+    memcpy(&bits, &x, sizeof bits);
+    assert(sz_float_round(bits) == -2);
+    s = sz_float_to_str(bits);
+    assert(strcmp(sz_string_cstr(s), "-1.5") == 0);
+    sz_release(s);
+    s = sz_string_from_cstr("1.5");
+    r = sz_float_parse(s);
+    sz_release(s);
+    assert(sz_adt_tag(r) == 1);
+    memcpy(&bits, sz_adt_payload(r), sizeof bits);
+    memcpy(&x, &bits, sizeof x);
+    assert(x == 1.5);
+    sz_release(r);
+    s = sz_string_from_cstr("nope");
+    r = sz_float_parse(s);
+    sz_release(s);
+    assert(sz_adt_tag(r) == 0);
+    sz_release(r);
+    x = 1.5;
+    memcpy(&bits, &x, sizeof bits);
+    s = sz_float_format(bits, 2);
+    assert(strcmp(sz_string_cstr(s), "1.50") == 0);
+    sz_release(s);
+    s = sz_float_format(bits, 7);
+    assert(strcmp(sz_string_cstr(s), "") == 0);
+    sz_release(s);
+  }
+
+  /* Store: fake filesystem keeps keys in `.scuzz/store.json`. */
+  {
+    SzString *key = sz_string_from_cstr("habit");
+    SzString *val = sz_string_from_cstr("walk");
+    SzString *empty = sz_string_from_cstr("");
+    sz_testrt_install();
+    r = sz_io_unsafe_run(sz_store_get(key));
+    assert(r.ok);
+    assert(strcmp(sz_string_cstr((SzString *)r.value), "") == 0);
+    r = sz_io_unsafe_run(sz_store_set(key, val));
+    assert(r.ok);
+    r = sz_io_unsafe_run(sz_store_get(key));
+    assert(r.ok);
+    assert(strcmp(sz_string_cstr((SzString *)r.value), "walk") == 0);
+    r = sz_io_unsafe_run(sz_store_delete(key));
+    assert(r.ok);
+    r = sz_io_unsafe_run(sz_store_get(key));
+    assert(r.ok);
+    assert(strcmp(sz_string_cstr((SzString *)r.value), "") == 0);
+    r = sz_io_unsafe_run(sz_store_get(empty));
+    assert(!r.ok);
+    sz_release(key);
+    sz_release(val);
+    sz_release(empty);
+    sz_testrt_reset();
+  }
+
   /* TestRuntime: fake clock sleep without wall wait */
   {
     int64_t t0, t1;

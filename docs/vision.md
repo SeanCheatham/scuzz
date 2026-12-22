@@ -33,18 +33,11 @@ The Tools screen creates one single-file UI tool with the pinned local model.
 Scuzz checks and runs each candidate on Headless before Open becomes available.
 The user can open, accept, reject, or revise the tool.
 The real local-model proof covers creation, use, and revision of one checked tool.
-The next slice detects installed host commands and records their headless-use decisions.
-Start the peer network after that path works.
+A live session restores the accepted tool and its Store data.
+Hold host-command detection.
+Start the peer network after the host-command path works.
 The measured developer session remains open.
 It does not block the OS tool session.
-
-## Next: detect host commands
-
-Detect the installed commands in the existing provider catalog.
-Record each provider, version, and headless-use decision.
-Check provider terms before a command runs.
-Keep the local model as the default.
-Do not start peer networking in this slice.
 
 ## Open: useful development
 
@@ -297,13 +290,14 @@ The session does not download model weights by itself.
 The Tools screen creates one checked single-file UI tool.
 A finite Headless run gates Open.
 The user can open, accept, reject, or revise the tool.
-Host-command detection is the next slice. The peer network stays later.
+A live session restores one accepted tool and its Store data.
+Host-command detection stays later. The peer network stays later.
 The first generation session is a local chat on a machine that can run a local model.
 The user and the OS create one tool in that session.
 The user tries the tool and continues from that result.
 The tool is checked Scuzz.
 A local model generates it.
-The next slice detects installed host commands.
+Hold host-command detection.
 Run a detected command only when its provider's terms permit headless use.
 Keep the local model as the default.
 Peer networking stays after that local path works.

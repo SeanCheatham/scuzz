@@ -6,6 +6,7 @@
 
 #include <errno.h>
 #include <limits.h>
+#include <math.h>
 #include <stdint.h>
 #include <poll.h>
 #include <pthread.h>
@@ -1499,6 +1500,156 @@ SzString *sz_string_from_float(double x) {
       *end = '\0';
     }
   }
+  return sz_string_from_cstr(buf);
+}
+
+static double float_bits(int64_t bits) {
+  double x = 0.0;
+  memcpy(&x, &bits, sizeof x);
+  return x;
+}
+
+static int64_t float_to_bits(double x) {
+  int64_t bits = 0;
+  memcpy(&bits, &x, sizeof bits);
+  return bits;
+}
+
+int64_t sz_float_abs(int64_t bits) {
+  return float_to_bits(fabs(float_bits(bits)));
+}
+
+int64_t sz_float_min(int64_t a, int64_t b) {
+  double x = float_bits(a);
+  double y = float_bits(b);
+  if (x != x)
+    return a;
+  if (y != y)
+    return b;
+  return x < y ? a : b;
+}
+
+int64_t sz_float_max(int64_t a, int64_t b) {
+  double x = float_bits(a);
+  double y = float_bits(b);
+  if (x != x)
+    return a;
+  if (y != y)
+    return b;
+  return x > y ? a : b;
+}
+
+int64_t sz_float_round(int64_t bits) {
+  double x = float_bits(bits);
+  double r;
+  if (x != x)
+    return 0;
+  r = x >= 0.0 ? x + 0.5 : x - 0.5;
+  if (r >= 9223372036854775807.0)
+    return INT64_MAX;
+  if (r <= -9223372036854775808.0)
+    return INT64_MIN;
+  return (int64_t)r;
+}
+
+SzString *sz_float_to_str(int64_t bits) {
+  return sz_string_from_float(float_bits(bits));
+}
+
+static int float_text_ok(const char *s, size_t n) {
+  size_t i = 0;
+  int digits = 0;
+  if (!s || n == 0)
+    return 0;
+  if (s[i] == '+' || s[i] == '-')
+    i++;
+  while (i < n && s[i] >= '0' && s[i] <= '9') {
+    digits = 1;
+    i++;
+  }
+  if (i < n && s[i] == '.') {
+    i++;
+    while (i < n && s[i] >= '0' && s[i] <= '9') {
+      digits = 1;
+      i++;
+    }
+  }
+  if (!digits)
+    return 0;
+  if (i < n && (s[i] == 'e' || s[i] == 'E')) {
+    i++;
+    if (i < n && (s[i] == '+' || s[i] == '-'))
+      i++;
+    if (i >= n || s[i] < '0' || s[i] > '9')
+      return 0;
+    while (i < n && s[i] >= '0' && s[i] <= '9')
+      i++;
+  }
+  return i == n;
+}
+
+static SzAdt *float_parse_err(void) {
+  SzString *error = sz_string_from_cstr("Float.parse: invalid float");
+  SzAdt *result = sz_adt_new(0, error);
+  sz_release(error);
+  return result;
+}
+
+SzAdt *sz_float_parse(const SzString *s) {
+  locale_t loc;
+  char *end = NULL;
+  double x;
+  void *payload;
+  SzAdt *result;
+  if (!s || !float_text_ok(s->data, s->len))
+    return float_parse_err();
+  loc = rt_c_locale();
+  if (!loc)
+    return float_parse_err();
+#ifdef __APPLE__
+  x = strtod_l(s->data, &end, loc);
+#else
+  {
+    locale_t old = uselocale(loc);
+    x = strtod(s->data, &end);
+    uselocale(old);
+  }
+#endif
+  if (!end || end != s->data + s->len || !isfinite(x))
+    return float_parse_err();
+  payload = sz_box_float_bits(float_to_bits(x));
+  result = sz_adt_new(1, payload);
+  sz_release(payload);
+  return result;
+}
+
+SzString *sz_float_format(int64_t bits, int64_t decimals) {
+  char buf[512];
+  char spec[8];
+  int n;
+  locale_t loc;
+  double x = float_bits(bits);
+  if (decimals < 0 || decimals > 6)
+    return sz_string_from_cstr("");
+  if (x != x)
+    return sz_string_from_cstr("NaN");
+  loc = rt_c_locale();
+  if (!loc)
+    sz_panic("Float.format: C locale");
+  n = snprintf(spec, sizeof spec, "%%.%df", (int)decimals);
+  if (n < 0 || (size_t)n >= sizeof spec)
+    return sz_string_from_cstr("");
+#ifdef __APPLE__
+  n = snprintf_l(buf, sizeof buf, loc, spec, x);
+#else
+  {
+    locale_t old = uselocale(loc);
+    n = snprintf(buf, sizeof buf, spec, x);
+    uselocale(old);
+  }
+#endif
+  if (n < 0 || (size_t)n >= sizeof buf)
+    return sz_string_from_cstr("");
   return sz_string_from_cstr(buf);
 }
 

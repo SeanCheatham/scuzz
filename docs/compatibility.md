@@ -14,6 +14,9 @@ The session does not download model weights by itself.
 The Tools screen creates one single-file UI tool with the pinned local model.
 Scuzz checks and runs each candidate on Headless before Open becomes available.
 The user can open, accept, reject, or revise the tool.
+A live session restores the accepted tool from `.scuzz/os/tool`.
+A live tool run uses the tool directory as the working directory.
+Store keeps tool data in `.scuzz/store.json`.
 Host-command detection and the peer network are not current support.
 See [`philosophy.md`](philosophy.md#os).
 
