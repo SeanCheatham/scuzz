@@ -811,10 +811,16 @@ static SzIo *pump_run(void *unused, void *env) {
   (void)unused;
   RunCell *run = env;
   sz_io_ui_reap();
+  /* Previous input: fibers ran during the yield. Paint their result. */
   if (sz_ui_script_pump_pending() && sz_ui_session_alive(run->session) &&
       !sz_ui_pump_sync(run->session))
     sz_panic("Ui.run script pump failed");
   int scripted = sz_ui_script_step(run->session);
+  /* Pump this input before other fibers run. */
+  if (scripted && sz_ui_script_pump_pending() &&
+      sz_ui_session_alive(run->session) &&
+      !sz_ui_pump_sync(run->session))
+    sz_panic("Ui.run script pump failed");
   int alive = sz_ui_session_alive(run->session);
   if (!alive || (run->still && (!run->still() ||
                     (run->limit > 0 && run->frames >= run->limit)))) {

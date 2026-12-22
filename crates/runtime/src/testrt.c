@@ -5365,6 +5365,38 @@ void sz_property_session_step(void) {
   tl_push();
 }
 
+/* A clean script pump records only when the observation changed. */
+int sz_timeline_idle_needs_record(void) {
+  SzString *dump;
+  char *files;
+  char fibers[96];
+  char fault[96];
+  const char *signals;
+  int need = 0;
+  if (!tl_log_armed())
+    return 0;
+  if (g_tl_n <= 0 || g_effects_len > 0)
+    return 1;
+  dump = sz_signal_dump_json_string();
+  files = tl_files_snapshot();
+  signals = dump ? sz_string_cstr(dump) : "";
+  tl_fmt_fibers(fibers, sizeof fibers);
+  tl_fmt_fault(fault, sizeof fault);
+  if (!g_tl[g_tl_n - 1].signals || strcmp(g_tl[g_tl_n - 1].signals, signals) != 0)
+    need = 1;
+  else if (!g_tl[g_tl_n - 1].files ||
+           strcmp(g_tl[g_tl_n - 1].files, files ? files : "") != 0)
+    need = 1;
+  else if (!g_tl[g_tl_n - 1].fibers || strcmp(g_tl[g_tl_n - 1].fibers, fibers) != 0)
+    need = 1;
+  else if (!g_tl[g_tl_n - 1].fault || strcmp(g_tl[g_tl_n - 1].fault, fault) != 0)
+    need = 1;
+  if (dump)
+    sz_string_free(dump);
+  free(files);
+  return need;
+}
+
 /* Record a trailing effect before signal values go back. The claim reads
  * that state. A later flush sees an empty effect log. */
 void sz_property_session_flush(void) {

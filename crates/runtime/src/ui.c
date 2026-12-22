@@ -1766,9 +1766,23 @@ int sz_ui_pump_sync(SzUiSession *session) {
   pthread_mutex_unlock(&session->bridge_lock);
   if (need_dump) record_painted_pump(session);
   if (!need_dump) {
+    int recorded = 0;
     session->pumps += 1;
+    /* A clean paint still records file writes from the previous input. */
+    if (sz_ui_script_pending() && sz_testrt_oracles_armed() &&
+        (sz_property_session_armed() || getenv("SCUZZ_TIMELINE_DUMP")) &&
+        sz_timeline_idle_needs_record()) {
+      if (session->root) {
+        SzString *views = sz_view_a11y_dump(session->root);
+        sz_property_stash_a11y(sz_string_cstr(views));
+        sz_string_free(views);
+      }
+      sz_property_stash_last_hit(NULL);
+      sz_property_session_step();
+      recorded = 1;
+    }
     if (sz_testrt_oracles_armed()) {
-      if (sz_io_ui_pending()) sz_testrt_ui_idle_reset();
+      if (recorded || sz_io_ui_pending()) sz_testrt_ui_idle_reset();
       else {
         sz_testrt_ui_idle_check();
         sz_testrt_ui_idle_snapshot();
