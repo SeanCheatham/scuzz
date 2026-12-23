@@ -747,14 +747,23 @@ document.addEventListener('copy', event => {
 });
 // Read reload.stamp from this server. A new stamp loads the new build.
 // Stay on this thread. Do not start a worker.
+// Stop the poll when this document leaves. Start it again if the page returns.
 (function watchReload() {
   let seen = null;
-  const tick = async () => {
+  let stop = false;
+  let gen = 0;
+  let timer = 0;
+  let abort = null;
+  const tick = async id => {
+    if (stop || id !== gen) return;
     let body = '';
+    abort = new AbortController();
     try {
-      const response = await fetch('./reload.stamp?t=' + Date.now(), {cache: 'no-store'});
+      const response = await fetch('./reload.stamp?t=' + Date.now(), {cache: 'no-store', signal: abort.signal});
       if (response.ok) body = (await response.text()).trim();
     } catch (_) {}
+    abort = null;
+    if (stop || id !== gen) return;
     if (seen === null) seen = body;
     else if (body && body !== seen) {
       const next = new URL(location.href);
@@ -762,9 +771,20 @@ document.addEventListener('copy', event => {
       location.replace(next.href);
       return;
     }
-    setTimeout(tick, 400);
+    timer = setTimeout(() => tick(id), 400);
   };
-  tick();
+  const start = () => {
+    stop = false;
+    gen += 1;
+    tick(gen);
+  };
+  addEventListener('pagehide', () => {
+    stop = true;
+    clearTimeout(timer);
+    if (abort) abort.abort();
+  });
+  addEventListener('pageshow', () => { if (stop) start(); });
+  start();
 })();
 </script>
 <script src="./app.js" onerror="Module.onAbort()"></script>

@@ -5,6 +5,16 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 
+function collectPageErrors(page, errors) {
+  page.on('pageerror', error => {
+    const text = error.stack || String(error);
+    // WebKit reports a reload.stamp fetch that navigation cancelled as an access-control error.
+    // The page catches that fetch. Keep every other page error.
+    if (text.includes('reload.stamp') && text.includes('due to access control checks')) return;
+    errors.push(text);
+  });
+}
+
 function easeOut(step, duration) {
   if (duration <= 0 || step >= duration) return 1;
   if (step <= 0) return 0;
@@ -38,7 +48,7 @@ async function check(browserType, url, mobile) {
     if (browserType === chromium) await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     const page = await context.newPage();
     const errors = [];
-    page.on('pageerror', error => errors.push(error.stack));
+    collectPageErrors(page, errors);
     page.on('console', msg => {
       if (/Unable to preventDefault inside passive/.test(msg.text())) errors.push(msg.text());
     });
@@ -406,7 +416,7 @@ async function checkLayout(browserType, url, mobile) {
       deviceScaleFactor: mobile ? 2 : 1, hasTouch: mobile, isMobile: mobile});
     const page = await context.newPage();
     const errors = [];
-    page.on('pageerror', error => errors.push(error.stack));
+    collectPageErrors(page, errors);
     await page.goto(url);
     await page.waitForFunction(() => Module.ready &&
       Module.ccall('sz_web_snapshot', 'string', [], []).includes('image:Color sample'));
@@ -459,7 +469,7 @@ async function checkList(browserType, url, mobile) {
       deviceScaleFactor: mobile ? 2 : 1, hasTouch: mobile, isMobile: mobile});
     const page = await context.newPage();
     const errors = [];
-    page.on('pageerror', error => errors.push(error.stack));
+    collectPageErrors(page, errors);
     await page.goto(url);
     await page.waitForFunction(() => Module.ready &&
       Module.ccall('sz_web_snapshot', 'string', [], []).includes('text:Item 0'));
@@ -520,7 +530,7 @@ async function checkMeasured(browserType, url, mobile) {
       deviceScaleFactor: mobile ? 2 : 1, hasTouch: mobile, isMobile: mobile});
     const page = await context.newPage();
     const errors = [];
-    page.on('pageerror', error => errors.push(error.stack));
+    collectPageErrors(page, errors);
     await page.goto(url);
     await page.waitForFunction(() => Module.ready && Module.webFrame.texts.some(item => item.text === 'Item 0'));
     const fields = page.getByRole('textbox', {name: 'Note', exact: true});
@@ -587,7 +597,7 @@ async function checkText(browserType, url, mobile) {
       deviceScaleFactor: mobile ? 2 : 1, hasTouch: mobile, isMobile: mobile});
     const page = await context.newPage();
     const errors = [];
-    page.on('pageerror', error => errors.push(error.stack));
+    collectPageErrors(page, errors);
     const source = n => `Count: ${n}. One paragraph can keep a word across styles: interface. Use Text.concat for spans. Source text keeps spaces and λ🙂.\nThe next line keeps its explicit break.\n`;
     await page.goto(url);
     await page.waitForFunction(() => Module.ready && Module.textBlocks?.some(block => block.text.startsWith('Count: 0. ')));
@@ -683,7 +693,7 @@ async function checkThemes(browserType, url, mobile) {
       deviceScaleFactor: mobile ? 2 : 1, hasTouch: mobile, isMobile: mobile});
     const page = await context.newPage();
     const errors = [];
-    page.on('pageerror', error => errors.push(error.stack));
+    collectPageErrors(page, errors);
     await page.goto(url);
     await page.waitForFunction(() => Module.ready && Module.nodes.size > 0);
     const palettes = [
@@ -727,7 +737,7 @@ async function checkMotionUnicode(browserType, url, mobile) {
     const context = await browser.newContext({viewport: {width: mobile ? 390 : 640, height: 720},
       deviceScaleFactor: mobile ? 2 : 1, hasTouch: mobile, isMobile: mobile});
     const page = await context.newPage(), errors = [];
-    page.on('pageerror', error => errors.push(error.stack));
+    collectPageErrors(page, errors);
     await page.goto(url);
     await page.waitForFunction(() => Module.ready && Module.webFrame?.transitions.length === 1);
     const prefix = 'a'.repeat(62), label = prefix + '中文';
@@ -773,7 +783,7 @@ async function checkMotion(browserType, url, mobile) {
     const context = await browser.newContext({viewport: {width: mobile ? 390 : 640, height: 720},
       deviceScaleFactor: mobile ? 2 : 1, hasTouch: mobile, isMobile: mobile, reducedMotion: 'no-preference'});
     const page = await context.newPage(), errors = [];
-    page.on('pageerror', error => errors.push(error.stack));
+    collectPageErrors(page, errors);
     await openMotionPage(page, url);
     const frame = () => page.evaluate(() => Module.webFrame.transitions[0]);
     const advance = async count => {
@@ -873,7 +883,7 @@ async function checkSizeLimit(browserType, url, mobile) {
     const context = await browser.newContext({viewport: {width: 64, height: 64},
       deviceScaleFactor: mobile ? 2 : 1, hasTouch: mobile, isMobile: mobile});
     const page = await context.newPage(), errors = [];
-    page.on('pageerror', error => errors.push(error.stack));
+    collectPageErrors(page, errors);
     await page.goto(url);
     await page.waitForFunction(() => Module.ready && Module.webFrame?.transitions.some(item => item.kind === 'size'));
     const result = await page.evaluate(() => {
@@ -897,7 +907,7 @@ async function checkPositionLimit(browserType, url, mobile) {
     const context = await browser.newContext({viewport: {width: 64, height: 96},
       deviceScaleFactor: mobile ? 2 : 1, hasTouch: mobile, isMobile: mobile, reducedMotion: 'reduce'});
     const page = await context.newPage(), errors = [];
-    page.on('pageerror', error => errors.push(error.stack));
+    collectPageErrors(page, errors);
     await page.goto(url);
     await page.waitForFunction(() => Module.ready && Module.webFrame?.transitions.some(item => item.kind === 'position'));
     const state = () => page.evaluate(() => {
@@ -934,7 +944,7 @@ async function checkSizeMotion(browserType, url, mobile) {
     const context = await browser.newContext({viewport: {width: mobile ? 390 : 640, height: 1400},
       deviceScaleFactor: mobile ? 2 : 1, hasTouch: mobile, isMobile: mobile, reducedMotion: 'no-preference'});
     const page = await context.newPage(), errors = [];
-    page.on('pageerror', error => errors.push(error.stack));
+    collectPageErrors(page, errors);
     await openMotionPage(page, url);
     const state = () => page.evaluate(() => Module.webFrame.transitions.find(item => item.kind === 'size'));
     const advance = async count => {
@@ -1054,7 +1064,7 @@ async function checkContentMotion(browserType, url, mobile) {
     const context = await browser.newContext({viewport: {width: mobile ? 390 : 640, height: 2000},
       deviceScaleFactor: mobile ? 2 : 1, hasTouch: mobile, isMobile: mobile, reducedMotion: 'no-preference'});
     const page = await context.newPage(), errors = [];
-    page.on('pageerror', error => errors.push(error.stack));
+    collectPageErrors(page, errors);
     await openMotionPage(page, url);
     const state = () => page.evaluate(() => Module.webFrame.transitions.find(item => item.kind === 'contentSize'));
     const advance = async count => {
@@ -1166,7 +1176,7 @@ async function checkScaleLimit(browserType, url, mobile) {
     const context = await browser.newContext({viewport: {width: mobile ? 390 : 640, height: 720},
       deviceScaleFactor: mobile ? 2 : 1, hasTouch: mobile, isMobile: mobile});
     const page = await context.newPage(), errors = [];
-    page.on('pageerror', error => errors.push(error.stack));
+    collectPageErrors(page, errors);
     await page.goto(url);
     await page.waitForFunction(() => Module.ready && Module.webFrame?.transitions.some(item => item.kind === 'scale'));
     const state = () => page.evaluate(() => {
@@ -1208,7 +1218,7 @@ async function checkScaleInput(browserType, url, mobile) {
     const context = await browser.newContext({viewport: {width: mobile ? 390 : 640, height: 720},
       deviceScaleFactor: mobile ? 2 : 1, hasTouch: mobile, isMobile: mobile});
     const page = await context.newPage(), errors = [];
-    page.on('pageerror', error => errors.push(error.stack));
+    collectPageErrors(page, errors);
     await openMotionPage(page, url);
     const advance = async count => {
       for (let i = 0; i < count; i++) {
@@ -1317,7 +1327,7 @@ async function checkScaleMotion(browserType, url, mobile) {
     const context = await browser.newContext({viewport: {width: mobile ? 390 : 640, height: 2000},
       deviceScaleFactor: mobile ? 2 : 1, hasTouch: mobile, isMobile: mobile, reducedMotion: 'no-preference'});
     const page = await context.newPage(), errors = [];
-    page.on('pageerror', error => errors.push(error.stack));
+    collectPageErrors(page, errors);
     await openMotionPage(page, url);
     const state = () => page.evaluate(() => Module.webFrame.transitions.find(item => item.kind === 'scale'));
     const advance = async count => {
@@ -1422,7 +1432,7 @@ async function checkRotationMotion(browserType, url, mobile) {
     const context = await browser.newContext({viewport: {width: mobile ? 390 : 640, height: 2000},
       deviceScaleFactor: mobile ? 2 : 1, hasTouch: mobile, isMobile: mobile, reducedMotion: 'no-preference'});
     const page = await context.newPage(), errors = [];
-    page.on('pageerror', error => errors.push(error.stack));
+    collectPageErrors(page, errors);
     await openMotionPage(page, url);
     const state = () => page.evaluate(() => Module.webFrame.transitions.find(item => item.kind === 'rotation'));
     const advance = async count => {
@@ -1532,7 +1542,7 @@ async function checkPositionMotion(browserType, url, mobile) {
     const context = await browser.newContext({viewport: {width: mobile ? 390 : 640, height: 2000},
       deviceScaleFactor: mobile ? 2 : 1, hasTouch: mobile, isMobile: mobile, reducedMotion: 'no-preference'});
     const page = await context.newPage(), errors = [];
-    page.on('pageerror', error => errors.push(error.stack));
+    collectPageErrors(page, errors);
     await openMotionPage(page, url);
     const state = () => page.evaluate(() => Module.webFrame.transitions.find(item => item.kind === 'position'));
     const advance = async count => {
@@ -1649,7 +1659,7 @@ async function checkSelect(browserType, url, mobile) {
     const context = await browser.newContext({viewport: {width: mobile ? 390 : 640, height: 720},
       deviceScaleFactor: mobile ? 2 : 1, hasTouch: mobile, isMobile: mobile});
     const page = await context.newPage(), errors = [];
-    page.on('pageerror', error => errors.push(error.stack));
+    collectPageErrors(page, errors);
     await page.goto(url);
     await page.waitForFunction(() => Module.ready && Module.webFrame.items.some(item => item.role === 55));
     const language = page.getByRole('combobox', {name: 'Language', exact: true});
@@ -2082,7 +2092,7 @@ async function checkShaping(browserType, url, mobile) {
     });
     const page = await context.newPage();
     const errors = [];
-    page.on('pageerror', error => errors.push(error.stack));
+    collectPageErrors(page, errors);
     await page.goto(url, {waitUntil: 'domcontentloaded'});
     await page.waitForFunction(() => Module.ready && Module.textBlocks.some(b => b.text === 'اب AB 12'));
     const initialField = page.getByRole('textbox', {name: 'Name', exact: true});
@@ -2378,7 +2388,7 @@ async function checkTooltips(browserType, url, mobile) {
       deviceScaleFactor: mobile ? 2 : 1, hasTouch: mobile, isMobile: mobile});
     const page = await context.newPage();
     const errors = [];
-    page.on('pageerror', error => errors.push(error.stack));
+    collectPageErrors(page, errors);
     await page.goto(url);
     await page.waitForFunction(() => Module.ready && Module.webFrame.items.some(item => item.tooltip));
     const button = label => page.getByRole('button', {name: label, exact: true});
@@ -2500,7 +2510,7 @@ async function checkInline(browserType, url, mobile) {
       deviceScaleFactor: mobile ? 2 : 1, hasTouch: mobile, isMobile: mobile});
     const page = await context.newPage();
     const errors = [];
-    page.on('pageerror', error => errors.push(error.stack));
+    collectPageErrors(page, errors);
     await page.goto(url);
     await page.waitForFunction(() => Module.ready && Module.webFrame.items.some(item => item.inline));
     const add = page.getByRole('button', {name: 'add one', exact: true});
@@ -2628,7 +2638,7 @@ async function checkDisclosure(browserType, url, mobile) {
       deviceScaleFactor: mobile ? 2 : 1, hasTouch: mobile, isMobile: mobile});
     const page = await context.newPage();
     const errors = [];
-    page.on('pageerror', error => errors.push(error.stack));
+    collectPageErrors(page, errors);
     await page.goto(url);
     await page.waitForFunction(() => Module.ready && Module.nodes.size > 0);
     const header = page.getByRole('button', {name: 'Details', exact: true});
@@ -2813,7 +2823,7 @@ async function checkChoices(browserType, url, mobile) {
       deviceScaleFactor: mobile ? 2 : 1, hasTouch: mobile, isMobile: mobile});
     const page = await context.newPage();
     const errors = [];
-    page.on('pageerror', error => errors.push(error.stack));
+    collectPageErrors(page, errors);
     await page.goto(url);
     await page.waitForFunction(() => Module.ready && Module.nodes.size > 0);
     const group = label => page.getByRole('radiogroup', {name: label, exact: true});
@@ -2891,7 +2901,7 @@ async function checkSplit(browserType, url, mobile) {
       deviceScaleFactor: mobile ? 2 : 1, hasTouch: mobile, isMobile: mobile});
     const page = await context.newPage();
     const errors = [];
-    page.on('pageerror', error => errors.push(error.stack));
+    collectPageErrors(page, errors);
     await page.goto(url);
     await page.waitForFunction(() => Module.ready && Module.webFrame.items.some(item => item.role === 42));
     const separator = page.getByRole('separator', {name: 'Tools', exact: true});
@@ -2974,7 +2984,7 @@ async function checkRangeBoundary(browserType, url, mobile) {
       deviceScaleFactor: mobile ? 2 : 1, hasTouch: mobile, isMobile: mobile});
     const page = await context.newPage();
     const errors = [];
-    page.on('pageerror', error => errors.push(error.stack));
+    collectPageErrors(page, errors);
     await page.goto(url);
     await page.waitForFunction(() => Module.ready && Module.webFrame.items.filter(item => item.role === 8).length === 2);
     const full = page.getByRole('slider', {name: 'Full', exact: true});
@@ -3027,7 +3037,7 @@ async function checkProgress(browserType, url, mobile) {
       deviceScaleFactor: mobile ? 2 : 1, hasTouch: mobile, isMobile: mobile});
     const page = await context.newPage();
     const errors = [];
-    page.on('pageerror', error => errors.push(error.stack));
+    collectPageErrors(page, errors);
     await page.goto(url);
     await page.waitForFunction(() => Module.ready && Module.nodes.size > 0);
     const linear = page.getByRole('progressbar', {name: 'Linear completion', exact: true});
@@ -3119,7 +3129,7 @@ async function checkControls(browserType, url, mobile) {
       deviceScaleFactor: mobile ? 2 : 1, hasTouch: mobile, isMobile: mobile});
     const page = await context.newPage();
     const errors = [];
-    page.on('pageerror', error => errors.push(error.stack));
+    collectPageErrors(page, errors);
     await page.goto(url);
     await page.waitForFunction(() => Module.ready && Module.nodes.size > 0);
     await page.evaluate(() => {
@@ -3363,7 +3373,7 @@ async function checkWebGetTimeout(browserType, url, mobile) {
     });
     const page = await context.newPage();
     const errors = [];
-    page.on('pageerror', error => errors.push(error.stack || String(error)));
+    collectPageErrors(page, errors);
     await page.goto(url);
     try {
       await page.waitForFunction(() => Module.ready && Module.ccall('sz_web_snapshot', 'string', [], []).includes('text:web-get:timeout'),
@@ -3411,7 +3421,7 @@ async function checkWebGet(browserType, url, mobile) {
     });
     const page = await context.newPage();
     const errors = [];
-    page.on('pageerror', error => errors.push(error.stack || String(error)));
+    collectPageErrors(page, errors);
     await page.goto(url);
     try {
       await page.waitForFunction(() => Module.ready && Module.ccall('sz_web_snapshot', 'string', [], []).includes('text:web-get:pong'),
@@ -3447,7 +3457,7 @@ async function checkWebPost(browserType, url, mobile) {
     });
     const page = await context.newPage();
     const errors = [];
-    page.on('pageerror', error => errors.push(error.stack || String(error)));
+    collectPageErrors(page, errors);
     await page.goto(url);
     try {
       await page.waitForFunction(() => Module.ready && Module.ccall('sz_web_snapshot', 'string', [], []).includes('text:web-post:200:pong'),
@@ -3483,7 +3493,7 @@ async function checkWebBytes(browserType, url, mobile) {
     });
     const page = await context.newPage();
     const errors = [];
-    page.on('pageerror', error => errors.push(error.stack || String(error)));
+    collectPageErrors(page, errors);
     await page.goto(url);
     try {
       await page.waitForFunction(() => Module.ready && Module.ccall('sz_web_snapshot', 'string', [], []).includes('text:web-bytes:fffe80'),
@@ -3519,7 +3529,7 @@ async function checkWebFile(browserType, url, mobile) {
     });
     const page = await context.newPage();
     const errors = [];
-    page.on('pageerror', error => errors.push(error.stack || String(error)));
+    collectPageErrors(page, errors);
     const waitFor = async (needle) => {
       try {
         await page.waitForFunction(expected => Module.ready && Module.ccall('sz_web_snapshot', 'string', [], []).includes(expected),
@@ -3591,7 +3601,7 @@ async function checkWebHot(url) {
       });
       const page = await context.newPage();
       const errors = [];
-      page.on('pageerror', error => errors.push(error.stack || String(error)));
+      collectPageErrors(page, errors);
       await page.goto(url);
       try {
         await stableLine(page, 'text:hot:before');
