@@ -563,7 +563,7 @@ A library build alone does not check runtime behavior.
 
 Resource rules check release counts and later effects after cancellation or timeout. Synchronize a cancellation workload with entry into the resource body. Keep expected effect errors explicit through Result. Check bounded progress as well as preserved state. Repeated request workloads check the resulting content and status. Fault workloads check interrupted writes and recovery. Reject deliberate changes to these behaviors with the same rules. Finite simulation does not establish every live scheduler or platform behavior.
 
-Formal methods remain optional experiments. Cutting an experiment is allowed. The default application check is `scuzz fuzz`. Keep solver dependencies out of the default toolchain. Do not add a general proof language or a mandatory app model. Do not treat formal-method proposals as current work.
+The default application check is `scuzz fuzz`. Keep solver dependencies out of the default toolchain. Do not add a general proof language or a mandatory app model.
 
 An exhaustive application check must retain every scheduler choice for exact replay. A truncated scheduler record leaves the affected scope incomplete. Keep a completed sub-scope separate from the complete application result. Ordinary search and mutation have separate evidence. A search defect does not make an incomplete mutation campaign complete.
 
@@ -634,8 +634,6 @@ An exhaustive application check must retain every scheduler choice for exact rep
 - **Author rule execution.** The report lists author properties and claims that execute. An assumption does not count as a guard. An IO assertion counts when its IO runs. A campaign is unguarded when no author rule executes. Guarded means at least one author rule executes. It does not establish relevant trigger reach or rule strength.
 
   Keep this evidence separate from execution success and source coverage.
-
-- **Optional bounded experiments.** Formal methods stay optional. A later experiment can reuse author rules. Sampled success does not establish complete scope.
 
 - **Checked scope.** The campaign report separates passed, failed, excluded, incomplete, and unrun workloads. It records inputs, schedules, faults, recorded picks, engines, and exclusion reasons. It lists driver argument schemas and bounds. It shows declared and executed timeline claims. Claim execution does not establish trigger reach. Keep trigger reach separate. Clear claim and classification records at campaign start. Deadlines and step limits stay incomplete.
 

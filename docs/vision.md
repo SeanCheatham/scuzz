@@ -42,7 +42,6 @@ Do not keep the IDE review deck for that sync path.
 Locks: [`philosophy.md`](philosophy.md#device-sync).
 
 Keep `scuzz lsp`, `scuzz fuzz`, `scuzz diff`, Headless, and hot reload.
-Cut the formal-verification experiment.
 Focus remaining work on the OS and the core toolchain.
 
 ## Open: useful development
@@ -85,7 +84,6 @@ Keep one compiler, one verification command, and the existing simulation runtime
 Preserve exact evaluator and native replay, probe deadlines, claims, corpus entries, and search scope.
 General compiler speed work needs a demonstrated application or proof blocker.
 Reference models remain optional. They are not the default verification path.
-Formal methods remain optional experiments. They are not current work.
 
 ### Improvement work order
 
@@ -116,17 +114,15 @@ For each topic, inspect existing behavior before changing it. Preserve working g
 Recovery and Undo checks cover external writes under the stated ownership limits.
 Select further relation checks from demonstrated application gaps.
 Keep concurrent race windows and wider incomplete scopes explicit.
-Keep formal methods optional. Do not keep a formal-method proposal list as current work.
 
 ## Remaining slices
 
 The next implementation slice is in [`plans.md`](plans.md).
 Run the remaining slices in this order:
 
-1. Cut the formal-verification experiment.
-2. Clean dead repository paths.
-3. Apply the layered UI language.
-4. Unify OS chat and tools. Keep more than one saved tool.
+1. Clean dead repository paths.
+2. Apply the layered UI language.
+3. Unify OS chat and tools. Keep more than one saved tool.
 
 Host-command detection stays later.
 Peer networking stays after that local path works.
@@ -160,7 +156,7 @@ The direct Kimi chat provider uses the Settings key or `KIMI_API_KEY`.
 
 ## Execution boundary
 
-The next slice cuts the formal-verification experiment.
+The next slice cleans dead repository paths.
 A Result constructor does not prove its check.
 A Bool field stays open.
 A public record stays open.

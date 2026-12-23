@@ -308,11 +308,3 @@ Campaigns use temporary packages.
 A failure keeps the packages and logs.
 
 The separate `tyck-replay` and `codegen-replay` slices preserve compiler corpus replay. Set `SCUZZ_COMPILER_FUZZ=1` to add the larger proof packages to the search campaign on source copies. These extra campaigns are slower. The bounded checks are finite. They do not prove correctness for every program.
-
-## Formal methods
-
-Formal methods stay optional experiments.
-The default application check is `scuzz fuzz`.
-Cutting an experiment is allowed.
-Keep solver tools out of the default host setup.
-Run required project checks with `./scripts/ci.sh pr`.

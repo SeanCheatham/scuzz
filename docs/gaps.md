@@ -272,14 +272,6 @@ Keep expected errors explicit through input and effect boundaries.
 - **Mutation attribution.** Surviving mutants emit structured records in `summary.json` and `scuzz fuzz --message-format=json`. Each survivor record reports its site index, mutation kind, file, 1-based line and column span, diverged workloads, and passing claims. Human output reports the exact `file:line:column` span, enclosing symbol, mutation kind, diverged workloads, and passing claims. Reports list `incomplete_sites` and `excluded_sites` explicitly and preserve survivor attribution across cached `.scuzz/mutate.results` reuse and both execution engines. Equivalent mutants that change observable intermediates without violating user intent still need human or claim review.
 - **Reference models.** Deferred. A model is optional. It is not the default verification path.
 
-### Formal verification
-
-Formal methods stay optional experiments.
-The default application check is `scuzz fuzz`.
-Cutting the current experiment is allowed.
-Do not keep a formal-method proposal list as current work.
-Solver dependencies stay out of the default toolchain.
-
 ### Browser
 
 Full web accessibility stays open.
