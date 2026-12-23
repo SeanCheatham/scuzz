@@ -101,9 +101,9 @@ else
   cp -a "$ROOT/third_party/skia/prebuilt" "$OUT/third_party/skia/"
 fi
 
-# The IDE depends on the compiler packages by path (../compiler, ../syntax).
-echo "==> bundling IDE package and its compiler dependencies"
-for pair in editor:ide compiler:compiler syntax:syntax ui-host:ui-host; do
+# Check, eval, and the UI host need these packages by path.
+echo "==> bundling compiler, syntax, UI host, and generation packages"
+for pair in compiler:compiler syntax:syntax ui-host:ui-host generation:generation; do
   src="${pair%%:*}"
   dst="${pair##*:}"
   mkdir -p "$OUT/$dst"

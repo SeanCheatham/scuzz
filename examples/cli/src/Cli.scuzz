@@ -13,13 +13,7 @@ enum Cmd:
   case Fuzz(path: String, iterations: Int, seed: Int, replay: String, oracles: Bool, noFailFast: Bool, relate: Bool, differential: Bool, live: Bool, asan: Bool, session: Bool, json: Bool)
   case Diff(path: String, rev: String, iterations: Int, seed: Int, json: Bool)
   case New(name: String, path: String, ui: Bool)
-  case Ide(path: String, outDir: String, target: String)
-  case IdeServe(path: String, port: Int, token: String, once: Bool, generate: Bool, rounds: Int, model: String, download: Bool, json: Bool)
-  case IdeCrank(path: String, rounds: Int, model: String, download: Bool, json: Bool)
   case Models(action: String, model: String, json: Bool)
-  case GenerationRequest(path: String, objective: String, out: String)
-  case GenerationReview(path: String, request: String, candidate: String)
-  case Generate(path: String, request: String, model: String, out: String, download: Bool)
   case Exec(path: String, outDir: String, ops: List[String])
   case Package(path: String, outDir: String, target: String, json: Bool)
   case Docs(mode: String, arg: String)
@@ -43,7 +37,7 @@ def isVer(s: String): Bool =
   s == "-V" || s == "--version"
 
 def isCmd(s: String): Bool =
-  s == "models" || s == "devices" || s == "build" || s == "run" || s == "watch" || s == "check" || s == "eval" || s == "lsp" || s == "fmt" || s == "fuzz" || s == "diff" || s == "new" || s == "ide" || s == "exec" || s == "package" || s == "docs" || s == "help"
+  s == "models" || s == "devices" || s == "build" || s == "run" || s == "watch" || s == "check" || s == "eval" || s == "lsp" || s == "fmt" || s == "fuzz" || s == "diff" || s == "new" || s == "exec" || s == "package" || s == "docs" || s == "help"
 
 def unrec(name: String): String =
   Str.concat("error: unrecognized subcommand '", Str.concat(name, """'
@@ -84,7 +78,7 @@ For more information, try '--help'.
 """))
 
 def jsonOnly(): String =
-  """scuzz error: --message-format=json applies to `scuzz check`, `scuzz fuzz`, `scuzz diff`, `scuzz package`, `scuzz models`, `scuzz ide serve`, and `scuzz ide crank` only
+  """scuzz error: --message-format=json applies to `scuzz check`, `scuzz fuzz`, `scuzz diff`, `scuzz package`, and `scuzz models` only
 """
 
 def missName(): String =
@@ -151,9 +145,6 @@ def badName(name: String): String =
 For more information, try '--help'.
 """))
 
-def missIde(): String =
-  "scuzz ide: editor package not found (set SCUZZ_IDE, or SCUZZ_HOME/ide, or run from a checkout with examples/editor)"
-
 def existNew(dir: String): String =
   Str.concat("scuzz new: ", Str.concat(Drive.joinSlash(dir, "scuzz.toml"), " already exists"))
 
@@ -185,9 +176,6 @@ def showFlagGot(p: (Bool, Int)): String =
   p match {
     case (ok, n) => if (!ok) "fail" else Str.fromInt(n)
   }
-
-def resolveIdeDir(ideEnv: String, homeIde: String, checkout: String): String =
-  if (ideEnv != "") ideEnv else if (homeIde != "") homeIde else checkout
 
 def runExtra(path: String): String =
   Str.concat(" ", Drive.shQuote(orDot(path)))
@@ -223,7 +211,7 @@ def takeVal3(args: List[String], j: Int): (String, Int) =
   if (j >= List.len(args)) ("", 0 - 1) else (arg(args, j), j + 1)
 
 def helpOf(topic: String): String =
-  if (topic == "models") Help.helpModels() else if (topic == "" || topic == "help") Help.helpRoot() else if (topic == "fmt") Help.helpFmt() else if (topic == "check") Help.helpCheck() else if (topic == "eval") Help.helpEv() else if (topic == "build") Help.helpBuild() else if (topic == "run") Help.helpRun() else if (topic == "devices") Help.helpDevices() else if (topic == "fuzz") Help.helpFuzz() else if (topic == "diff") Help.helpDiff() else if (topic == "new") Help.helpNew() else if (topic == "lsp") Help.helpLsp() else if (topic == "watch") Help.helpWatch() else if (topic == "ide") Help.helpIde() else if (topic == "exec") Help.helpExec() else if (topic == "package") Help.helpPkg() else if (topic == "docs") Help.helpDocs() else unrec(topic)
+  if (topic == "models") Help.helpModels() else if (topic == "" || topic == "help") Help.helpRoot() else if (topic == "fmt") Help.helpFmt() else if (topic == "check") Help.helpCheck() else if (topic == "eval") Help.helpEv() else if (topic == "build") Help.helpBuild() else if (topic == "run") Help.helpRun() else if (topic == "devices") Help.helpDevices() else if (topic == "fuzz") Help.helpFuzz() else if (topic == "diff") Help.helpDiff() else if (topic == "new") Help.helpNew() else if (topic == "lsp") Help.helpLsp() else if (topic == "watch") Help.helpWatch() else if (topic == "exec") Help.helpExec() else if (topic == "package") Help.helpPkg() else if (topic == "docs") Help.helpDocs() else unrec(topic)
 
 def show(c: Cmd): String =
   c match {
@@ -241,13 +229,7 @@ def show(c: Cmd): String =
     case Cmd.Fuzz(path, iterations, seed, replay, oracles, noFailFast, relate, differential, live, asan, session, json) => Str.concat("fuzz path=", Str.concat(path, Str.concat(" iterations=", Str.concat(Str.fromInt(iterations), Str.concat(" seed=", Str.concat(Str.fromInt(seed), Str.concat(" replay=", Str.concat(replay, Str.concat(" oracles=", Str.concat(yn(oracles), Str.concat(" noFailFast=", Str.concat(yn(noFailFast), Str.concat(" relate=", Str.concat(yn(relate), Str.concat(" differential=", Str.concat(yn(differential), Str.concat(" live=", Str.concat(yn(live), Str.concat(" asan=", Str.concat(yn(asan), Str.concat(" session=", Str.concat(yn(session), Str.concat(" json=", yn(json))))))))))))))))))))))))
     case Cmd.Diff(path, rev, iterations, seed, json) => Str.concat("diff path=", Str.concat(path, Str.concat(" rev=", Str.concat(rev, Str.concat(" iterations=", Str.concat(Str.fromInt(iterations), Str.concat(" seed=", Str.concat(Str.fromInt(seed), Str.concat(" json=", yn(json))))))))))
     case Cmd.New(name, path, ui) => Str.concat("new name=", Str.concat(name, Str.concat(" path=", Str.concat(path, Str.concat(" ui=", yn(ui))))))
-    case Cmd.Ide(path, outDir, target) => Str.concat("ide path=", Str.concat(path, Str.concat(" out=", Str.concat(outDir, Str.concat(" target=", target)))))
-    case Cmd.IdeServe(path, port, token, once, generate, rounds, model, download, json) => List.foldLeft(List.concat(List.concat(["ide serve path=", path, " port=", Str.fromInt(port), " token=", yn(token != ""), " once=", yn(once)], if (!generate) []: List[String] else [" generate=true rounds=", Str.fromInt(rounds), " model=", model, " download=", yn(download)]), [" json=", yn(json)]), "", p => Str.concat(p._1, p._2))
-    case Cmd.IdeCrank(path, rounds, model, download, json) => List.foldLeft(["ide crank path=", path, " rounds=", Str.fromInt(rounds), " model=", model, " download=", yn(download), " json=", yn(json)], "", p => Str.concat(p._1, p._2))
     case Cmd.Models(action, model, json) => Str.concat("models ", Str.concat(action, Str.concat(" model=", Str.concat(model, Str.concat(" json=", yn(json))))))
-    case Cmd.GenerationRequest(path, objective, out) => Str.concat("ide export-request ", path)
-    case Cmd.GenerationReview(path, request, candidate) => Str.concat("ide review-suggestion ", path)
-    case Cmd.Generate(path, request, model, out, download) => List.foldLeft(["ide generate-suggestion path=", path, " request=", request, " model=", model, " out=", out, " download=", yn(download)], "", p => Str.concat(p._1, p._2))
     case Cmd.Exec(path, outDir, ops) => Str.concat("exec path=", Str.concat(path, Str.concat(" out=", Str.concat(outDir, Str.concat(" ops=", joinOps(ops))))))
     case Cmd.Package(path, outDir, target, json) => Str.concat("package path=", Str.concat(path, Str.concat(" out=", Str.concat(outDir, Str.concat(" target=", Str.concat(target, Str.concat(" json=", yn(json))))))))
     case Cmd.Docs(mode, arg) => Str.concat("docs mode=", Str.concat(mode, Str.concat(" arg=", arg)))
@@ -269,8 +251,6 @@ def gateJson(c: Cmd, json: Bool): Cmd =
   case Cmd.Diff(path, rev, iterations, seed, _) => Cmd.Diff(path, rev, iterations, seed, true)
   case Cmd.Package(path, outDir, target, _) => Cmd.Package(path, outDir, target, true)
   case Cmd.Models(action, model, _) => Cmd.Models(action, model, true)
-  case Cmd.IdeServe(path, port, token, once, generate, rounds, model, download, _) => Cmd.IdeServe(path, port, token, once, generate, rounds, model, download, true)
-  case Cmd.IdeCrank(path, rounds, model, download, _) => Cmd.IdeCrank(path, rounds, model, download, true)
   case Cmd.Help(_) => c
   case Cmd.Version => c
   case Cmd.Fail(_) => c
@@ -301,7 +281,7 @@ def parseHelp(args: List[String], i: Int, json: Bool): Cmd =
   if (i >= List.len(args)) gateJson(Cmd.Help(""), json) else if (isCmd(arg(args, i)) || arg(args, i) == "") gateJson(Cmd.Help(arg(args, i)), json) else gateJson(Cmd.Fail(unrec(arg(args, i))), json)
 
 def parseCmd(args: List[String], cmd: String, i: Int, json: Bool): Cmd =
-  if (cmd == "models") parseModels(args, i, json, "", "") else if (cmd == "devices") parseDevices(args, i, json) else if (cmd == "fmt") parseFmt(args, i, json, "", false) else if (cmd == "check") parseCheck(args, i, json, "") else if (cmd == "eval") parseEv(args, i, json, "", false) else if (cmd == "build") parseBuild(args, i, json, "", "build", false, false) else if (cmd == "run") parseRun(args, i, json, "", "build", "", false, "", false, "", "", "") else if (cmd == "watch") parseWatch(args, i, json, "", "build") else if (cmd == "lsp") parseLsp(args, i, json, "") else if (cmd == "fuzz") parseFuzz(args, i, json, "", 32, 42, "", false, false, false, false, false, false, false) else if (cmd == "diff") parseDiff(args, i, json, "", "", 0, 42) else if (cmd == "new") parseNew(args, i, json, "", ".", false) else if (cmd == "ide") parseIde(args, i, json, "", "build", "") else if (cmd == "exec") parseExec(args, i, json, "", "build", []) else if (cmd == "docs") parseDocs(args, i, json) else parsePkg(args, i, json, "", "build", "")
+  if (cmd == "models") parseModels(args, i, json, "", "") else if (cmd == "devices") parseDevices(args, i, json) else if (cmd == "fmt") parseFmt(args, i, json, "", false) else if (cmd == "check") parseCheck(args, i, json, "") else if (cmd == "eval") parseEv(args, i, json, "", false) else if (cmd == "build") parseBuild(args, i, json, "", "build", false, false) else if (cmd == "run") parseRun(args, i, json, "", "build", "", false, "", false, "", "", "") else if (cmd == "watch") parseWatch(args, i, json, "", "build") else if (cmd == "lsp") parseLsp(args, i, json, "") else if (cmd == "fuzz") parseFuzz(args, i, json, "", 32, 42, "", false, false, false, false, false, false, false) else if (cmd == "diff") parseDiff(args, i, json, "", "", 0, 42) else if (cmd == "new") parseNew(args, i, json, "", ".", false) else if (cmd == "exec") parseExec(args, i, json, "", "build", []) else if (cmd == "docs") parseDocs(args, i, json) else parsePkg(args, i, json, "", "build", "")
 
 def parseDocs(args: List[String], i: Int, json: Bool): Cmd =
   if (i >= List.len(args)) gateJson(Cmd.Docs("list", ""), json) else parseDocsTok(args, i, json, arg(args, i))
@@ -542,92 +522,6 @@ def parseNewMsg(p: (String, Int), args: List[String], name: String, path: String
     case (v, n) => if (n < 0) Cmd.Fail(needVal("--message-format")) else if (v == "json") parseNew(args, n, true, name, path, ui) else if (v == "human") parseNew(args, n, false, name, path, ui) else Cmd.Fail(badFmt(v))
   }
 
-def parseIde(args: List[String], i: Int, json: Bool, path: String, outDir: String, target: String): Cmd =
-  if (i >= List.len(args)) ideDone(json, path, outDir, target) else parseIdeTok(args, i, json, path, outDir, target, arg(args, i))
-
-def ideDone(json: Bool, path: String, outDir: String, target: String): Cmd =
-  if (!okRunTarget(target)) Cmd.Fail(badRunTarget(target)) else gateJson(Cmd.Ide(orDot(path), outDir, target), json)
-
-def parseIdeTok(args: List[String], i: Int, json: Bool, path: String, outDir: String, target: String, a: String): Cmd =
-  if ((a == "export-request" || a == "review-suggestion") && path == "" && outDir == "build" && target == "") parseGenerationIO(args, i + 1, "", "", "", a == "review-suggestion") else if (a == "generate-suggestion" && path == "" && outDir == "build" && target == "") parseGenerate(args, i + 1, "", "", "", "", false) else if (a == "serve" && path == "" && outDir == "build" && target == "") parseIdeServe(args, i + 1, json, "", 8787, false, "", false, false, false, 0, false, "inkling-2-mini", false, false) else if (a == "crank" && path == "" && outDir == "build" && target == "") parseIdeCrank(args, i + 1, json, "", 1, false, "inkling-2-mini", false, false) else if (isHelp(a)) gateJson(Cmd.Help("ide"), json) else if (a == "--target" || flagPref(a, "--target")) parseIdeTarget(takeVal(args, i, "--target"), args, json, path, outDir) else if (a == "--out-dir" || flagPref(a, "--out-dir")) parseIdeOut(takeVal(args, i, "--out-dir"), args, json, path, target) else if (a == "--message-format" || flagPref(a, "--message-format")) parseIdeMsg(takeVal(args, i, "--message-format"), args, path, outDir, target) else if (isFlag(a)) Cmd.Fail(unexp(a, "scuzz ide [OPTIONS] [PATH]")) else if (path != "") Cmd.Fail(extraArg(a, "scuzz ide [OPTIONS] [PATH]")) else parseIde(args, i + 1, json, a, outDir, target)
-
-def parseIdeServe(args: List[String], i: Int, json: Bool, path: String, port: Int, hasPort: Bool, token: String, hasToken: Bool, once: Bool, generate: Bool, rounds: Int, hasRounds: Bool, model: String, hasModel: Bool, download: Bool): Cmd =
-  if (i >= List.len(args)) if (!generate && (hasRounds || hasModel || download)) Cmd.Fail("""error: --rounds, --model, and --download require --generate on `scuzz ide serve`
-""") else gateJson(Cmd.IdeServe(orDot(path), port, token, once, generate, rounds, model, download, json), json) else parseIdeServeTok(args, i, json, path, port, hasPort, token, hasToken, once, generate, rounds, hasRounds, model, hasModel, download, arg(args, i))
-
-def parseIdeServeTok(args: List[String], i: Int, json: Bool, path: String, port: Int, hasPort: Bool, token: String, hasToken: Bool, once: Bool, generate: Bool, rounds: Int, hasRounds: Bool, model: String, hasModel: Bool, download: Bool, a: String): Cmd =
-  if (isHelp(a)) gateJson(Cmd.Help("ide"), json) else if (a == "--once" && !once) parseIdeServe(args, i + 1, json, path, port, hasPort, token, hasToken, true, generate, rounds, hasRounds, model, hasModel, download) else if (a == "--generate" && !generate) parseIdeServe(args, i + 1, json, path, port, hasPort, token, hasToken, once, true, rounds, hasRounds, model, hasModel, download) else if (a == "--download" && !download) parseIdeServe(args, i + 1, json, path, port, hasPort, token, hasToken, once, generate, rounds, hasRounds, model, hasModel, true) else if ((a == "--port" || flagPref(a, "--port")) && !hasPort) parseIdeServePort(takeVal(args, i, "--port"), args, json, path, token, hasToken, once, generate, rounds, hasRounds, model, hasModel, download) else if ((a == "--token" || flagPref(a, "--token")) && !hasToken) parseIdeServeToken(takeVal(args, i, "--token"), args, json, path, port, hasPort, once, generate, rounds, hasRounds, model, hasModel, download) else if ((a == "--rounds" || flagPref(a, "--rounds")) && !hasRounds) parseIdeServeRounds(takeVal(args, i, "--rounds"), args, json, path, port, hasPort, token, hasToken, once, generate, model, hasModel, download) else if ((a == "--model" || flagPref(a, "--model")) && !hasModel) parseIdeServeModel(takeVal(args, i, "--model"), args, json, path, port, hasPort, token, hasToken, once, generate, rounds, hasRounds, download) else if (a == "--message-format" || flagPref(a, "--message-format")) parseIdeServeMsg(takeVal(args, i, "--message-format"), args, path, port, hasPort, token, hasToken, once, generate, rounds, hasRounds, model, hasModel, download) else if (isFlag(a)) Cmd.Fail(unexp(a, "scuzz ide serve [OPTIONS] [PATH]")) else if (path != "") Cmd.Fail(extraArg(a, "scuzz ide serve [OPTIONS] [PATH]")) else parseIdeServe(args, i + 1, json, a, port, hasPort, token, hasToken, once, generate, rounds, hasRounds, model, hasModel, download)
-
-def parseIdeServePort(p: (String, Int), args: List[String], json: Bool, path: String, token: String, hasToken: Bool, once: Bool, generate: Bool, rounds: Int, hasRounds: Bool, model: String, hasModel: Bool, download: Bool): Cmd =
-  p match {
-    case (v, n) => if (n < 0) Cmd.Fail(needVal("--port")) else parseFlagNat(v) match {
-  case (ok, k) => if (!ok || k < 1 || k > 65535) Cmd.Fail(badInt("--port", v)) else parseIdeServe(args, n, json, path, k, true, token, hasToken, once, generate, rounds, hasRounds, model, hasModel, download)
-}
-  }
-
-def parseIdeServeToken(p: (String, Int), args: List[String], json: Bool, path: String, port: Int, hasPort: Bool, once: Bool, generate: Bool, rounds: Int, hasRounds: Bool, model: String, hasModel: Bool, download: Bool): Cmd =
-  p match {
-    case (v, n) => if (n < 0) Cmd.Fail(needVal("--token")) else if (!IdeSync.validToken(v)) Cmd.Fail("""error: invalid value for '--token <TOKEN>'; use 16..128 [A-Za-z0-9_-] characters
-""") else parseIdeServe(args, n, json, path, port, hasPort, v, true, once, generate, rounds, hasRounds, model, hasModel, download)
-  }
-
-def parseIdeServeRounds(p: (String, Int), args: List[String], json: Bool, path: String, port: Int, hasPort: Bool, token: String, hasToken: Bool, once: Bool, generate: Bool, model: String, hasModel: Bool, download: Bool): Cmd =
-  p match {
-    case (v, n) => if (n < 0) Cmd.Fail(needVal("--rounds")) else parseFlagNat(v) match {
-  case (ok, k) => if (!ok || k < 1) Cmd.Fail(badInt("--rounds", v)) else parseIdeServe(args, n, json, path, port, hasPort, token, hasToken, once, generate, k, true, model, hasModel, download)
-}
-  }
-
-def parseIdeServeModel(p: (String, Int), args: List[String], json: Bool, path: String, port: Int, hasPort: Bool, token: String, hasToken: Bool, once: Bool, generate: Bool, rounds: Int, hasRounds: Bool, download: Bool): Cmd =
-  p match {
-    case (v, n) => if (n < 0) Cmd.Fail(needVal("--model")) else if (!modelKnown(v)) Cmd.Fail(Str.concat("error: invalid value '", Str.concat(v, """' for '--model <MODEL>'; use inkling-2-mini
-"""))) else parseIdeServe(args, n, json, path, port, hasPort, token, hasToken, once, generate, rounds, hasRounds, v, true, download)
-  }
-
-def parseIdeServeMsg(p: (String, Int), args: List[String], path: String, port: Int, hasPort: Bool, token: String, hasToken: Bool, once: Bool, generate: Bool, rounds: Int, hasRounds: Bool, model: String, hasModel: Bool, download: Bool): Cmd =
-  p match {
-    case (v, n) => if (n < 0) Cmd.Fail(needVal("--message-format")) else if (v == "json" || v == "human") parseIdeServe(args, n, v == "json", path, port, hasPort, token, hasToken, once, generate, rounds, hasRounds, model, hasModel, download) else Cmd.Fail(badFmt(v))
-  }
-
-def parseIdeCrank(args: List[String], i: Int, json: Bool, path: String, rounds: Int, hasRounds: Bool, model: String, hasModel: Bool, download: Bool): Cmd =
-  if (i >= List.len(args)) gateJson(Cmd.IdeCrank(orDot(path), rounds, model, download, json), json) else parseIdeCrankTok(args, i, json, path, rounds, hasRounds, model, hasModel, download, arg(args, i))
-
-def parseIdeCrankTok(args: List[String], i: Int, json: Bool, path: String, rounds: Int, hasRounds: Bool, model: String, hasModel: Bool, download: Bool, a: String): Cmd =
-  if (isHelp(a)) gateJson(Cmd.Help("ide"), json) else if (a == "--download" && !download) parseIdeCrank(args, i + 1, json, path, rounds, hasRounds, model, hasModel, true) else if ((a == "--rounds" || flagPref(a, "--rounds")) && !hasRounds) parseIdeCrankRounds(takeVal(args, i, "--rounds"), args, json, path, model, hasModel, download) else if ((a == "--model" || flagPref(a, "--model")) && !hasModel) parseIdeCrankModel(takeVal(args, i, "--model"), args, json, path, rounds, hasRounds, download) else if (a == "--message-format" || flagPref(a, "--message-format")) parseIdeCrankMsg(takeVal(args, i, "--message-format"), args, path, rounds, hasRounds, model, hasModel, download) else if (isFlag(a)) Cmd.Fail(unexp(a, "scuzz ide crank [OPTIONS] [PATH]")) else if (path != "") Cmd.Fail(extraArg(a, "scuzz ide crank [OPTIONS] [PATH]")) else parseIdeCrank(args, i + 1, json, a, rounds, hasRounds, model, hasModel, download)
-
-def parseIdeCrankRounds(p: (String, Int), args: List[String], json: Bool, path: String, model: String, hasModel: Bool, download: Bool): Cmd =
-  p match {
-    case (v, n) => if (n < 0) Cmd.Fail(needVal("--rounds")) else parseFlagNat(v) match {
-  case (ok, k) => if (!ok || k < 1) Cmd.Fail(badInt("--rounds", v)) else parseIdeCrank(args, n, json, path, k, true, model, hasModel, download)
-}
-  }
-
-def parseIdeCrankModel(p: (String, Int), args: List[String], json: Bool, path: String, rounds: Int, hasRounds: Bool, download: Bool): Cmd =
-  p match {
-    case (v, n) => if (n < 0) Cmd.Fail(needVal("--model")) else if (!modelKnown(v)) Cmd.Fail(Str.concat("error: invalid value '", Str.concat(v, """' for '--model <MODEL>'; use inkling-2-mini
-"""))) else parseIdeCrank(args, n, json, path, rounds, hasRounds, v, true, download)
-  }
-
-def parseIdeCrankMsg(p: (String, Int), args: List[String], path: String, rounds: Int, hasRounds: Bool, model: String, hasModel: Bool, download: Bool): Cmd =
-  p match {
-    case (v, n) => if (n < 0) Cmd.Fail(needVal("--message-format")) else if (v == "json" || v == "human") parseIdeCrank(args, n, v == "json", path, rounds, hasRounds, model, hasModel, download) else Cmd.Fail(badFmt(v))
-  }
-
-def parseIdeTarget(p: (String, Int), args: List[String], json: Bool, path: String, outDir: String): Cmd =
-  p match {
-    case (v, n) => if (n < 0) Cmd.Fail(needVal("--target")) else parseIde(args, n, json, path, outDir, v)
-  }
-
-def parseIdeOut(p: (String, Int), args: List[String], json: Bool, path: String, target: String): Cmd =
-  p match {
-    case (v, n) => if (n < 0) Cmd.Fail(needVal("--out-dir")) else parseIde(args, n, json, path, v, target)
-  }
-
-def parseIdeMsg(p: (String, Int), args: List[String], path: String, outDir: String, target: String): Cmd =
-  p match {
-    case (v, n) => if (n < 0) Cmd.Fail(needVal("--message-format")) else if (v == "json") parseIde(args, n, true, path, outDir, target) else if (v == "human") parseIde(args, n, false, path, outDir, target) else Cmd.Fail(badFmt(v))
-  }
-
 def isExecOp(s: String): Bool =
   s == "reduceMotion" || s == "lifecycle" || s == "tap" || s == "xy" || s == "text" || s == "type" || s == "key" || s == "scroll" || s == "pump" || s == "backspace" || s == "snapshot" || s == "dump" || s == "reload" || s == "quit"
 
@@ -753,13 +647,7 @@ def dispatch(c: Cmd): IO[Unit] =
     case Cmd.Package(path, outDir, target, json) => dispatchPkg(path, outDir, target, json)
     case Cmd.Fuzz(path, it, seed, replay, oracles, noFailFast, relate, differential, live, asan, session, json) => dispatchFuzz(path, it, seed, replay, relate, noFailFast, oracles, differential, live, asan, session, json)
     case Cmd.Diff(path, rev, it, seed, json) => dispatchDiff(path, rev, it, seed, json)
-    case Cmd.Ide(path, outDir, target) => dispatchIde(path, outDir, target)
-    case Cmd.IdeServe(path, port, token, once, generate, rounds, model, download, json) => IdeCrank.runServe(path, port, token, once, generate, rounds, model, download, json)
-    case Cmd.IdeCrank(path, rounds, model, download, json) => IdeCrank.runCrank(path, rounds, model, download, json)
     case Cmd.Models(action, model, json) => if (action == "list") Models.listCommand(json) else Models.downloadCommand(model, json)
-    case Cmd.GenerationRequest(path, objective, out) => Generate.exportCommand(path, objective, out)
-    case Cmd.GenerationReview(path, request, candidate) => Generate.reviewCommand(path, request, candidate)
-    case Cmd.Generate(path, request, model, out, download) => Generate.command(path, request, model, out, download)
     case Cmd.Exec(path, outDir, ops) => dispatchExec(path, outDir, ops)
     case Cmd.Lsp(path) => Lsp.run(path)
     case Cmd.Docs(mode, topic) => dispatchDocs(mode, topic)
@@ -771,8 +659,14 @@ def dispatch(c: Cmd): IO[Unit] =
 def dispatchDocs(mode: String, topic: String): IO[Unit] =
   if (docsUnknown(mode, topic)) IO.println(docsOut(mode, topic)).flatMap(_ => IO.fail("scuzz")) else IO.println(docsOut(mode, topic))
 
+def jsonText(j: Json): String =
+  Json.stringify(j) match {
+    case Result.Ok(text) => text
+    case Result.Err(err) => err
+  }
+
 def pkgJson(ok: Bool, pkgName: String, target: String, out: String, arts: List[String], err: String): String =
-  IdeSync.text(Json.Obj(List.concat([("v", Json.Int(1)), ("kind", Json.Str("package")), ("ok", Json.Bool(ok)), ("status", Json.Str(if (ok) "passed" else "failed")), ("package", Json.Str(pkgName)), ("target", Json.Str(target)), ("out_dir", Json.Str(out)), ("artifacts", Json.Arr(List.map(arts, a => Json.Str(a))))], if (ok) []: List[(String, Json)] else [("error", Json.Str(err))])))
+  jsonText(Json.Obj(List.concat([("v", Json.Int(1)), ("kind", Json.Str("package")), ("ok", Json.Bool(ok)), ("status", Json.Str(if (ok) "passed" else "failed")), ("package", Json.Str(pkgName)), ("target", Json.Str(target)), ("out_dir", Json.Str(out)), ("artifacts", Json.Arr(List.map(arts, a => Json.Str(a))))], if (ok) []: List[(String, Json)] else [("error", Json.Str(err))])))
 
 def dispatchPkg(path: String, outDir: String, target: String, json: Bool): IO[Unit] =
   Drive.hostMac().flatMap(mac => if (!json) dispatchPkgHost(path, outDir, target, mac) else dispatchPkgJson(path, pkgOut(path, outDir), target, if (target == "") Drive.hostTarget(mac) else target, mac))
@@ -794,7 +688,7 @@ def fuzzKind(relate: Bool, replay: String): String =
   if (relate) "relate" else if (replay != "") "replay" else "fuzz"
 
 def fuzzErrJson(kind: String, err: String): String =
-  IdeSync.text(Json.Obj([("v", Json.Int(1)), ("kind", Json.Str(kind)), ("ok", Json.Bool(false)), ("status", Json.Str("failed")), ("error", Json.Str(err))]))
+  jsonText(Json.Obj([("v", Json.Int(1)), ("kind", Json.Str(kind)), ("ok", Json.Bool(false)), ("status", Json.Str("failed")), ("error", Json.Str(err))]))
 
 def fuzzOutDir(path: String, toml: String, self: String): IO[String] =
   for {
@@ -835,18 +729,6 @@ def dispatchFuzzJson(path: String, it: Int, seed: Int, replay: String, relate: B
 
 def dispatchDiff(path: String, rev: String, it: Int, seed: Int, json: Bool): IO[Unit] =
   Fs.exists(Drive.joinSlash(rev, "scuzz.toml")).flatMap(pkg => if (path == "." && pkg != 0) Diff.diffDir(rev, "HEAD", it, seed, json) else Diff.diffDir(path, rev, it, seed, json))
-
-def dispatchIde(path: String, outDir: String, target: String): IO[Unit] =
-  Sys.getenv("SCUZZ_IDE").flatMap(ide => Sys.getenv("SCUZZ_HOME").flatMap(home => dispatchIdeEnv(path, outDir, target, ide, home)))
-
-def dispatchIdeEnv(path: String, outDir: String, target: String, ide: String, home: String): IO[Unit] =
-  homeIdeOf(home).flatMap(homeIde => Fs.exists("examples/editor/scuzz.toml").flatMap(co => dispatchIdeGot(path, outDir, target, resolveIdeDir(ide, homeIde, if (co != 0) "examples/editor" else ""))))
-
-def homeIdeOf(home: String): IO[String] =
-  if (home == "") IO.pure("") else Fs.exists(Drive.joinSlash(Drive.joinSlash(home, "ide"), "scuzz.toml")).flatMap(hit => IO.pure(if (hit != 0) Drive.joinSlash(home, "ide") else ""))
-
-def dispatchIdeGot(path: String, outDir: String, target: String, ideDir: String): IO[Unit] =
-  if (ideDir == "") IO.println(missIde()).flatMap(_ => IO.fail("scuzz")) else Fs.exists(Drive.joinSlash(ideDir, "scuzz.toml")).flatMap(hit => if (hit != 0) dispatchRun(ideDir, outDir, target, "", false, "", "", runExtra(path)) else IO.println(missIde()).flatMap(_ => IO.fail("scuzz")))
 
 def dispatchBuild(path: String, outDir: String, full: Bool, verify: Bool): IO[Unit] =
   dispatchBuildOut(path, pkgOut(path, outDir), full, verify)
@@ -1121,25 +1003,4 @@ def parseModelsFmt(p: (String, Int), args: List[String], action: String, model: 
   p match {
     case (v, n) => if (n < 0) Cmd.Fail(needVal("--message-format")) else if (v == "json" || v == "human") parseModels(args, n, v == "json", action, model) else Cmd.Fail(badFmt(v))
   }
-
-def parseGenerate(args: List[String], i: Int, path: String, request: String, model: String, out: String, download: Bool): Cmd =
-  if (i >= List.len(args)) if (path != "" && request != "" && modelKnown(model) && out != "") Cmd.Generate(path, request, model, out, download) else Cmd.Fail("Usage: scuzz ide generate-suggestion <PACKAGE> --request <JSON> --model <MODEL> --out <NEW-DIRECTORY> [--download]") else parseGenerateTok(args, i, path, request, model, out, download, arg(args, i))
-
-def parseGenerateTok(args: List[String], i: Int, path: String, request: String, model: String, out: String, download: Bool, a: String): Cmd =
-  if (isHelp(a)) Cmd.Help("ide") else if (a == "--download" && !download) parseGenerate(args, i + 1, path, request, model, out, true) else if (a == "--request" || flagPref(a, "--request") || a == "--model" || flagPref(a, "--model") || a == "--out" || flagPref(a, "--out")) parseGenerateValue(takeVal(args, i, if (flagPref(a, "--request") || a == "--request") "--request" else if (flagPref(a, "--model") || a == "--model") "--model" else "--out"), args, path, request, model, out, download, a) else if (isFlag(a) || path != "") Cmd.Fail(extraArg(a, "scuzz ide generate-suggestion <PACKAGE> [OPTIONS]")) else parseGenerate(args, i + 1, a, request, model, out, download)
-
-def parseGenerateValue(p: (String, Int), args: List[String], path: String, request: String, model: String, out: String, download: Bool, flag: String): Cmd =
-  p match {
-    case (v, n) => if (n < 0) Cmd.Fail(needVal(flag)) else if ((flag == "--request" || flagPref(flag, "--request")) && request == "") parseGenerate(args, n, path, v, model, out, download) else if ((flag == "--model" || flagPref(flag, "--model")) && model == "" && modelKnown(v)) parseGenerate(args, n, path, request, v, out, download) else if ((flag == "--out" || flagPref(flag, "--out")) && out == "") parseGenerate(args, n, path, request, model, v, download) else Cmd.Fail(extraArg(flag, "scuzz ide generate-suggestion <PACKAGE> [OPTIONS]"))
-  }
-
-def parseGenerationIO(args: List[String], i: Int, path: String, value: String, out: String, review: Bool): Cmd =
-  if (i >= List.len(args)) if (path != "" && value != "" && out != "") if (review) Cmd.GenerationReview(path, value, out) else Cmd.GenerationRequest(path, value, out) else Cmd.Fail(if (review) "Usage: scuzz ide review-suggestion <PACKAGE> --request <JSON> --candidate <DIRECTORY>" else "Usage: scuzz ide export-request <PACKAGE> --objective <TEXT> --out <JSON>") else for {
-  a = arg(args, i)
-  valueFlag = if (review) "--request" else "--objective"
-  outFlag = if (review) "--candidate" else "--out"
-} yield if (isHelp(a)) Cmd.Help("ide") else if (a == valueFlag || flagPref(a, valueFlag) || a == outFlag || flagPref(a, outFlag)) for {
-  flag = if (a == valueFlag || flagPref(a, valueFlag)) valueFlag else outFlag
-  pair = takeVal(args, i, flag)
-} yield if (pair._2 < 0) Cmd.Fail(needVal(flag)) else if (flag == valueFlag && value == "") parseGenerationIO(args, pair._2, path, pair._1, out, review) else if (flag == outFlag && out == "") parseGenerationIO(args, pair._2, path, value, pair._1, review) else Cmd.Fail(extraArg(a, "scuzz ide")) else if (isFlag(a) || path != "") Cmd.Fail(extraArg(a, "scuzz ide")) else parseGenerationIO(args, i + 1, a, value, out, review)
 

@@ -299,7 +299,7 @@ Inkling 2 Mini is the pinned local model. Execution of this catalog on macOS ARM
 
 **Proof.** Run the pinned backend on each supported host. Measure peak memory and useful output for the fixed catalog. Use real weights and the OS chat and tool path. Report unavailable hosts separately. Do not expand the catalog or claim quality from model size.
 
-**Measurement.** Peak memory for the current catalog remains unverified. The pinned revision, quant files, and artifact digests live in the generation package that `examples/os` uses. The process budgets are 12 GiB, 18 GiB, 24 GiB, and 32 GiB. Linux enforces the selected budget as a virtual memory limit. One OS session does not establish sustained usefulness.
+**Measurement.** Peak memory for the current catalog remains unverified. The pinned revision, quant files, and artifact digests live in `examples/generation`. The process budgets are 12 GiB, 18 GiB, 24 GiB, and 32 GiB. Linux enforces the selected budget as a virtual memory limit. One OS session does not establish sustained usefulness.
 
 ## Cuts and later work
 

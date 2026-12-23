@@ -911,14 +911,18 @@ import subprocess
 import tempfile
 
 cli = Path(os.environ.get('SCUZZ', 'examples/cli/build/cli')).resolve()
-proposal = Path('examples/editor/generation/src/Proposal.scuzz').read_text()
-names = ('relativePath', 'pathChars')
-starts = list(re.finditer(r'^(?:private )?def ([A-Za-z_][A-Za-z0-9_]*)\(', proposal, re.M))
-bodies = {match[1]: proposal[match.start():starts[i + 1].start() if i + 1 < len(starts) else len(proposal)]
-          for i, match in enumerate(starts)}
-declaration = re.search(r'^record RelativePath private\(value: String\)\n', proposal, re.M)
-assert declaration is not None and all(name in bodies for name in names)
-source = declaration[0] + '\n' + ''.join(bodies[name] for name in names)
+source = """record RelativePath private(value: String)
+
+def relativePath(path: String): Result[String, RelativePath] =
+  for {
+    _ = Property.assume("nonempty relative path", Str.len(path) > 0)
+  } yield if (Str.len(path) > 0 && pathChars(path, 0) && List.forall(Str.split(path, "/"), part => part != "" && part != "." && part != "..")) Result.Ok(RelativePath(path)) else Result.Err(Str.concat("invalid relative path: ", path))
+
+private def pathChars(path: String, i: Int): Bool =
+  if (i == Str.len(path)) true else for {
+  c = Str.charAt(path, i)
+} yield c >= 32 && c != 127 && c != 92 && c != 58 && pathChars(path, i + 1)
+"""
 inputs = ['', '/', '/tmp/file', '../file', 'src/../Main.scuzz', './src/Main.scuzz',
           'src//Main.scuzz', 'src/Main.scuzz/', 'C:/file', 'src\\Main.scuzz',
           'src/Main.scuzz\0other', 'src/\nMain.scuzz', 'src/Main.scuzz',
@@ -1925,11 +1929,8 @@ grep -Fxq 'http:get:timeout' /tmp/http-get-timeout-fuzz.out
 "$SCUZZ" check examples/tyck
 "$SCUZZ" check examples/codegen
 "$SCUZZ" check examples/cli
-"$SCUZZ" check examples/ide-sync
-"$SCUZZ" check examples/ide-mobile
 "$SCUZZ" check examples/counter
 "$SCUZZ" check examples/studio
-"$SCUZZ" check examples/editor
 "$SCUZZ" check examples/bad-example
 "$SCUZZ" check examples/bad-fault
 "$SCUZZ" check examples/bad-adt
@@ -1970,12 +1971,12 @@ with tempfile.TemporaryDirectory(prefix="scuzz-json-cli-") as tmp:
     empty.mkdir()
 
     # 1. Missing manifest failures emit single-line JSON and exit 1.
-    for sub in (["fuzz"], ["package"], ["ide", "crank"], ["ide", "serve", "--once"]):
+    for sub in (["fuzz"], ["package"]):
         err_doc = run_json(*sub, "--message-format=json", str(empty), ok=False)
         assert err_doc["v"] == 1 and err_doc["ok"] is False and err_doc["status"] == "failed", err_doc
         assert "scuzz.toml" in err_doc["error"], err_doc
 
-    # 2. fuzz pass + relate pass/fail + package pass/fail (editor trailing-flag order).
+    # 2. fuzz pass + relate pass/fail + package pass/fail.
     pkg = base / "pkg"
     (pkg / "src").mkdir(parents=True)
     (pkg / "scuzz.toml").write_text('[package]\nname = "json-proof"\n')
@@ -2017,70 +2018,6 @@ with tempfile.TemporaryDirectory(prefix="scuzz-json-cli-") as tmp:
     assert pkg_bad["kind"] == "package" and pkg_bad["ok"] is False and pkg_bad["status"] == "failed", pkg_bad
     assert pkg_bad["error"], pkg_bad
 
-    # 3. ide crank + ide serve --once emit single-line JSON with zero progress chatter.
-    ws = base / "ws"
-    (ws / "src").mkdir(parents=True)
-    (ws / "corpus").mkdir(parents=True)
-    (ws / "scuzz.toml").write_text('[package]\nname = "ide-json"\n')
-    (ws / "src/Main.scuzz").write_text('def step(): IO[Unit] =\n  Fs.write("out.txt", "v1")\n\n@main def main: IO[Unit] =\n  step()\n')
-    (ws / "smoke.scuzz_scenario").write_text(
-        'def setup(): IO[Unit] =\n  Fs.write("out.txt", "init")\n\n'
-        'def runStep(): IO[Unit] =\n  Main.step()\n'
-    )
-    (ws / "smoke.scuzz_verify").write_text(
-        'def writesVersion(t: Timeline): Verdict =\n'
-        '  Verdict.every(t, i => !Timeline.driveHas(t, i, "runStep") || Timeline.fileTextIs(t, i, "out.txt", "v1") || Timeline.fileTextIs(t, i, "out.txt", "v2"))\n'
-    )
-    (ws / "corpus/run.toml").write_text('[fuzz]\nevents = ["drive runStep"]\n')
-    subprocess.run([cli, "fmt", str(ws)], check=True, capture_output=True, text=True, timeout=30)
-    prop = ws / "build/proposals/01-next/src"
-    prop.mkdir(parents=True)
-    (prop / "Main.scuzz").write_text('def step(): IO[Unit] =\n  Fs.write("out.txt", "v2")\n\n@main def main: IO[Unit] =\n  step()\n')
-
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        port = sock.getsockname()[1]
-
-    def serve_once(req_builder):
-        srv = subprocess.Popen(
-            [cli, "ide", "serve", "--port", str(port), "--once", "--message-format=json", str(ws)],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-        )
-        try:
-            first_line = srv.stdout.readline()
-            assert first_line, srv.stderr.read()
-            srv_doc = json.loads(first_line)
-            assert srv_doc["kind"] == "ide-serve" and srv_doc["ok"] is True and srv_doc["status"] == "listening", srv_doc
-            assert srv_doc["port"] == port and srv_doc["token"], srv_doc
-            with urllib.request.urlopen(req_builder(srv_doc["token"]), timeout=5) as resp:
-                assert resp.status == 200
-                payload = json.loads(resp.read().decode())
-            rest_out, rest_err = srv.communicate(timeout=10)
-            assert srv.returncode == 0 and rest_out == "", (srv.returncode, rest_out, rest_err)
-            return payload
-        finally:
-            if srv.poll() is None:
-                srv.kill()
-                srv.wait()
-
-    post_doc = serve_once(lambda tok: urllib.request.Request(
-        f"http://127.0.0.1:{port}/v1/ide/sync",
-        data=json.dumps({"v": 1, "id": "st-1", "kind": "steer", "prompt": "switch output to v2"}).encode(),
-        headers={"Authorization": f"Bearer {tok}", "Content-Type": "application/json"},
-        method="POST",
-    ))
-    assert post_doc["results"][0]["status"] == "queued", post_doc
-
-    crank_ok = run_json("ide", "crank", "--rounds", "1", "--message-format=json", str(ws), ok=True)
-    assert crank_ok["kind"] == "ide-crank" and crank_ok["ok"] is True and crank_ok["published"] == 1, crank_ok
-
-    sync_doc = serve_once(lambda tok: urllib.request.Request(
-        f"http://127.0.0.1:{port}/v1/ide/sync",
-        headers={"Authorization": f"Bearer {tok}"},
-    ))
-    assert len(sync_doc["cards"]) == 1, sync_doc
 print("cli json evidence ok")
 PYJSONCLI
 "$SCUZZ" lsp --help | tee /tmp/lsp-help.txt

@@ -221,7 +221,7 @@ Keep an active slice in `plans.md` while that slice is in progress.
 
 - **Managed local generation.** Scuzz manages model selection, download, cache reuse, and the inference process. Use llama.cpp as the first backend and single-file GGUF text models as the first format. Pin backend archives and verify their sizes and SHA-256 digests. Prefer Metal on Apple Silicon and Vulkan on Linux when a supported GPU is available.
 
-  Use the pinned CPU archive when Linux has no usable Vulkan device. Use CPU inference when the backend reports no supported GPU. Offer one pinned model, Inkling 2 Mini. Choose its quant from total host memory. A host below 18 GiB uses the 2-bit quant UD-Q2_K_XL. A host with at least 18 GiB uses UD-Q3_K_XL. A host with at least 24 GiB uses UD-Q4_K_XL. A host with at least 32 GiB uses UD-Q8_K_XL. The files are the mainline GGUF builds in the pinned Hugging Face revision. The exact catalog lives in the generation package that `examples/os` uses. Do not accept arbitrary model names, repositories, files, or paths. Do not switch the model id automatically.
+  Use the pinned CPU archive when Linux has no usable Vulkan device. Use CPU inference when the backend reports no supported GPU. Offer one pinned model, Inkling 2 Mini. Choose its quant from total host memory. A host below 18 GiB uses the 2-bit quant UD-Q2_K_XL. A host with at least 18 GiB uses UD-Q3_K_XL. A host with at least 24 GiB uses UD-Q4_K_XL. A host with at least 32 GiB uses UD-Q8_K_XL. The files are the mainline GGUF builds in the pinned Hugging Face revision. The exact catalog lives in `examples/generation`. Do not accept arbitrary model names, repositories, files, or paths. Do not switch the model id automatically.
 
   Linux and macOS host support use the same process contract. Record platform proof limits. Do not embed an inference engine in the compiler. This generator has no configurable remote inference endpoint and no API key. The OS model policy is in [OS](#os).
 
@@ -264,14 +264,7 @@ Keep these transport ideas for later OS device sync:
 - Require an expected state hash on a write. Return `stale` without changing data when the hash differs.
 - Run a native mobile client on Headless, iOS, and Android as peers.
 
-Cut these product pieces with the IDE:
-
-- The proposal-review deck, blind A/B cards, swipe accept, swipe reject, skip reasons, and steer prompts.
-- `examples/ide-mobile` as a mobile IDE client.
-- `examples/ide-sync`, `scuzz ide serve`, and `scuzz ide crank` as an IDE card feed.
-- `/v1/ide/sync` actions that accept, reject, skip, or steer a proposal card.
-
-Do not ship the review deck or the mobile IDE client.
+Do not ship a proposal-review deck or a mobile IDE client.
 Do not start device sync in the current OS slice.
 
 ### Self-hosting

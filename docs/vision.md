@@ -42,7 +42,6 @@ Do not keep the IDE review deck for that sync path.
 Locks: [`philosophy.md`](philosophy.md#device-sync).
 
 Keep `scuzz lsp`, `scuzz fuzz`, `scuzz diff`, Headless, and hot reload.
-Cut the project IDE, the proposal-review stack, and the mobile IDE client.
 Cut the formal-verification experiment.
 Focus remaining work on the OS and the core toolchain.
 
@@ -124,11 +123,10 @@ Keep formal methods optional. Do not keep a formal-method proposal list as curre
 The next implementation slice is in [`plans.md`](plans.md).
 Run the remaining slices in this order:
 
-1. Cut the IDE, editor, and proposal-review stack. Move the generation catalog that the OS uses.
-2. Cut the formal-verification experiment.
-3. Clean dead repository paths.
-4. Apply the layered UI language.
-5. Unify OS chat and tools. Keep more than one saved tool.
+1. Cut the formal-verification experiment.
+2. Clean dead repository paths.
+3. Apply the layered UI language.
+4. Unify OS chat and tools. Keep more than one saved tool.
 
 Host-command detection stays later.
 Peer networking stays after that local path works.
@@ -162,7 +160,7 @@ The direct Kimi chat provider uses the Settings key or `KIMI_API_KEY`.
 
 ## Execution boundary
 
-The next slice cuts the IDE stack.
+The next slice cuts the formal-verification experiment.
 A Result constructor does not prove its check.
 A Bool field stays open.
 A public record stays open.

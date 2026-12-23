@@ -1,3 +1,0 @@
-[fuzz]
-schedule_seed = "7"
-events = ["tap choicechip:Code"]

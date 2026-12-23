@@ -10,5 +10,5 @@ headless_scale = 1.0
 bundle_id = "dev.scuzz.os"
 
 [dependencies]
-generation = { path = "../editor/generation" }
+generation = { path = "../generation" }
 repair = { path = "../repair" }

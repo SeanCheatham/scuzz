@@ -1,4 +1,0 @@
-[fuzz]
-events = [
-  "drive wireBoundsAndReceiptIntegrity",
-]
