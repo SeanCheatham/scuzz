@@ -106,7 +106,7 @@ try:
             return debug.exists() and text in debug.read_text()
         wait_for(lambda: shows("ios-loop-v1"), "live debug")
         working = app_pid()
-        (app / "output path" / "inject.json").write_text(json.dumps({"v": 1, "kind": "inject", "events": [{"op": "tap", "id": "button:+1"}]}))
+        (app / "output path" / "inject.json").write_text(json.dumps({"v": 1, "kind": "inject", "events": [{"op": "tap", "id": "iconleading:+1"}]}))
         wait_for(lambda: shows("count = 1"), "live input")
         value.write_text('def value(): String =\n  "ios-loop-v2"\n')
         wait_for(lambda: shows("ios-loop-v2"), "dependency reload")

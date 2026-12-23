@@ -55,7 +55,7 @@ hb_font_t *font_for(unsigned index, int style) {
       else if (index != 3) variations[count++] = {HB_TAG('w','d','t','h'), 100.f};
       hb_font_set_variations(font, variations, count);
     } else if (style & SK_TEXT_BOLD) {
-      hb_font_set_synthetic_bold(font, 1.f / 24.f, 1.f / 24.f, false);
+      hb_font_set_synthetic_bold(font, 1.f / 24.f, 1.f / 24.f, true);
     }
     if (style & SK_TEXT_ITALIC) hb_font_set_synthetic_slant(font, .2f);
     if (!hb_face_get_glyph_count(hb_font_get_face(font))) std::abort();

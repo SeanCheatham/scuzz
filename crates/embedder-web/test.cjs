@@ -3249,6 +3249,9 @@ async function checkControls(browserType, url, mobile) {
         Module.ccall('sz_web_pointer', null, ['number', 'number', 'number'], [30, y, phase]);
     });
     await settle();
+    await page.mouse.move(31, 31);
+    await page.mouse.move(30, 30);
+    await settle();
     assert.equal(await page.evaluate(() => Module.canvas.toDataURL()), beforeWheel);
     assert.equal(await dialog.count(), 1);
     await page.getByRole('textbox', {name: 'Dialog', exact: true}).fill('Retained');

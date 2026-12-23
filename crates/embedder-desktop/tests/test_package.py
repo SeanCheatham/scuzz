@@ -112,7 +112,7 @@ with tempfile.TemporaryDirectory(prefix="scuzz-macos-") as temp:
                 assert active[0] == worker, "a View reload replaces the worker"
                 if expected == "Counter":
                     write_atomic(inject, json.dumps({"v": 1, "kind": "inject", "events": [
-                        {"op": "tap", "id": "button:+1"}]}))
+                        {"op": "tap", "id": "iconleading:+1"}]}))
                 elif expected == "count = 1":
                     main = source / "src" / "Main.scuzz"
                     write_atomic(main, main.read_text().replace('"Counter"', '"Updated counter"'))
