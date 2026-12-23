@@ -302,7 +302,8 @@ var Module = {
     } else {
       node.addEventListener('click', event => {
         if ((node.item.role === 55 || node.item.role === 57) && event.detail) { event.preventDefault(); return; }
-        if (node.item.inline && event.detail && (node.inlineDrag || node.inlinePress === false)) { event.preventDefault(); return; }
+        /* Touch can synthesize a click on a neighbor. Activate only after a press inside the action boxes. */
+        if (node.item.inline && event.detail && (node.inlineDrag || node.inlinePress !== true)) { event.preventDefault(); return; }
         if (node.item.inline) node.focus({preventScroll: true});
         if (node.tagName === 'A' && (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey)) return;
         const route = node.item?.route || '';
