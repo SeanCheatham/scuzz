@@ -28,7 +28,7 @@ def stageText(stage: Int): String =
   if (stage == 1) "Generating and checking a candidate." else if (stage == 2) "The candidate passed its checks. Try it, accept it, or reject it." else if (stage == 3) "The accepted tool is ready." else if (stage == 4) "The tool is open." else "Describe one small tool."
 
 def starter(): String =
-  "def addHabit(habits: Signal[List[String]], draft: Signal[String]): IO[Unit] =\n  for {\n    name = Signal.get(draft)\n    next = List.append(Signal.get(habits), name)\n    _ = Signal.set(habits, next)\n    _ = Signal.set(draft, \"\")\n    _ <- Store.set(\"habits\", List.join(next, \"\"\"\n\"\"\"))\n  } yield ()\n\ndef loadHabits(): IO[List[String]] =\n  Store.get(\"habits\").map(raw => if (raw == \"\") []: List[String] else Str.split(raw, \"\"\"\n\"\"\"))\n\n@main def main: IO[Unit] =\n  for {\n    saved <- loadHabits()\n    habits = Signal.make(saved)\n    draft = Signal.make(\"\")\n    _ <- Ui.run(_ => View.column([View.heading(2, View.text(\"Habit tracker\")), View.textField(draft, \"Habit name\"), View.button(\"Add\", _ => addHabit(habits, draft)), View.each(habits, habit => View.text(habit))]))\n  } yield ()\n"
+  "def addHabit(habits: Signal[List[String]], draft: Signal[String]): IO[Unit] =\n  for {\n    name = Signal.get(draft)\n    next = List.append(Signal.get(habits), name)\n    _ = Signal.set(habits, next)\n    _ = Signal.set(draft, \"\")\n    _ <- Store.set(\"habits\", List.join(next, \"\"\"\n\"\"\"))\n  } yield ()\n\ndef loadHabits(): IO[List[String]] =\n  Store.get(\"habits\").map(raw => if (raw == \"\") []: List[String] else Str.split(raw, \"\"\"\n\"\"\"))\n\n@main def main: IO[Unit] =\n  for {\n    saved <- loadHabits()\n    habits = Signal.make(saved)\n    draft = Signal.make(\"\")\n    _ <- Ui.run(_ => View.padding(24, View.gap(12, View.column([View.heading(2, View.text(\"Habit tracker\")), View.card(View.padding(12, View.row([View.maxSize(320, 0, View.textField(draft, \"Habit name\")), View.iconLeadingButton(Icon.plus(), \"Add\", _ => addHabit(habits, draft))]))), View.each(habits, habit => View.card(View.padding(12, View.text(habit))))]))))\n  } yield ()\n"
 
 def manifest(): String =
   "[package]\nname = \"tool\"\nversion = \"0.1.0\"\ndescription = \"A checked tool generated in the Scuzz OS session\"\n\n[ui]\ndefault_runtime = \"desktop\"\nheadless_size = [480, 640]\nheadless_scale = 1.0\nbundle_id = \"dev.scuzz.tool\"\n"
@@ -197,7 +197,7 @@ def restoreHit(session: Session): IO[Unit] =
     source <- Fs.read(Fs.join(Fs.join(stableDir(), "src"), "Main.scuzz"))
     _ = Signal.set(session.acceptedDir, stableDir())
     _ = Signal.set(session.acceptedSource, source)
-    _ = Signal.set(session.diagnostic, "The accepted tool is ready.")
+    _ = Signal.set(session.diagnostic, "")
   } yield Signal.set(session.stage, 3)
 
 def persistAccepted(session: Session): IO[Unit] =
@@ -304,24 +304,24 @@ def requestField(session: Session, draft: Signal[String]): View =
   View.column([View.showWhen(session.testMode, 0, View.onSubmit(View.textField(draft, "Tool request"), _ => create(session, draft, false))), View.showWhen(session.testMode, 1, View.onSubmit(View.textField(draft, "Tool request"), _ => createFake(session, draft, false)))])
 
 def createControl(session: Session, draft: Signal[String], revise: Bool): View =
-  for {
-    label = if (revise) "Revise tool" else "Create tool"
-  } yield View.wrap([View.showWhen(session.testMode, 0, View.button(label, _ => create(session, draft, revise))), View.showWhen(session.testMode, 1, View.button(label, _ => createFake(session, draft, revise)))])
+  if (revise) View.wrap([View.showWhen(session.testMode, 0, View.outlinedButton("Revise tool", _ => create(session, draft, true))), View.showWhen(session.testMode, 1, View.outlinedButton("Revise tool", _ => createFake(session, draft, true)))]) else View.wrap([View.showWhen(session.testMode, 0, View.iconLeadingButton(Icon.plus(), "Create tool", _ => create(session, draft, false))), View.showWhen(session.testMode, 1, View.iconLeadingButton(Icon.plus(), "Create tool", _ => createFake(session, draft, false)))])
 
 def openControl(session: Session): View =
-  View.wrap([View.showWhen(session.testMode, 0, View.button("Open", _ => open(session))), View.showWhen(session.testMode, 1, View.button("Open", _ => openFake(session)))])
+  View.wrap([View.showWhen(session.testMode, 0, View.outlinedButton("Open", _ => open(session))), View.showWhen(session.testMode, 1, View.outlinedButton("Open", _ => openFake(session)))])
 
 def closeControl(session: Session): View =
-  View.wrap([View.showWhen(session.testMode, 0, View.button("Close", _ => close(session))), View.showWhen(session.testMode, 1, View.button("Close", _ => closeFake(session)))])
+  View.wrap([View.showWhen(session.testMode, 0, View.outlinedButton("Close", _ => close(session))), View.showWhen(session.testMode, 1, View.outlinedButton("Close", _ => closeFake(session)))])
 
-def screen(session: Session, draft: Signal[String]): View =
+def screen(session: Session, draft: Signal[String], back: A => B): View =
   for {
     ready = Signal.map(session.stage, n => if (n == 2) 1 else 0)
     canOpen = Signal.map(session.stage, n => if (n == 2 || n == 3) 1 else 0)
     opened = Signal.map(session.stage, n => if (n == 4) 1 else 0)
     accepted = Signal.map(session.acceptedSource, source => if (source == "") 0 else 1)
     idle = Signal.map(session.stage, n => if (n == 1) 0 else 1)
+    hasSummary = Signal.map(session.summary, text => if (text == "") 0 else 1)
+    hasDiagnostic = Signal.map(session.diagnostic, text => if (text == "") 0 else 1)
     state = Signal.map(session.stage, stageText)
     summaryTitle = Signal.map(session.summary, text => if (text == "") "" else "Model summary")
-  } yield View.padding(24, View.maxSize(720, 0, View.column([View.heading(2, View.text("Create a tool")), View.text("Describe one small UI tool. Scuzz checks and runs each candidate before you can open it."), requestField(session, draft), View.wrap([View.showWhen(idle, 1, createControl(session, draft, false)), View.showWhen(accepted, 1, View.showWhen(idle, 1, createControl(session, draft, true))), View.showWhen(ready, 1, View.button("Accept", _ => accept(session))), View.showWhen(ready, 1, View.button("Reject", _ => reject(session))), View.showWhen(canOpen, 1, openControl(session)), View.showWhen(opened, 1, closeControl(session))]), View.bindText(state), View.bindText(summaryTitle), View.bindText(session.summary), View.bindText(session.diagnostic)])))
+  } yield View.scroll(View.padding(24, View.align(1, 0, View.maxSize(720, 0, View.gap(16, View.column([View.card(View.padding(24, View.gap(12, View.column([View.row([View.icon(Icon.plus(), Theme.accent()), View.heading(2, View.text("Create a tool"))]), View.textColor(Theme.muted(), View.text("Describe one small UI tool. Scuzz checks and runs each candidate before you can open it.")), requestField(session, draft), View.wrap([View.showWhen(idle, 1, createControl(session, draft, false)), View.showWhen(accepted, 1, View.showWhen(idle, 1, createControl(session, draft, true))), View.showWhen(ready, 1, View.button("Accept", _ => accept(session))), View.showWhen(ready, 1, View.dangerButton("Reject", _ => reject(session))), View.showWhen(canOpen, 1, openControl(session)), View.showWhen(opened, 1, closeControl(session)), View.outlinedButton("Back", back)])])))), View.card(View.padding(16, View.gap(8, View.column([View.bindText(state), View.showWhen(hasSummary, 1, View.column([View.textColor(Theme.muted(), View.bindText(summaryTitle)), View.bindText(session.summary)])), View.showWhen(hasDiagnostic, 1, View.bindText(session.diagnostic))]))))]))))))
 

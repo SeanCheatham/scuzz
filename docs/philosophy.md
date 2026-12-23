@@ -527,7 +527,7 @@ Cards, popups, and tooltips paint subtle drop shadows.
 Transitions use ease-out steps on the pump clock.
 `View.button` is the primary fill. `View.outlinedButton` is secondary. `View.textButton` is ghost.
 `View.dangerButton` uses the danger fill. `View.iconLeadingButton` paints a leading icon and a label.
-Refresh the OS and Studio next.
+The OS and Studio use this chrome.
 
 Construct immutable themes with `Theme.light()`, `Theme.dark()`, or `Theme.colors`.
 Apply a theme with `View.theme(theme, child)`.

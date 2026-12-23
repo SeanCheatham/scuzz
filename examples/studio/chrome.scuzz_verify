@@ -2,7 +2,7 @@ def chrome(t: Timeline): Verdict =
   Verdict.every(t, i => Timeline.a11yHas(t, i, "choicechip:Home") && Timeline.a11yHas(t, i, "choicechip:Tasks") && Timeline.a11yHas(t, i, "choicechip:Preferences") && Timeline.a11yHas(t, i, "semantics:Index book") && !Timeline.a11yHas(t, i, "placeholder:"))
 
 def activeSection(t: Timeline): Verdict =
-  Verdict.every(t, i => if (Timeline.signalInt(t, i, "page") == 0) (if (Timeline.signalInt(t, i, "homeTab") == 0) Timeline.a11yHas(t, i, "button:+1") else Timeline.a11yHas(t, i, "tabpanel:Status")) && !Timeline.a11yHas(t, i, "button:Add") && !Timeline.a11yHas(t, i, "checktile:Star") else if (Timeline.signalInt(t, i, "page") == 1) Timeline.a11yHas(t, i, "button:Add") && Timeline.a11yHas(t, i, "button:Clear") && !Timeline.a11yHas(t, i, "button:+1") && !Timeline.a11yHas(t, i, "tabpanel:Status") && !Timeline.a11yHas(t, i, "checktile:Star") else Timeline.a11yHas(t, i, "checktile:Star") && Timeline.a11yHas(t, i, "switchtile:Quiet") && !Timeline.a11yHas(t, i, "button:Add") && !Timeline.a11yHas(t, i, "button:+1"))
+  Verdict.every(t, i => if (Timeline.signalInt(t, i, "page") == 0) (if (Timeline.signalInt(t, i, "homeTab") == 0) Timeline.a11yHas(t, i, "iconleading:+1") else Timeline.a11yHas(t, i, "tabpanel:Status")) && !Timeline.a11yHas(t, i, "iconleading:Add") && !Timeline.a11yHas(t, i, "checktile:Star") else if (Timeline.signalInt(t, i, "page") == 1) Timeline.a11yHas(t, i, "iconleading:Add") && Timeline.a11yHas(t, i, "danger:Clear") && !Timeline.a11yHas(t, i, "iconleading:+1") && !Timeline.a11yHas(t, i, "tabpanel:Status") && !Timeline.a11yHas(t, i, "checktile:Star") else Timeline.a11yHas(t, i, "checktile:Star") && Timeline.a11yHas(t, i, "switchtile:Quiet") && !Timeline.a11yHas(t, i, "iconleading:Add") && !Timeline.a11yHas(t, i, "iconleading:+1"))
 
 def appBar(t: Timeline): Verdict =
   Verdict.and(Verdict.every(t, i => Timeline.a11yHas(t, i, "appbar:App bar") && Timeline.a11yHas(t, i, "heading:1") && Timeline.a11yHas(t, i, "textbutton:Open tasks") && Timeline.a11yHas(t, i, "outlined:Settings") && (if (Timeline.signalInt(t, i, "page") == 0) Timeline.signalStrHas(t, i, "title", "Studio") && Timeline.a11yHas(t, i, "text:Studio") else if (Timeline.signalInt(t, i, "page") == 1) Timeline.signalStrHas(t, i, "title", "Tasks") && Timeline.a11yHas(t, i, "text:Tasks") else Timeline.signalStrHas(t, i, "title", "Preferences") && Timeline.a11yHas(t, i, "text:Preferences"))), Verdict.and(Verdict.onHit(t, "textbutton:Open tasks", pair => pair match {
@@ -12,10 +12,10 @@ def appBar(t: Timeline): Verdict =
 })))
 
 def activeTab(t: Timeline): Verdict =
-  Verdict.every(t, i => Timeline.signalInt(t, i, "page") != 0 || (if (Timeline.signalInt(t, i, "homeTab") == 0) Timeline.a11yHas(t, i, "tabpanel:Counter") && !Timeline.a11yHas(t, i, "tabpanel:Status") else Timeline.a11yHas(t, i, "tabpanel:Status") && !Timeline.a11yHas(t, i, "button:+1") && Timeline.a11yHas(t, i, Str.concat("slider:Volume=", Str.fromInt(Timeline.signalInt(t, i, "level")))) && Timeline.a11yHas(t, i, Str.concat("progress:Level=", Str.fromInt(Timeline.signalInt(t, i, "level"))))))
+  Verdict.every(t, i => Timeline.signalInt(t, i, "page") != 0 || (if (Timeline.signalInt(t, i, "homeTab") == 0) Timeline.a11yHas(t, i, "tabpanel:Counter") && !Timeline.a11yHas(t, i, "tabpanel:Status") else Timeline.a11yHas(t, i, "tabpanel:Status") && !Timeline.a11yHas(t, i, "iconleading:+1") && Timeline.a11yHas(t, i, Str.concat("slider:Volume=", Str.fromInt(Timeline.signalInt(t, i, "level")))) && Timeline.a11yHas(t, i, Str.concat("progress:Level=", Str.fromInt(Timeline.signalInt(t, i, "level"))))))
 
 def tasksIsTheList(t: Timeline): Verdict =
-  Verdict.every(t, i => Timeline.signalInt(t, i, "page") != 1 || Timeline.a11yHas(t, i, "button:Add") && Timeline.a11yHas(t, i, "button:Save") && Timeline.a11yHas(t, i, "button:Clear") && Timeline.a11yHas(t, i, "textfield:item") && !Timeline.a11yHas(t, i, "chip:Pin") && !Timeline.a11yHas(t, i, "switch:On") && !Timeline.a11yHas(t, i, "actionchip:Go") && !Timeline.a11yHas(t, i, "filterchip:Tag") && !Timeline.a11yHas(t, i, "inputchip:In") && !Timeline.a11yHas(t, i, "choicechip:Day") && !Timeline.a11yHas(t, i, "iconbutton:i") && !Timeline.a11yHas(t, i, "outlined:Edit") && !Timeline.a11yHas(t, i, "textbutton:Kit") && !Timeline.a11yHas(t, i, "circular:") && !Timeline.a11yHas(t, i, "navtile:"))
+  Verdict.every(t, i => Timeline.signalInt(t, i, "page") != 1 || Timeline.a11yHas(t, i, "iconleading:Add") && Timeline.a11yHas(t, i, "button:Save") && Timeline.a11yHas(t, i, "danger:Clear") && Timeline.a11yHas(t, i, "textfield:item") && !Timeline.a11yHas(t, i, "chip:Pin") && !Timeline.a11yHas(t, i, "switch:On") && !Timeline.a11yHas(t, i, "actionchip:Go") && !Timeline.a11yHas(t, i, "filterchip:Tag") && !Timeline.a11yHas(t, i, "inputchip:In") && !Timeline.a11yHas(t, i, "choicechip:Day") && !Timeline.a11yHas(t, i, "iconbutton:i") && !Timeline.a11yHas(t, i, "outlined:Edit") && !Timeline.a11yHas(t, i, "textbutton:Kit") && !Timeline.a11yHas(t, i, "circular:") && !Timeline.a11yHas(t, i, "navtile:"))
 
 private def checkPrefBoundsAt(t: Timeline, i: Int): Bool =
   for {
@@ -79,7 +79,7 @@ def staticTreeWaits(t: Timeline): Verdict =
   Verdict.every(t, i => i != 0 || !Timeline.a11yHas(t, i, "motion:"))
 
 def buttonPressSteps(t: Timeline): Verdict =
-  Verdict.onHit(t, "button:+1", __tup => __tup match {
+  Verdict.onHit(t, "iconleading:+1", __tup => __tup match {
   case (_, after) => Timeline.a11yHas(t, after, "motion:press:+1=4")
 })
 
@@ -89,7 +89,7 @@ def tabChangeSteps(t: Timeline): Verdict =
 })
 
 def listInsertSteps(t: Timeline): Verdict =
-  Verdict.onHit(t, "button:Add", __tup => __tup match {
+  Verdict.onHit(t, "iconleading:Add", __tup => __tup match {
   case (before, after) => Timeline.a11yHas(t, after, "motion:press:Add=4") && (Timeline.signalListLen(t, after, "items") == Timeline.signalListLen(t, before, "items") || Timeline.a11yHas(t, after, "motion:insert:"))
 })
 

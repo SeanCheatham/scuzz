@@ -69,7 +69,7 @@ Select work from these application needs:
    `sk_capi` primitives are on the shared paint path.
    Theme, fonts, and icons are on the shared paint path.
    Widget chrome is on the shared paint path.
-   Then refresh the OS and Studio.
+   The OS and Studio use that chrome.
 
 Use working applications to check each capability.
 Check native and evaluator behavior with the same inputs.
@@ -113,9 +113,7 @@ Finite campaigns do not prove all programs correct.
 The next implementation slice is in [`plans.md`](plans.md).
 Run the remaining slices in this order:
 
-1. Apply the layered UI language.
-   Refresh the OS and Studio next.
-2. Unify OS chat and tools. Keep more than one saved tool.
+1. Unify OS chat and tools. Keep more than one saved tool.
 
 Host-command detection stays later.
 Peer networking stays after that local path works.
@@ -144,7 +142,7 @@ The direct Kimi chat provider uses the Settings key or `KIMI_API_KEY`.
 
 ## Execution boundary
 
-The next slice refreshes the OS and Studio.
+The next slice unifies OS chat and tools.
 A Result constructor does not prove its check.
 A Bool field stays open.
 A public record stays open.

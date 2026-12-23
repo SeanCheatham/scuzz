@@ -115,7 +115,7 @@ Real operating-system preference changes remain unverified on Apple platforms.
 Real-device motion checks remain open.
 Operating-system theme selection and real-device theme checks remain open.
 The layered UI language in [`philosophy.md`](philosophy.md#ui-design-language) paints widgets on the shared path.
-The OS and Studio still need a visual refresh.
+The OS and Studio use that chrome.
 
 Use the UI work order in `vision.md`.
 Prove each capability with an application, shared input, and exact native and evaluator replay.

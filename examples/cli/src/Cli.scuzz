@@ -946,25 +946,25 @@ def fmtDone(check: Bool, dirty: Int): IO[Unit] =
   if (check && dirty > 0) IO.println(Str.concat(Str.fromInt(dirty), " file(s) need formatting")).flatMap(_ => IO.fail("scuzz fmt")) else IO.println("scuzz fmt ok")
 
 def newTomlUi(name: String): String =
-  Str.concat("[package]\nname = \"", Str.concat(name, Str.concat("\"\nversion = \"0.1.0\"\n\n[ui]\ndefault_runtime = \"headless\"\nheadless_size = [200, 120]\nheadless_scale = 1.0\nbundle_id = \"dev.scuzz.", Str.concat(name, "\"\n"))))
+  Str.concat("[package]\nname = \"", Str.concat(name, Str.concat("\"\nversion = \"0.1.0\"\n\n[ui]\ndefault_runtime = \"headless\"\nheadless_size = [320, 240]\nheadless_scale = 1.0\nbundle_id = \"dev.scuzz.", Str.concat(name, "\"\n"))))
 
 def newTomlIo(name: String): String =
   Str.concat("[package]\nname = \"", Str.concat(name, "\"\nversion = \"0.1.0\"\n"))
 
 def newMainUi(): String =
-  "def bump(n: Int): Int =\n  n + 1\n\n@main def main: IO[Unit] =\n  for {\n    count = Signal.make(0)\n    label = Signal.map(count, n => s\"count = $n\")\n    _ <- Ui.run(_ => View.column([View.text(\"Counter\"), View.bindText(label), View.row([View.button(\"+1\", _ => Signal.set(count, Signal.get(count) + 1))])]))\n  } yield ()\n"
+  "def bump(n: Int): Int =\n  n + 1\n\n@main def main: IO[Unit] =\n  for {\n    count = Signal.make(0)\n    label = Signal.map(count, n => s\"count = $n\")\n    _ <- Ui.run(_ => View.center(View.card(View.padding(16, View.gap(12, View.column([View.heading(2, View.text(\"Counter\")), View.bindText(label), View.iconLeadingButton(Icon.plus(), \"+1\", _ => Signal.set(count, Signal.get(count) + 1))]))))))\n  } yield ()\n"
 
 def newMainIo(): String =
   "def greet(): String =\n  \"Hello, Scuzz!\"\n\n@main def main: IO[Unit] =\n  IO.println(greet()).flatMap(_ => IO.println(\"ready.\"))\n"
 
 def newVerifyUi(): String =
-  "def alwaysShowsCounter(t: Timeline): Verdict =\n  Verdict.alwaysHas(t, \"text:Counter\")\n\ndef afterPlusShowsCount(t: Timeline): Verdict =\n  Verdict.afterHit(t, \"button:+1\", \"text:count = 1\")\n\noracle bumpOnce(n: Int): Bool =\n  if (Main.bump(n) == n + 1) true else false\n\n"
+  "def alwaysShowsCounter(t: Timeline): Verdict =\n  Verdict.alwaysHas(t, \"text:Counter\")\n\ndef afterPlusShowsCount(t: Timeline): Verdict =\n  Verdict.afterHit(t, \"iconleading:+1\", \"text:count = 1\")\n\noracle bumpOnce(n: Int): Bool =\n  if (Main.bump(n) == n + 1) true else false\n\n"
 
 def newVerifyIo(): String =
   "oracle greetFact(): Bool =\n  Main.greet() == \"Hello, Scuzz!\"\n\n"
 
 def newCorpusUi(): String =
-  "[fuzz]\nevents = [\"tap button:+1\"]\n"
+  "[fuzz]\nevents = [\"tap iconleading:+1\"]\n"
 
 def writeNew(dir: String, name: String, ui: Bool): IO[Unit] =
   Fs.write(Drive.joinSlash(dir, "scuzz.toml"), if (ui) newTomlUi(name) else newTomlIo(name)).flatMap(_ => writeNewMain(dir, name, ui))

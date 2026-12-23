@@ -1,2 +1,2 @@
 [fuzz]
-events = ["tap choicechip:Tasks", "tap button:Save", "tap button:Del"]
+events = ["tap choicechip:Tasks", "tap button:Save", "tap danger:Del"]

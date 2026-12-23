@@ -1374,7 +1374,7 @@ slice_new_ui() {
   "$SCUZZ" new --ui --path /tmp scuzz-v0app
   "$SCUZZ" fmt --check /tmp/scuzz-v0app
   "$SCUZZ" check /tmp/scuzz-v0app
-  grep -q 'tap button:+1' /tmp/scuzz-v0app/corpus/plus.toml
+  grep -q 'tap iconleading:+1' /tmp/scuzz-v0app/corpus/plus.toml
   "$SCUZZ" fuzz --iterations 4 /tmp/scuzz-v0app
   python3 - <<'PY'
 import json
@@ -1383,9 +1383,9 @@ with open("/tmp/scuzz-v0app/build/fuzz/summary.json") as f:
 assert d["fuzz"]["ok"] is True
 assert d["fuzz"]["iterations"] == 4
 assert d["fuzz"]["search"] > 0
-assert "button:+1" in d["triggers"]["declared"], d["triggers"]
-assert "button:+1" in d["triggers"]["reached"], d["triggers"]
-assert "button:+1" not in d["triggers"]["never"], d["triggers"]
+assert "iconleading:+1" in d["triggers"]["declared"], d["triggers"]
+assert "iconleading:+1" in d["triggers"]["reached"], d["triggers"]
+assert "iconleading:+1" not in d["triggers"]["never"], d["triggers"]
 PY
   "$SCUZZ" run --target headless --exec "" /tmp/scuzz-v0app
   test -f /tmp/scuzz-v0app/build/snapshot.png
