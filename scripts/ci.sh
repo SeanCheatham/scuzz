@@ -3954,7 +3954,7 @@ def scene(value: Signal[Int], child: View): View =
     (sys.argv[3], 'scale-glyph', '''@main def main: IO[Unit] =
   for {
     value = Signal.make(100)
-    _ <- Ui.run(_ => View.theme(Theme.metrics(Theme.light(), 14, 6, 0, 0, 40), View.column([View.wrap([View.button("Normal", _ => Signal.set(value, 100)), View.button("Fraction", _ => Signal.set(value, 113)), View.button("Double", _ => Signal.set(value, 200)), View.button("Quad", _ => Signal.set(value, 400)), View.button("Huge", _ => Signal.set(value, 100000)), View.button("Maximum", _ => Signal.set(value, 9223372036854775807))]), View.semantics("Glyph scene", View.sized(300, 160, View.clip(View.stack([View.sized(300, 160, View.background(Color.rgb(255, 255, 255), View.text(""))), View.positioned(130, 70, View.animatedScale(value, 8, View.sized(40, 20, View.textColor(Color.rgb(0, 0, 0), View.text("HHHH")))))]))))])))
+    _ <- Ui.run(_ => View.theme(Theme.metrics(Theme.light(), 14, 6, 0, 0, 40), View.column([View.wrap([View.button("Normal", _ => Signal.set(value, 100)), View.button("Fraction", _ => Signal.set(value, 113)), View.button("Double", _ => Signal.set(value, 200)), View.button("Quad", _ => Signal.set(value, 400)), View.button("Huge", _ => Signal.set(value, 100000)), View.button("Maximum", _ => Signal.set(value, 9223372036854775807))]), View.semantics("Glyph scene", View.sized(300, 160, View.clip(View.stack([View.sized(300, 160, View.background(Color.rgb(255, 255, 255), View.text(""))), View.positioned(122, 70, View.animatedScale(value, 8, View.sized(56, 20, View.textColor(Color.rgb(0, 0, 0), View.text("HHHH")))))]))))])))
   } yield ()
 '''),
  ]
