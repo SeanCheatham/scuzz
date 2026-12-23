@@ -1,2 +1,2 @@
 [fuzz]
-events = ["tap outlined:Tools", "type 0 A reading list", "tap iconleading:Create tool", "tap danger:Reject"]
+events = ["type 0 A reading list", "tap iconleading:Create tool", "tap danger:Reject"]

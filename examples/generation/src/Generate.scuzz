@@ -85,7 +85,7 @@ def chatSlot(): IO[Ref[List[Process]]] =
   Ref.of([]: List[Process])
 
 private def chatMessages(history: List[(String, String)]): Json =
-  Json.Arr(List.concat([Json.Obj([("role", Json.Str("system")), ("content", Json.Str("Reply to the user. Use short sentences. The Tools screen creates checked Scuzz tools."))])], List.map(List.takeRight(history, 16), item => Json.Obj([("role", Json.Str(if (item._1 == "you") "user" else "assistant")), ("content", Json.Str(item._2))]))))
+  Json.Arr(List.concat([Json.Obj([("role", Json.Str("system")), ("content", Json.Str("Reply to the user. Use short sentences. The chat session creates checked Scuzz tools."))])], List.map(List.takeRight(history, 16), item => Json.Obj([("role", Json.Str(if (item._1 == "you") "user" else "assistant")), ("content", Json.Str(item._2))]))))
 
 private def chatBody(p: Process, history: List[(String, String)]): Json =
   Json.Obj([("model", Json.Str(p.key)), ("messages", chatMessages(history)), ("stream", Json.Bool(false)), ("max_tokens", Json.Int(1024)), ("temperature", Json.Float(0.7)), ("top_p", Json.Float(0.8)), ("top_k", Json.Int(20)), ("min_p", Json.Float(0.0)), ("cache_prompt", Json.Bool(true)), ("reasoning_effort", Json.Str("none"))])

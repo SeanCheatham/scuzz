@@ -27,13 +27,14 @@ Peer-to-peer networking is later.
 Locks: [`philosophy.md`](philosophy.md#os).
 
 The chat window is `examples/os`.
-CI checks that package, runs it on Headless, and replays its corpus.
+CI checks that package, runs it on Headless, proves tool restore, and replays its corpus.
+Chat and tools share one workspace.
 The pinned local model is the default provider.
 The session does not download model weights by itself.
-The Tools screen creates one single-file UI tool with the pinned local model.
+The chat session creates single-file UI tools with the pinned local model.
 Scuzz checks and runs each candidate on Headless before Open becomes available.
-The user can open, accept, reject, or revise the tool.
-A live session restores the accepted tool and its Store data.
+The user can open, accept, reject, or revise a tool.
+A live session restores every accepted tool and its Store data.
 Hold host-command detection.
 Start the peer network after the host-command path works.
 Do not restore a project IDE.
@@ -110,11 +111,6 @@ Finite campaigns do not prove all programs correct.
 
 ## Remaining slices
 
-The next implementation slice is in [`plans.md`](plans.md).
-Run the remaining slices in this order:
-
-1. Unify OS chat and tools. Keep more than one saved tool.
-
 Host-command detection stays later.
 Peer networking stays after that local path works.
 A later device-sync slice can reuse the kept pairing and outbox ideas.
@@ -123,17 +119,18 @@ A later device-sync slice can reuse the kept pairing and outbox ideas.
 
 The chat window keeps messages.
 Enter sends the current message.
+Chat and tools share one workspace.
 The pinned local model is the default provider.
 The session does not download model weights by itself.
-The Tools screen creates one checked single-file UI tool.
+The chat session creates checked single-file UI tools.
 A finite Headless run gates Open.
-The user can open, accept, reject, or revise the tool.
-A live session restores one accepted tool and its Store data.
+The user can open, accept, reject, or revise a tool.
+A live session restores every accepted tool and its Store data.
 Host-command detection stays later.
 The peer network stays later.
 The first generation session is a local chat on a machine that can run a local model.
-The user and the OS create one tool in that session.
-The tool is checked Scuzz.
+The user and the OS create tools in that session.
+Each tool is checked Scuzz.
 A local model generates it.
 Hold host-command detection.
 Keep the local model as the default.
@@ -142,7 +139,7 @@ The direct Kimi chat provider uses the Settings key or `KIMI_API_KEY`.
 
 ## Execution boundary
 
-The next slice unifies OS chat and tools.
+Hold host-command detection.
 A Result constructor does not prove its check.
 A Bool field stays open.
 A public record stays open.

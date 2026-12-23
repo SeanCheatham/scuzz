@@ -19,16 +19,17 @@ Devices of one user can sync encrypted data.
 
 **Status.** The chat window is `examples/os`.
 It keeps each message on Headless and Desktop.
+Chat and tools share one workspace.
 The pinned local model is the default provider.
 Settings can select Kimi and accept a session API key.
 An empty Settings key uses `KIMI_API_KEY` from the process environment.
 The session does not download model weights by itself.
-The Tools screen creates one single-file UI tool with the pinned local catalog.
+The chat session creates single-file UI tools with the pinned local catalog.
 Scuzz checks and runs each candidate on Headless before Open becomes available.
-The user can open, accept, reject, or revise the tool.
-A live session restores the accepted tool from `.scuzz/os/tool`.
-Store keeps tool data in `.scuzz/store.json`.
-CI checks `examples/repair` and `examples/os`, runs the OS chat on Headless, and replays the OS corpus.
+The user can open, accept, reject, or revise a tool.
+A live session restores every accepted tool from `.scuzz/os/tools.json`.
+Each tool keeps Store data in its own directory.
+CI checks `examples/repair` and `examples/os`, runs the OS chat on Headless, proves tool restore, and replays the OS corpus.
 A real macOS ARM64 Metal session used backend b12898 and the UD-Q2_K_XL quant.
 The initial generation took 61.54 s.
 The revision took 53.84 s.

@@ -58,14 +58,16 @@ Embedders live in `crates/embedder-desktop`, `crates/embedder-mobile`, and `crat
 
 The OS chat window is `examples/os`.
 That session keeps messages.
+Chat and tools share one workspace.
 The pinned local model is the default provider.
 The session does not download model weights by itself.
-The Tools screen creates one single-file UI tool with the pinned local model.
+The user creates a single-file UI tool from the chat field with the pinned local model.
 Scuzz repairs and checks the generated source.
 A finite Headless run must paint the candidate before Open becomes available.
 The user can open, accept, reject, or revise the candidate.
-A revision starts from the accepted source.
-A failed revision preserves the accepted tool.
+A revision starts from the selected accepted source.
+A failed revision preserves the saved tools.
+A live session restores every accepted tool and its Store data.
 See [OS](#os) and `vision.md` for remaining gates.
 
 ## Defaults
@@ -114,10 +116,13 @@ The first interface is a chat window.
 The interface can change.
 Do not treat the chat window as the only interface.
 The chat window is `examples/os`.
+Chat and tools share one workspace.
 Headless and Desktop run the same session.
 The macOS window can enter full screen.
 The session keeps each message.
 Enter in the message field sends that message.
+The same field supplies a tool request.
+Create tool and Revise tool use that request.
 The pinned local model is the default provider.
 The Settings screen also selects Kimi.
 Kimi uses the Anthropic Messages endpoint `https://api.kimi.ai/coding/v1/messages` and the `kimi-for-coding` model.
@@ -127,13 +132,14 @@ When Settings is empty, Kimi reads `KIMI_API_KEY` from the process environment.
 Scuzz does not save either value or include it in UI dumps.
 The session does not download model weights by itself.
 When the weights are cached, the session installs the pinned inference program if it is missing.
-The Tools screen generates one `src/Main.scuzz` file through the shared local inference owner.
-Each candidate lives under `.scuzz/os/tools/<id>/`.
-A live session restores the accepted tool from `.scuzz/os/tool`.
-Accept writes that directory.
-Revision copies the accepted Store file into the candidate before the Headless gate.
-Accept copies the candidate Store file.
-When the candidate has no Store file, accept removes Store data from the accepted tool.
+Tool generation writes one `src/Main.scuzz` file through the shared local inference owner.
+Each candidate and each accepted tool lives under `.scuzz/os/tools/<id>/`.
+The catalog of accepted tools lives in `.scuzz/os/tools.json`.
+A live session restores every accepted tool from that catalog.
+Accept adds a new tool or replaces the selected tool.
+Revision copies the selected tool Store file into the candidate before the Headless gate.
+Accept copies the candidate Store file into the selected tool.
+When the candidate has no Store file, accept removes Store data from the selected tool.
 A live tool run uses the tool directory as the working directory.
 The starter habit tracker loads and saves habits through Store.
 The current request and raw model reply live under `build/os/generation/`.

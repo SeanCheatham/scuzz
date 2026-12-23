@@ -1182,6 +1182,7 @@ PY_MOTION
   "$SCUZZ" check examples/os
   "$SCUZZ" run --target headless --exec "" examples/os
   test -f examples/os/build/snapshot.png
+  SCUZZ_OS_TOOL_PROOF=1 "$SCUZZ" run --target headless examples/os
   "$SCUZZ" fuzz --iterations 0 examples/os
   "$SCUZZ" check examples/layout
   "$SCUZZ" fuzz --iterations 16 examples/layout
