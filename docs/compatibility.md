@@ -129,10 +129,11 @@ Mobile shells permit local-network HTTP. Use HTTPS for remote services.
 
 The browser target uses the shared Signals, View layout, and software paint
 path. Browser font measurement and rasterization use the same font stack.
-Pinned Noto fonts supply Devanagari, Thai, and Simplified Chinese fallback.
-Other characters use the browser monospace font.
+Inter Variable supplies proportional UI text. DejaVu Sans Mono supplies
+editor cells and monospace spans. Pinned Noto fonts supply Arabic,
+Devanagari, Thai, and Simplified Chinese fallback.
 Font files load when their Unicode ranges occur.
-The three files use 18.6 MB before compression. The CJK file uses 17.8 MB.
+The six files use 20.7 MB before compression. The CJK file uses 17.8 MB.
 Font loading updates layout and preserves input state.
 The browser chooses the base direction from the first strong source character.
 DOM text ranges supply field source positions.

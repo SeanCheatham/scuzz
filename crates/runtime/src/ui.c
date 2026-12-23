@@ -126,6 +126,10 @@ __attribute__((weak)) char *sz_mobile_clipboard_get(void) { return NULL; }
 int sz_view_paint(SzView *root, SkCanvas *canvas, int width, int height,
                   const SzTheme *theme);
 int sz_view_motion_pending(const SzView *root);
+int sz_view_layout_fresh(float width, float height);
+void sz_view_layout_invalidate(void);
+void sz_view_scroll_layout_ready(void);
+void sz_view_scroll_layout_clear(void);
 static int defer_debug_dump(const SzUiSession *session);
 int sz_view_handle_tap(SzView *root, float x, float y);
 int sz_view_handle_text(SzView *root, const char *text);
@@ -341,6 +345,7 @@ int sz_ui_session_replace_root(SzUiSession *session, SzView *root) {
   if (session->owns_view)
     sz_view_free(session->root);
   session->root = root;
+  sz_view_layout_invalidate();
   sz_view_reduce_motion(root, session->cfg.reduced_motion);
   sz_view_pause_motion(root, session->lifecycle != SZ_LIFECYCLE_RESUME);
   session_mark_dirty(session);
@@ -1758,7 +1763,10 @@ int sz_ui_pump_sync(SzUiSession *session) {
   /* Quit stops the session. The pump succeeds and does not paint. */
   if (session->lifecycle == SZ_LIFECYCLE_STOP)
     return 1;
-  if (session->signal_revision != sz_signal_revision()) session_mark_dirty(session);
+  if (session->signal_revision != sz_signal_revision()) {
+    session_mark_dirty(session);
+    sz_view_layout_invalidate();
+  }
   /* UI-thread hop: apply signal writes posted from completed IO. */
   sz_ui_bridge_flush(session);
   pthread_mutex_lock(&session->bridge_lock);
@@ -2178,6 +2186,8 @@ static int inject_event(SzUiSession *session, const SzInputEvent *event) {
   if (session->lifecycle == SZ_LIFECYCLE_STOP &&
       event->kind != SZ_INPUT_LIFECYCLE)
     return 0;
+  if (event->kind != SZ_INPUT_SCROLL)
+    sz_view_scroll_layout_clear();
 
   switch (event->kind) {
   case SZ_INPUT_ACCESSIBILITY: {
@@ -2304,15 +2314,21 @@ static int inject_event(SzUiSession *session, const SzInputEvent *event) {
   case SZ_INPUT_POINTER:
     return inject_pointer(session, event);
   case SZ_INPUT_SCROLL:
-    sz_view_layout(session->root, (float)session->cfg.width,
-                   (float)session->cfg.height, session->theme);
+    if (!sz_view_layout_fresh((float)session->cfg.width,
+                              (float)session->cfg.height))
+      sz_view_layout(session->root, (float)session->cfg.width,
+                     (float)session->cfg.height, session->theme);
     scroll = sz_view_scroll_wheel_target(session->root, event->x, event->y,
                                          event->dx, event->dy);
     if (!scroll)
       return 0;
     float ldx = event->dx, ldy = event->dy;
-    if (sz_view_layout_delta(scroll, &ldx, &ldy))
-      (void)sz_view_scroll_pan(scroll, ldx, ldy);
+    if (sz_view_layout_delta(scroll, &ldx, &ldy) &&
+        sz_view_scroll_pan(scroll, ldx, ldy)) {
+      sz_view_layout(session->root, (float)session->cfg.width,
+                     (float)session->cfg.height, session->theme);
+      sz_view_scroll_layout_ready();
+    }
     session_mark_dirty(session);
     return 1;
   case SZ_INPUT_LIFECYCLE:

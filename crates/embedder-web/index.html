@@ -24,7 +24,7 @@ canvas { display: block; width: 100%; height: 100%; outline: none; touch-action:
 .semantic-group { position: absolute; pointer-events: none; }
 .control[role="combobox"], .control[role="option"] { touch-action: none; }
 .panel:focus-visible { outline: 2px solid var(--ink, #24211c); outline-offset: -4px; }
-.control.edit { text-align: left; font: 14px/20px "Scuzz devanagari", "Scuzz thai", "Scuzz sc", monospace; padding: 8px; color: transparent; caret-color: var(--ink, #24211c);
+.control.edit { text-align: left; font: 14px/20px "Scuzz mono", "Scuzz latin", "Scuzz arabic", "Scuzz devanagari", "Scuzz thai", "Scuzz sc", monospace; padding: 8px; color: transparent; caret-color: var(--ink, #24211c);
   background: transparent; border: 1px solid transparent; resize: none; cursor: text; border-radius: 0;
   overflow: auto; overscroll-behavior: contain; white-space: pre; }
 .control.edit::selection { background: var(--selection, #f4d35e); color: transparent; }
@@ -59,11 +59,27 @@ var Module = {
   canvas: document.getElementById('canvas'),
   nodes: new Map(),
   scuzzFontStack: '"Scuzz latin", "Scuzz arabic", "Scuzz devanagari", "Scuzz thai", "Scuzz sc", sans-serif',
+  scuzzMonoStack: '"Scuzz mono", "Scuzz latin", "Scuzz arabic", "Scuzz devanagari", "Scuzz thai", "Scuzz sc", monospace',
+  scuzzFace(style, arabic) {
+    if (arabic) return '"Arabic context"';
+    return (style & 4) ? this.scuzzMonoStack : this.scuzzFontStack;
+  },
+  scuzzFont(style, size, arabic) {
+    return ((style & 2) ? 'italic ' : '') + ((style & 1) ? 'bold ' : '') + size + 'px ' + this.scuzzFace(style, arabic);
+  },
+  scuzzClearTextCache() {
+    this.scuzzWidths?.clear();
+    this.scuzzSpans?.clear();
+    this.scuzzBitmaps?.clear();
+    this.scuzzPositions?.clear();
+    this.scuzzBreaks?.clear();
+    this.scuzzFontBoxes?.clear();
+  },
   loadTextFonts(source) {
     this.fontLoads ||= new Map();
     this.fontRanges ||= [...document.fonts].filter(face => face.family.includes('Scuzz ')).map(face => ({
       family: face.family,
-      ranges: face.unicodeRange.split(',').map(range => {
+      ranges: (face.unicodeRange || 'U+0-10FFFF').split(',').map(range => {
         const ends = range.trim().slice(2).split('-').map(value => parseInt(value, 16));
         return [ends[0], ends[1] ?? ends[0]];
       })
@@ -77,6 +93,7 @@ var Module = {
       if (character === undefined) continue;
       const promise = Promise.all([document.fonts.load('400 16px ' + font.family, character),
         ...(font.family.includes('Scuzz arabic') ? [document.fonts.load('400 16px "Arabic context"', character)] : [])]).then(() => {
+        Module.scuzzClearTextCache();
         if (Module.ready) Module.ccall('sz_web_fonts_changed', null, [], []);
       });
       this.fontLoads.set(font.family, promise);
@@ -452,7 +469,7 @@ var Module = {
           if (span.textContent !== display) span.textContent = display;
           span.block = frame.texts.indexOf(item); span.sourceStart = line.start; span.sourceEnd = line.end; span.synthetic = Boolean(line.synthetic);
           const style = line.style || 0;
-          const fontStyle = ((style & 2) ? 'italic ' : '') + ((style & 1) ? 'bold ' : '') + line.font / scale + 'px ' + Module.scuzzFontStack;
+          const fontStyle = Module.scuzzFont(style, line.font / scale, 0);
           if (!baselines.has(fontStyle)) {
             context.font = fontStyle;
             const metrics = context.measureText('M');

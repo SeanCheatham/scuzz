@@ -31,6 +31,23 @@ static void view_drop(void *ptr);
 
 static int g_view_drop_ready;
 static uintptr_t g_view_next_id = 1;
+static int g_layout_fresh;
+static int g_scroll_layout_ready;
+static float g_layout_w;
+static float g_layout_h;
+
+void sz_view_layout_invalidate(void) {
+  g_layout_fresh = 0;
+  g_scroll_layout_ready = 0;
+}
+
+int sz_view_layout_fresh(float width, float height) {
+  return g_layout_fresh && g_layout_w == width && g_layout_h == height;
+}
+
+void sz_view_scroll_layout_ready(void) { g_scroll_layout_ready = 1; }
+
+void sz_view_scroll_layout_clear(void) { g_scroll_layout_ready = 0; }
 
 static SzView *view_new(SzViewKind kind) {
   SzView *v;
@@ -6277,6 +6294,9 @@ void sz_view_layout(SzView *root, float width, float height, const SzTheme *them
   sync_selects(root);
   sync_transitions(root, 1, root->motion_reduced);
   sync_tooltips(root);
+  g_layout_w = width;
+  g_layout_h = height;
+  g_layout_fresh = 1;
 }
 
 static int point_in(const SzRect *r, float x, float y) {
@@ -6736,6 +6756,13 @@ static void paint_shadow_pair(SkCanvas *c, SzRect f, float radius, const SzTheme
   float scale = theme_px_scale(theme);
   if (f.w <= 0.f || f.h <= 0.f)
     return;
+  if (g_clip_on) {
+    SzRect shadow = {f.x - 12.f * scale, f.y - 12.f * scale, f.w + 24.f * scale,
+                     f.h + 24.f * scale};
+    SzRect hit;
+    if (!rects_intersect(g_clip, shadow, &hit))
+      return;
+  }
   sk_canvas_save(c);
   if (g_clip_on)
     sk_canvas_clip_rect(c, g_clip.x, g_clip.y, g_clip.w, g_clip.h);
@@ -7344,12 +7371,22 @@ static void paint_wrap_line(const char *s, int start, int end, float width,
     }
   }
 #endif
-  SkPaint *paint = sk_paint_new();
-  if (paint) {
-    sk_paint_set_color(paint, sk_color_argb(apply_paint_alpha(wp->argb)));
-    sk_paint_set_text_size(paint, wp->font_px);
-    sk_canvas_draw_span(wp->c, context, wp->x, wp->y, paint, 0);
-    sk_paint_delete(paint);
+  {
+    int visible = 1;
+    if (g_clip_on) {
+      SzRect line = {wp->x, wp->y - wp->font_px, width > 0.f ? width : 1.f, wp->line_h};
+      SzRect hit;
+      visible = rects_intersect(g_clip, line, &hit);
+    }
+    if (visible) {
+      SkPaint *paint = sk_paint_new();
+      if (paint) {
+        sk_paint_set_color(paint, sk_color_argb(apply_paint_alpha(wp->argb)));
+        sk_paint_set_text_size(paint, wp->font_px);
+        sk_canvas_draw_span(wp->c, context, wp->x, wp->y, paint, 0);
+        sk_paint_delete(paint);
+      }
+    }
   }
   sz_free(source);
   wp->y += wp->line_h;
@@ -8892,8 +8929,14 @@ int sz_view_paint(SzView *root, SkCanvas *canvas, int width, int height,
   g_radius_on = 0;
   sk_canvas_clear(canvas, sk_color_argb(theme->background));
   /* A painted step ends here. A step that starts during layout stays. */
-  if (!root->motion_paused) motion_tick_node(root);
-  sz_view_layout(root, (float)width, (float)height, theme);
+  if (!root->motion_paused) {
+    motion_tick_node(root);
+    if (sz_view_motion_pending(root))
+      g_layout_fresh = 0;
+  }
+  if (!g_scroll_layout_ready || !sz_view_layout_fresh((float)width, (float)height))
+    sz_view_layout(root, (float)width, (float)height, theme);
+  g_scroll_layout_ready = 0;
   /* Record press, appear, tab, and insert steps before this frame paints. */
   motion_note_node(root);
   if (!root->motion_paused && step_transitions(root))
@@ -9187,7 +9230,11 @@ int sz_view_scroll_pan(SzView *scroll, float dx, float dy) {
   } else if (scroll->kind == SZ_VIEW_SCROLL) {
     clamp_scroll(&scroll->scroll_y, dy, scroll_max_y(scroll));
   }
-  return scroll->scroll_x != ox || scroll->scroll_y != oy;
+  if (scroll->scroll_x != ox || scroll->scroll_y != oy) {
+    g_layout_fresh = 0;
+    return 1;
+  }
+  return 0;
 }
 
 void sz_view_scroll_by(SzView *scroll, float d) {
@@ -9601,9 +9648,13 @@ SzView *sz_view_take_copy(SzView *v) {
 SzView *sz_view_code(const char *text) {
   SzView *row = sz_view_row();
   SzView *button = sz_view_outlined_button("Copy", NULL, NULL);
+  SzString *source = sz_string_from_cstr(text ? text : "");
+  SzText *span = sz_text_monospace(sz_text_span(source));
   button->copy_text = sz_strdup(text ? text : "");
-  sz_view_add_child(row, sz_view_expanded(1, sz_view_scroll_h(sz_view_text(text))));
+  sz_view_add_child(row, sz_view_expanded(1, sz_view_scroll_h(sz_view_rich_text(span))));
   sz_view_add_child(row, button);
+  sz_release(span);
+  sz_release(source);
   return sz_view_card(sz_view_gap(8, row));
 }
 

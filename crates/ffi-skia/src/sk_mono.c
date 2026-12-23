@@ -6,17 +6,23 @@
 #include <string.h>
 
 float sk_font_mono_cell(float font_px) {
+#ifndef __EMSCRIPTEN__
   static float cached_px = -1.f;
   static float cached_cell = 0.f;
+#endif
   float px = font_px > 0.f ? font_px : 8.f;
   float cell;
+#ifndef __EMSCRIPTEN__
   if (px == cached_px)
     return cached_cell;
+#endif
   cell = sk_font_measure_string_mono("0", px);
   if (cell <= 0.f)
     cell = px;
+#ifndef __EMSCRIPTEN__
   cached_px = px;
   cached_cell = cell;
+#endif
   return cell;
 }
 

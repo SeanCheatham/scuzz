@@ -141,6 +141,8 @@ void sk_canvas_draw_string_mono(SkCanvas *canvas, const char *text, float x,
 float sk_font_mono_cell(float font_px);
 void sk_canvas_draw_mono_string(SkCanvas *canvas, const char *text, float x,
                                 float y, const SkPaint *paint);
+/* Drop cached browser glyph masks after a font face loads. */
+void sk_web_text_cache_clear(void);
 
 /* Encode surface pixels as PNG into freshly allocated buffer (caller frees). */
 int sk_encode_png(const SkSurface *surface, uint8_t **out_bytes, size_t *out_len);
