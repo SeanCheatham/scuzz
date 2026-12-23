@@ -111,6 +111,8 @@ typedef struct SzTheme {
   uint32_t selection;
   uint32_t subtle;
   uint32_t elevated;
+  uint32_t danger;
+  uint32_t on_danger;
   float pad;
   float gap;
   float control_h;
@@ -273,6 +275,8 @@ typedef enum SzViewKind {
   SZ_VIEW_FAB,                /* circular primary tap; same closure as button */
   SZ_VIEW_OUTLINED_BUTTON,    /* surface + border tap; same closure as button */
   SZ_VIEW_TEXT_BUTTON,        /* foreground label tap; same closure as button */
+  SZ_VIEW_DANGER_BUTTON,      /* danger fill tap; same closure as button */
+  SZ_VIEW_ICON_LEADING_BUTTON, /* leading icon + label tap; same closure as button */
   SZ_VIEW_TOOLTIP,            /* message + child; sizes to the child; shows message on hover; not a tap */
   SZ_VIEW_PLACEHOLDER,        /* sizes to the child; muted box mark; not a tap */
   SZ_VIEW_FILTER_CHIP,        /* Signal[Int] 0/1 chip with a leading check; tap flips */
@@ -296,7 +300,7 @@ typedef enum SzViewKind {
   SZ_VIEW_TABS,
   SZ_VIEW_FOCUS_GROUP,       /* child list of taps; sizes to the child; not a tap */
   SZ_VIEW_LINK,             /* label + route; Index Book section or http(s) URL */
-  SZ_VIEW_BREADCRUMB,       /* wrap of trail children; paints > between items */
+  SZ_VIEW_BREADCRUMB,       /* wrap of trail children; paints a chevron between items */
   SZ_VIEW_ADAPTIVE,
   SZ_VIEW_NAV_TILE,         /* icon + title + route; tap navigates like a link */
   SZ_VIEW_VIRTUAL_LIST,
@@ -421,6 +425,11 @@ SzView *sz_view_fab(const char *label, SzViewTapFn on_tap, void *env);
 SzView *sz_view_outlined_button(const char *label, SzViewTapFn on_tap, void *env);
 /* Label tap with no fill. Same closure as button. */
 SzView *sz_view_text_button(const char *label, SzViewTapFn on_tap, void *env);
+/* Label tap with danger fill. Same closure as button. */
+SzView *sz_view_danger_button(const char *label, SzViewTapFn on_tap, void *env);
+/* Leading icon plus label tap. Same closure as button. */
+SzView *sz_view_icon_leading_button(int glyph, const char *label, SzViewTapFn on_tap,
+                                   void *env);
 /* Sizes to `child`. `message` is a11y. Shows `message` on hover. Not a tap. */
 SzView *sz_view_tooltip(const char *message, SzView *child);
 /* Sizes to `child`. Button-3 on the child or a descendant runs `on_tap`.
@@ -795,7 +804,9 @@ typedef enum SzA11yRole {
   SZ_A11Y_REGION = 54,
   SZ_A11Y_COMBOBOX = 55,
   SZ_A11Y_LISTBOX = 56,
-  SZ_A11Y_OPTION = 57
+  SZ_A11Y_OPTION = 57,
+  SZ_A11Y_DANGER = 58,
+  SZ_A11Y_ICON_LEADING = 59
 } SzA11yRole;
 
 SzA11yRole sz_view_a11y_role(const SzView *view);
@@ -1029,6 +1040,9 @@ SzView *sz_lang_view_icon_button(SzString *label, SzViewTapFn tap, void *env);
 SzView *sz_lang_view_fab(SzString *label, SzViewTapFn tap, void *env);
 SzView *sz_lang_view_outlined_button(SzString *label, SzViewTapFn tap, void *env);
 SzView *sz_lang_view_text_button(SzString *label, SzViewTapFn tap, void *env);
+SzView *sz_lang_view_danger_button(SzString *label, SzViewTapFn tap, void *env);
+SzView *sz_lang_view_icon_leading_button(int64_t glyph, SzString *label,
+                                        SzViewTapFn tap, void *env);
 SzView *sz_lang_view_action_text(const SzText *text, SzViewTapFn tap, void *env);
 SzView *sz_lang_view_tooltip(SzString *message, SzView *child);
 SzView *sz_lang_view_on_secondary(SzView *child, SzViewTapFn tap, void *env);

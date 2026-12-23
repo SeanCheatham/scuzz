@@ -68,7 +68,7 @@ Select work from these application needs:
 3. Apply the layered UI language in [`philosophy.md`](philosophy.md#ui-design-language).
    `sk_capi` primitives are on the shared paint path.
    Theme, fonts, and icons are on the shared paint path.
-   Apply widgets next.
+   Widget chrome is on the shared paint path.
    Then refresh the OS and Studio.
 
 Use working applications to check each capability.
@@ -114,9 +114,7 @@ The next implementation slice is in [`plans.md`](plans.md).
 Run the remaining slices in this order:
 
 1. Apply the layered UI language.
-   Apply theme, fonts, and icons next.
-   Then apply widgets.
-   Then refresh the OS and Studio.
+   Refresh the OS and Studio next.
 2. Unify OS chat and tools. Keep more than one saved tool.
 
 Host-command detection stays later.
@@ -146,7 +144,7 @@ The direct Kimi chat provider uses the Settings key or `KIMI_API_KEY`.
 
 ## Execution boundary
 
-The next slice applies the layered UI language.
+The next slice refreshes the OS and Studio.
 A Result constructor does not prove its check.
 A Bool field stays open.
 A public record stays open.

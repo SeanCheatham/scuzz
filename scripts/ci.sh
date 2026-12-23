@@ -2467,11 +2467,11 @@ for label, events in cases:
         if label.startswith('rotation-'):
             import math
             transition = next(item for item in native['transitions'] if item['kind'] == 'rotation')
-            expected = {'rotation-baseline': (0, 0, 0), 'rotation-pending': (23, 90, 6), 'rotation-retarget': (19, -90, 7),
+            expected = {'rotation-baseline': (0, 0, 0), 'rotation-pending': (52, 90, 6), 'rotation-retarget': (16, -90, 7),
                 'rotation-flip': (180, 180, 0), 'rotation-full': (360, 360, 0), 'rotation-reset': (0, 0, 0),
                 'rotation-hidden': (-90, -90, 0), 'rotation-reduced': (90, 90, 0),
-                'rotation-retained': (45, -90, 6), 'rotation-device': (23, 90, 6),
-                'rotation-paused-target': (23, -90, 8)}[label]
+                'rotation-retained': (-14, -90, 6), 'rotation-device': (52, 90, 6),
+                'rotation-paused-target': (52, -90, 8)}[label]
             assert tuple(transition[key] for key in ('value', 'target', 'remaining')) == expected, transition
             values = {item.get('name'): item.get('value') for item in native['signals']}
             assert values['rotationValue'] == expected[1], values
@@ -2505,11 +2505,11 @@ for label, events in cases:
             continue
         if label.startswith('scale-'):
             transition = next(item for item in native['transitions'] if item['kind'] == 'scale')
-            expected = {'scale-baseline': (100, 100, 0), 'scale-pending': (125, 200, 6), 'scale-retarget': (127, 50, 7),
+            expected = {'scale-baseline': (100, 100, 0), 'scale-pending': (158, 200, 6), 'scale-retarget': (134, 50, 7),
                 'scale-collapse': (0, 0, 0), 'scale-reset': (100, 100, 0),
                 'scale-hidden': (50, 50, 0), 'scale-reduced': (200, 200, 0),
-                'scale-retained': (163, 50, 6), 'scale-device': (125, 200, 6),
-                'scale-paused-target': (125, 50, 8), 'scale-small': (1, 1, 0)}[label]
+                'scale-retained': (113, 50, 6), 'scale-device': (158, 200, 6),
+                'scale-paused-target': (158, 50, 8), 'scale-small': (1, 1, 0)}[label]
             assert tuple(transition[key] for key in ('value', 'target', 'remaining')) == expected, transition
             values = {item.get('name'): item.get('value') for item in native['signals']}
             assert values['scaleValue'] == expected[1], values
@@ -2533,11 +2533,11 @@ for label, events in cases:
             continue
         if label.startswith('position-'):
             transition = next(item for item in native['transitions'] if item['kind'] == 'position')
-            expected = {'position-pending': (56, 46, 176, 136, 6),
-                'position-retarget': (74, 57, 56, 26, 7), 'position-axes': (176, 46, 176, 136, 6),
+            expected = {'position-pending': (109, 85, 176, 136, 6),
+                'position-retarget': (110, 80, 56, 26, 7), 'position-axes': (176, 85, 176, 136, 6),
                 'position-origin': (0, 0, 0, 0, 0), 'position-hidden': (56, 26, 56, 26, 0),
-                'position-reduced': (176, 136, 176, 136, 0), 'position-retained': (146, 109, 56, 26, 6),
-                'position-scale': (56, 46, 176, 136, 6), 'position-paused-target': (56, 46, 56, 26, 8),
+                'position-reduced': (176, 136, 176, 136, 0), 'position-retained': (107, 72, 56, 26, 6),
+                'position-scale': (109, 85, 176, 136, 6), 'position-paused-target': (109, 85, 56, 26, 8),
                 'position-clipped': (330, 250, 330, 250, 0)}[label]
             assert tuple(transition[key] for key in ('x', 'y', 'targetX', 'targetY', 'remaining')) == expected, transition
             values = {item.get('name'): item.get('value') for item in native['signals']}
@@ -2557,12 +2557,12 @@ for label, events in cases:
             continue
         if label.startswith('content-'):
             transition = next(item for item in native['transitions'] if item['kind'] == 'contentSize')
-            expected = {'content-pending': (616, 115, 616, 160, 6),
-                'content-retarget': (616, 122.1875, 616, 120, 7),
+            expected = {'content-pending': (616, 134.6875, 616, 160, 6),
+                'content-retarget': (616, 136.983566, 616, 120, 7),
                 'content-collapse': (0, 0, 0, 0, 0), 'content-hidden': (616, 120, 616, 120, 0),
-                'content-reduced': (616, 160, 616, 160, 0), 'content-retained': (616, 145, 616, 100, 6),
-                'content-scale': (336, 115, 336, 160, 6), 'content-paused-target': (616, 115, 616, 120, 8),
-                'content-resize': (531, 160, 276, 160, 6)}[label]
+                'content-reduced': (616, 160, 616, 160, 0), 'content-retained': (616, 125.3125, 616, 100, 6),
+                'content-scale': (336, 134.6875, 336, 160, 6), 'content-paused-target': (616, 134.6875, 616, 120, 8),
+                'content-resize': (419.4375, 160, 276, 160, 6)}[label]
             assert tuple(transition[key] for key in ('width', 'height', 'targetWidth', 'targetHeight', 'remaining')) == expected, transition
             values = {item.get('name'): item.get('value') for item in native['signals']}
             mode = {'content-retarget': 2, 'content-hidden': 2, 'content-paused-target': 2,
@@ -2578,11 +2578,11 @@ for label, events in cases:
             continue
         if label.startswith('size-'):
             transition = next(item for item in native['transitions'] if item['kind'] == 'size')
-            expected = {'size-pending': (120, 90, 240, 180, 6),
-                'size-retarget': (128, 96, 40, 30, 7), 'size-axes': (240, 90, 240, 180, 6),
+            expected = {'size-pending': (173, 129, 240, 180, 6),
+                'size-retarget': (148, 111, 40, 30, 7), 'size-axes': (240, 129, 240, 180, 6),
                 'size-collapse': (0, 0, 0, 0, 0), 'size-hidden': (40, 30, 40, 30, 0),
-                'size-reduced': (240, 180, 240, 180, 0), 'size-retained': (200, 150, 80, 60, 6),
-                'size-scale': (120, 90, 240, 180, 6)}[label]
+                'size-reduced': (240, 180, 240, 180, 0), 'size-retained': (148, 111, 80, 60, 6),
+                'size-scale': (173, 129, 240, 180, 6)}[label]
             assert tuple(transition[key] for key in ('width', 'height', 'targetWidth', 'targetHeight', 'remaining')) == expected, transition
             values = {item.get('name'): item.get('value') for item in native['signals']}
             assert (values['boxWidth'], values['boxHeight']) == expected[2:4], values
@@ -2596,8 +2596,8 @@ for label, events in cases:
             continue
         transition = native['transitions'][0]
         assert transition['kind'] == 'opacity', transition
-        expected = {'pending': (75, 0, 6), 'retarget': (72, 100, 6),
-                    'input-batch': (88, 50, 6), 'reduced': (0, 0, 0),
+        expected = {'pending': (42, 0, 6), 'retarget': (68, 100, 6),
+                    'input-batch': (71, 50, 6), 'reduced': (0, 0, 0),
                     'retained': (0, 0, 0), 'hide': (100, 100, 0)}[label]
         assert tuple(transition[key] for key in ('value', 'target', 'remaining')) == expected, transition
         values = {s.get('name'): s.get('value') for s in native['signals']}

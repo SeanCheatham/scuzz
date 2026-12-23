@@ -73,6 +73,26 @@ static int files_equal(const char *a, const char *b) {
 }
 
 
+static double test_ease_out(int step, int duration) {
+  double t, u;
+  if (duration <= 0 || step >= duration)
+    return 1.0;
+  if (step <= 0)
+    return 0.0;
+  t = (double)step / (double)duration;
+  u = 1.0 - t;
+  return 1.0 - u * u * u;
+}
+
+static int test_ease_lerp(int from, int target, int step, int duration) {
+  double value = (double)from + ((double)target - (double)from) * test_ease_out(step, duration);
+  return (int)(value + (value >= 0.0 ? 0.5 : -0.5));
+}
+
+static float test_ease_lerp_f(float from, float target, int step, int duration) {
+  return (float)((double)from + ((double)target - (double)from) * test_ease_out(step, duration));
+}
+
 static void counter_tap(SzView *self, void *env) {
   SzSignalInt *count = (SzSignalInt *)env;
   (void)self;
@@ -4326,7 +4346,7 @@ static void test_edit_paint_scale_and_clip(void) {
         assert(sz_view_paint(root, canvas, 240, 180, &theme));
         pixels = sk_surface_peek_pixels(surf, &bytes);
         for (int y = 0; y < 180; y++)
-          for (int x = (int)(100.f * scale); x < 240; x++)
+          for (int x = (int)((100.f + 6.f) * scale); x < 240; x++)
             assert(px_rgb(pixels, 240, x, y, 0xF4, 0xF4, 0xF5));
       }
       sk_surface_unref(surf);
@@ -8057,15 +8077,23 @@ static void test_selection_marks_without_color(void) {
       SkCanvas *canvas = sk_surface_get_canvas(surf);
       size_t bytes;
       const uint8_t *pixels;
-      int x = (9 + (kind >= 2 ? 12 : 0)) * scale;
-      int y = 20 * scale;
+      int x0 = (kind >= 2 ? 12 : 0) * scale;
+      int y0 = 11 * scale;
+      int ink = 0;
       assert(sz_view_paint(view, canvas, 240, 100, &theme));
       pixels = sk_surface_peek_pixels(surf, &bytes);
-      assert(px_rgb(pixels, 240, x, y, 0xFF, 0xFF, 0xFF));
+      assert(px_rgb(pixels, 240, x0 + 9 * scale, 20 * scale, 0xFF, 0xFF, 0xFF));
       sz_signal_int_set(sig, 1);
       assert(sz_view_paint(view, canvas, 240, 100, &theme));
       pixels = sk_surface_peek_pixels(surf, &bytes);
-      assert(px_rgb(pixels, 240, x, y, 0x18, 0x18, 0x1B));
+      for (int y = y0; y < y0 + 18 * scale; y++)
+        for (int x = x0; x < x0 + 18 * scale; x++) {
+          if (kind == 1 || kind == 3)
+            ink |= px_rgb(pixels, 240, x, y, 0x18, 0x18, 0x1B);
+          else
+            ink |= !px_rgb(pixels, 240, x, y, 0xFF, 0xFF, 0xFF);
+        }
+      assert(ink);
       sk_surface_unref(surf);
       sz_view_free(view);
       sz_signal_int_free(sig);
@@ -8091,13 +8119,22 @@ static void test_checkbox_paint_off_on(void) {
   assert(sz_view_paint(root, canvas, 80, 80, theme));
   px = sk_surface_peek_pixels(surf, &n);
   assert(px && n == 80 * 80 * 4);
-  /* Box center: unchecked is theme background, not primary fill. */
-  assert(px_rgb(px, 80, 6, 16, 0xF4, 0xF4, 0xF5));
+  /* Box center: unchecked is surface, not primary fill. */
+  assert(px_rgb(px, 80, 6, 16, 0xFF, 0xFF, 0xFF));
   sz_signal_int_set(sig, 1);
   assert(sz_view_paint(root, canvas, 80, 80, theme));
   px = sk_surface_peek_pixels(surf, &n);
   assert(px && n == 80 * 80 * 4);
-  assert(px_rgb(px, 80, 6, 16, 0x18, 0x18, 0x1B));
+  /* On fill is primary. The check uses on-primary. */
+  {
+    int fill = 0, mark = 0;
+    for (int y = 0; y < 80; y++)
+      for (int x = 0; x < 80; x++) {
+        fill |= px_rgb(px, 80, x, y, 0x18, 0x18, 0x1B);
+        mark |= px_rgb(px, 80, x, y, 0xFA, 0xFA, 0xFA);
+      }
+    assert(fill && mark);
+  }
   sk_surface_unref(surf);
   sz_view_free(root);
   sz_signal_int_free(sig);
@@ -8381,16 +8418,13 @@ static void test_selection_tabs_without_color(void) {
       f = sz_view_frame(view);
       int x = (int)(f.x + f.w * (kind == 4 ? 0.75f : 0.5f));
       int y = (int)(f.y + f.h - 3.f * scale);
-      int cx = (int)(f.x + f.w - 3.f * scale);
-      int cy = (int)(f.y + 3.f * scale);
+      int rail_y = (int)(f.y + f.h - 1.f * scale);
       pixels = sk_surface_peek_pixels(surf, &bytes);
       assert(px_rgb(pixels, 400, x, y, 0xFF, 0xFF, 0xFF));
-      assert(px_rgb(pixels, 400, cx, cy, 0xFF, 0xFF, 0xFF));
       sz_signal_int_set(sig, 1);
       assert(sz_view_paint(view, canvas, 400, 100, &theme));
       pixels = sk_surface_peek_pixels(surf, &bytes);
-      assert(!px_rgb(pixels, 400, x, y, 0xFF, 0xFF, 0xFF));
-      assert(!px_rgb(pixels, 400, cx, cy, 0xFF, 0xFF, 0xFF));
+      assert(!px_rgb(pixels, 400, x, rail_y, 0xFF, 0xFF, 0xFF));
       sk_surface_unref(surf);
       sz_view_free(view);
       sz_signal_int_free(sig);
@@ -13937,10 +13971,16 @@ static void test_filter_chip_paint_mark_on(void) {
   box = theme->font_px + 4.f;
   if (box < 12.f)
     box = 12.f;
-  mx = (int)(f.x + theme->pad + box * 0.5f);
-  my = (int)(f.y + f.h * 0.5f);
-  /* Leading check fill is on_primary. */
-  assert(px_rgb(px, 80, mx, my, 0xFA, 0xFA, 0xFA));
+  mx = (int)(f.x + theme->pad);
+  my = (int)(f.y + (f.h - box) * 0.5f);
+  {
+    int ink = 0;
+    for (int y = my; y < my + (int)box; y++)
+      for (int x = mx; x < mx + (int)box; x++)
+        ink |= px_rgb(px, 80, x, y, 0xFA, 0xFA, 0xFA);
+    /* Leading check stroke is on_primary. */
+    assert(ink);
+  }
   sk_surface_unref(surf);
   sz_view_free(root);
   sz_signal_int_free(sig);
@@ -14783,12 +14823,12 @@ static void test_radio_paint_off_on(void) {
   assert(sz_view_paint(root, canvas, 80, 80, theme));
   px = sk_surface_peek_pixels(surf, &n);
   assert(px && n == 80 * 80 * 4);
-  assert(px_rgb(px, 80, 6, 16, 0xF4, 0xF4, 0xF5));
+  assert(px_rgb(px, 80, 9, 20, 0xFF, 0xFF, 0xFF));
   sz_signal_int_set(sig, 1);
   assert(sz_view_paint(root, canvas, 80, 80, theme));
   px = sk_surface_peek_pixels(surf, &n);
   assert(px && n == 80 * 80 * 4);
-  assert(px_rgb(px, 80, 6, 16, 0x18, 0x18, 0x1B));
+  assert(px_rgb(px, 80, 9, 20, 0x18, 0x18, 0x1B));
   sk_surface_unref(surf);
   sz_view_free(root);
   sz_signal_int_free(sig);
@@ -15337,7 +15377,17 @@ static void size_step(SzView *root, SzView *size, SkCanvas *canvas,
   int scale = (int)theme->px_scale;
   assert(sz_view_paint(root, canvas, 400 * scale, 400 * scale, theme));
   SzRect frame = sz_view_frame(size);
-  assert(frame.w == width * scale && frame.h == height * scale);
+  assert(fabsf(frame.w - (float)(width * scale)) < 0.01f &&
+         fabsf(frame.h - (float)(height * scale)) < 0.01f);
+}
+
+static void size_step_f(SzView *root, SzView *size, SkCanvas *canvas,
+                        float width, float height, const SzTheme *theme) {
+  int scale = (int)theme->px_scale;
+  assert(sz_view_paint(root, canvas, 400 * scale, 400 * scale, theme));
+  SzRect frame = sz_view_frame(size);
+  assert(fabsf(frame.w - width * (float)scale) < 0.01f &&
+         fabsf(frame.h - height * (float)scale) < 0.01f);
 }
 
 static void test_animated_size_steps(void) {
@@ -15362,7 +15412,7 @@ static void test_animated_size_steps(void) {
     assert(!sz_view_transition_pending(root));
     sz_signal_int_set(width, 240); sz_signal_int_set(height, 180);
     for (int step = 1; step <= 8; step++) {
-      int w = 80 + step * 20, h = 60 + step * 15;
+      int w = test_ease_lerp(80, 240, step, 8), h = test_ease_lerp(60, 180, step, 8);
       size_step(root, size, canvas, w, h, &theme);
       assert(sz_view_frame(after).y == h * scale);
       assert(sz_view_hit_test(root, (w - 1.f) * scale, (h - 1.f) * scale) == child);
@@ -15374,17 +15424,24 @@ static void test_animated_size_steps(void) {
       assert(sz_view_transition_pending(root) == (step < 8));
     }
     sz_signal_int_set(width, 80); sz_signal_int_set(height, 60);
-    size_step(root, size, canvas, 220, 165, &theme);
-    size_step(root, size, canvas, 200, 150, &theme);
+    size_step(root, size, canvas, test_ease_lerp(240, 80, 1, 8),
+              test_ease_lerp(180, 60, 1, 8), &theme);
+    size_step(root, size, canvas, test_ease_lerp(240, 80, 2, 8),
+              test_ease_lerp(180, 60, 2, 8), &theme);
     sz_signal_int_set(width, 40); sz_signal_int_set(height, 30);
-    for (int step = 1; step <= 8; step++)
-      size_step(root, size, canvas, 200 - step * 20, 150 - step * 15, &theme);
+    {
+      int from_w = test_ease_lerp(240, 80, 2, 8), from_h = test_ease_lerp(180, 60, 2, 8);
+      for (int step = 1; step <= 8; step++)
+        size_step(root, size, canvas, test_ease_lerp(from_w, 40, step, 8),
+                  test_ease_lerp(from_h, 30, step, 8), &theme);
+    }
     sz_view_pause_motion(root, 1);
     sz_signal_int_set(width, 240); sz_signal_int_set(height, 180);
     for (int step = 0; step < 3; step++) size_step(root, size, canvas, 40, 30, &theme);
     assert(!sz_view_transition_pending(root));
     sz_view_pause_motion(root, 0);
-    size_step(root, size, canvas, 65, 49, &theme);
+    size_step(root, size, canvas, test_ease_lerp(40, 240, 1, 8),
+              test_ease_lerp(30, 180, 1, 8), &theme);
     sz_view_reduce_motion(root, 1);
     size_step(root, size, canvas, 240, 180, &theme);
     assert(!sz_view_transition_pending(root));
@@ -15443,7 +15500,8 @@ static void test_animated_size_retains_input(void) {
   size_step(root, size, canvas, 200, 80, &theme);
   sz_view_focus(root, field); sz_view_set_text_field_caret(field, 2);
   sz_signal_int_set(width, 100); sz_signal_int_set(height, 40);
-  size_step(root, size, canvas, 175, 70, &theme);
+  size_step(root, size, canvas, test_ease_lerp(200, 100, 1, 4),
+            test_ease_lerp(80, 40, 1, 4), &theme);
   assert(sz_view_focused(root) == field && sz_view_text_field_caret(field) == 2);
   assert(!strcmp(sz_signal_str_get(text), "Kept"));
   sz_signal_int_set(width, 0); sz_signal_int_set(height, 0);
@@ -15504,33 +15562,41 @@ static void test_animated_content_size_steps(void) {
     assert(!sz_view_transition_pending(root));
     sz_signal_int_set(choice, 1);
     for (int step = 1; step <= 8; step++) {
-      int width = 80 + 20 * step, height = 60 + 15 * step;
-      size_step(root, size, canvas, width, height, &theme);
+      float width = test_ease_lerp_f(80.f, 240.f, step, 8);
+      float height = test_ease_lerp_f(60.f, 180.f, step, 8);
+      size_step_f(root, size, canvas, width, height, &theme);
       assert(sz_view_frame(child).w == 240 * scale && sz_view_frame(child).h == 180 * scale);
-      assert(sz_view_frame(after).y == height * scale);
+      assert(fabsf(sz_view_frame(after).y - height * (float)scale) < 0.01f);
       assert(sz_view_hit_test(root, (width - 1.f) * scale, (height - 1.f) * scale) == child);
       assert(sz_view_hit_test(root, (width + 1.f) * scale, height * scale / 2.f) == NULL);
       const uint8_t *pixels = sk_surface_peek_pixels(surface, NULL);
       assert(px_rgb(pixels, 400 * scale, 1, 1, 255, 0, 0));
-      assert(px_rgb(pixels, 400 * scale, width * scale + 1, height * scale / 2, 255, 255, 255));
+      assert(px_rgb(pixels, 400 * scale, (int)(width * scale) + 1, (int)(height * scale / 2.f), 255, 255, 255));
       if (step < 8)
-        assert(px_rgb(pixels, 400 * scale, 1, height * scale + (int)theme.control_h + 1, 255, 255, 255));
+        assert(px_rgb(pixels, 400 * scale, 1, (int)(height * scale) + (int)theme.control_h + 1, 255, 255, 255));
       assert(sz_view_transition_pending(root) == (step < 8));
     }
     sz_signal_int_set(choice, 0);
-    size_step(root, size, canvas, 220, 165, &theme);
-    size_step(root, size, canvas, 200, 150, &theme);
+    size_step_f(root, size, canvas, test_ease_lerp_f(240.f, 80.f, 1, 8),
+                test_ease_lerp_f(180.f, 60.f, 1, 8), &theme);
+    size_step_f(root, size, canvas, test_ease_lerp_f(240.f, 80.f, 2, 8),
+                test_ease_lerp_f(180.f, 60.f, 2, 8), &theme);
     sz_signal_int_set(choice, 2);
-    for (int step = 1; step <= 8; step++)
-      size_step(root, size, canvas, 200 - 20 * step, 150 - 15 * step, &theme);
+    {
+      float from_w = test_ease_lerp_f(240.f, 80.f, 2, 8);
+      float from_h = test_ease_lerp_f(180.f, 60.f, 2, 8);
+      for (int step = 1; step <= 8; step++)
+        size_step_f(root, size, canvas, test_ease_lerp_f(from_w, 40.f, step, 8),
+                    test_ease_lerp_f(from_h, 30.f, step, 8), &theme);
+    }
     SzString *dump = sz_view_a11y_dump(root);
     assert(strstr(sz_string_cstr(dump), "contentSize:Measured bounds=40.000,30.000\n"));
     sz_string_free(dump);
     sz_signal_int_set(choice, 3);
     for (int step = 1; step <= 8; step++) {
       assert(sz_view_paint(root, canvas, 400 * scale, 400 * scale, &theme));
-      assert(sz_view_frame(size).w == (40.f - 5.f * step) * scale);
-      assert(sz_view_frame(size).h == (30.f - 3.75f * step) * scale);
+      assert(sz_view_frame(size).w == test_ease_lerp_f(40.f, 0.f, step, 8) * scale);
+      assert(sz_view_frame(size).h == test_ease_lerp_f(30.f, 0.f, step, 8) * scale);
     }
     assert(!sz_view_transition_pending(root));
     assert(sz_view_hit_test(root, 1, (int)theme.control_h + 1) == NULL);
@@ -15541,7 +15607,8 @@ static void test_animated_content_size_steps(void) {
     assert(strstr(json, "\"kind\":\"contentSize\",\"width\":0,\"height\":0,\"targetWidth\":0,\"targetHeight\":0,\"remaining\":0"));
     sz_signal_int_set(choice, 1);
     assert(sz_view_paint(root, canvas, 400 * scale, 400 * scale, &theme));
-    assert(sz_view_frame(size).w == 30.f * scale && sz_view_frame(size).h == 22.5f * scale);
+    assert(fabsf(sz_view_frame(size).w - test_ease_lerp_f(0.f, 240.f, 1, 8) * scale) < 0.01f &&
+           fabsf(sz_view_frame(size).h - test_ease_lerp_f(0.f, 180.f, 1, 8) * scale) < 0.01f);
     sk_surface_unref(surface); sz_view_free(root);
     sz_signal_int_free(choice); sz_signal_int_free(taps);
   }
@@ -15566,8 +15633,8 @@ static void test_animated_content_size_fractional(void) {
     }
     for (int step = 1; step <= 4; step++) {
       assert(sz_view_paint(root, canvas, 201 * scale, 203 * scale, &theme));
-      assert(sz_view_frame(root).w == (25.25f + 6.25f * step) * scale);
-      assert(sz_view_frame(root).h == (25.75f + 6.25f * step) * scale);
+      assert(sz_view_frame(root).w == test_ease_lerp_f(25.25f, 50.25f, step, 4) * scale);
+      assert(sz_view_frame(root).h == test_ease_lerp_f(25.75f, 50.75f, step, 4) * scale);
     }
     sz_view_pause_motion(root, 1);
     for (int repeat = 0; repeat < 3; repeat++) {
@@ -15577,7 +15644,8 @@ static void test_animated_content_size_fractional(void) {
     assert(!sz_view_transition_pending(root));
     sz_view_pause_motion(root, 0);
     assert(sz_view_paint(root, canvas, 301 * scale, 303 * scale, &theme));
-    assert(sz_view_frame(root).w == 56.5f * scale && sz_view_frame(root).h == 57.f * scale);
+    assert(sz_view_frame(root).w == test_ease_lerp_f(50.25f, 75.25f, 1, 4) * scale &&
+           sz_view_frame(root).h == test_ease_lerp_f(50.75f, 75.75f, 1, 4) * scale);
     sz_view_reduce_motion(root, 1);
     assert(sz_view_paint(root, canvas, 301 * scale, 303 * scale, &theme));
     assert(sz_view_frame(root).w == 75.25f * scale && sz_view_frame(root).h == 75.75f * scale);
@@ -15604,7 +15672,8 @@ static void test_animated_content_size_retains_input(void) {
     size_step(root, size, canvas, 80, 40, &theme);
     sz_view_focus(root, field); sz_view_set_text_field_caret(field, 3);
     sz_signal_int_set(expanded, 1);
-    size_step(root, size, canvas, 120, 75, &theme);
+    size_step_f(root, size, canvas, test_ease_lerp_f(80.f, 240.f, 1, 4),
+                test_ease_lerp_f(40.f, 180.f, 1, 4), &theme);
     assert(sz_view_focused(root) == field && sz_view_text_field_caret(field) == 3);
     assert(!strcmp(sz_signal_str_get(text), "Retained content input"));
     sz_signal_int_set(shown, 0);
@@ -15646,8 +15715,8 @@ static void test_animated_content_size_wrapping(void) {
       assert(sz_view_paint(root, canvas, 180 * scale, 400 * scale, &theme));
       SzRect current = sz_view_frame(root), measured = sz_view_frame(child);
       assert(measured.w == target.w && measured.h == target.h);
-      assert(fabsf(current.w - (start.w + (target.w - start.w) * step / 4.f)) < 0.001f);
-      assert(fabsf(current.h - (start.h + (target.h - start.h) * step / 4.f)) < 0.001f);
+      assert(fabsf(current.w - test_ease_lerp_f(start.w, target.w, step, 4)) < 0.001f);
+      assert(fabsf(current.h - test_ease_lerp_f(start.h, target.h, step, 4)) < 0.001f);
     }
     start = sz_view_frame(root);
     sz_view_layout(reference, 72 * scale, 400 * scale, &theme);
@@ -15656,10 +15725,10 @@ static void test_animated_content_size_wrapping(void) {
     for (int step = 1; step <= 4; step++) {
       assert(sz_view_paint(root, canvas, 72 * scale, 400 * scale, &theme));
       SzRect current = sz_view_frame(root), measured = sz_view_frame(child);
-      float width = fminf(72.f * scale, start.w + (target.w - start.w) * step / 4.f);
+      float width = fminf(72.f * scale, test_ease_lerp_f(start.w, target.w, step, 4));
       assert(measured.w == target.w && measured.h == target.h);
       assert(fabsf(current.w - width) < 0.001f);
-      assert(fabsf(current.h - (start.h + (target.h - start.h) * step / 4.f)) < 0.001f);
+      assert(fabsf(current.h - test_ease_lerp_f(start.h, target.h, step, 4)) < 0.001f);
     }
     assert(!sz_view_transition_pending(root));
     for (int repeat = 0; repeat < 3; repeat++) {
@@ -15715,7 +15784,8 @@ static SzView *scale_scene(SzView *content) {
 
 static void assert_scale_frame(SzView *view, float x, float y, float w, float h) {
   SzRect frame = sz_view_frame(view);
-  assert(frame.x == x && frame.y == y && frame.w == w && frame.h == h);
+  assert(fabsf(frame.x - x) < 0.01f && fabsf(frame.y - y) < 0.01f &&
+         fabsf(frame.w - w) < 0.01f && fabsf(frame.h - h) < 0.01f);
 }
 
 static void test_scale_geometry(void) {
@@ -15772,33 +15842,49 @@ static void test_animated_scale_steps(void) {
     assert(sz_view_hit_test(root, 95, 100) == NULL);
   }
   assert(sz_view_paint(root, canvas, 320, 240, &theme));
-  assert_scale_frame(child, 94.8f, 77.4f, 90.4f, 45.2f);
+  {
+    int pct = test_ease_lerp(100, 200, 1, 8);
+    float w = 80.f * (float)pct / 100.f, h = 40.f * (float)pct / 100.f;
+    assert_scale_frame(child, 100.f + 40.f - w * 0.5f, 80.f + 20.f - h * 0.5f, w, h);
+  }
   assert(sz_view_hit_test(root, 96, 100) == child);
   FILE *file = tmpfile(); assert(file);
   sz_view_transitions_dump_json(root, file); rewind(file);
   char json[512]; size_t bytes = fread(json, 1, sizeof json - 1, file);
   json[bytes] = 0; fclose(file);
-  assert(strstr(json, "\"kind\":\"scale\",\"value\":113,\"target\":200,\"remaining\":7"));
+  {
+    char want[80];
+    snprintf(want, sizeof want, "\"kind\":\"scale\",\"value\":%d,\"target\":200,\"remaining\":7",
+             test_ease_lerp(100, 200, 1, 8));
+    assert(strstr(json, want));
+  }
   const uint8_t *pixels = sk_surface_peek_pixels(surface, NULL);
-  assert(px_rgb(pixels, 320, 96, 100, 255, 0, 0));
-  assert(px_rgb(pixels, 320, 92, 100, 255, 255, 255));
+  {
+    int pct = test_ease_lerp(100, 200, 1, 8);
+    float left = 100.f + 40.f - 80.f * (float)pct / 200.f;
+    assert(px_rgb(pixels, 320, (int)(left + 2.f), 100, 255, 0, 0));
+    assert(px_rgb(pixels, 320, (int)(left - 2.f), 100, 255, 255, 255));
+  }
   sz_signal_int_set(value, 50);
   assert(sz_view_paint(root, canvas, 320, 240, &theme));
-  assert(sz_view_paint_scale(child) == 1.05f);
+  assert(sz_view_paint_scale(child) == test_ease_lerp(test_ease_lerp(100, 200, 1, 8), 50, 1, 8) / 100.f);
   sz_view_pause_motion(root, 1);
   sz_signal_int_set(value, 150);
   for (int repeat = 0; repeat < 3; repeat++) {
     assert(sz_view_paint(root, canvas, 320, 240, &theme));
-    assert(sz_view_paint_scale(child) == 1.05f);
+    assert(sz_view_paint_scale(child) ==
+           test_ease_lerp(test_ease_lerp(100, 200, 1, 8), 50, 1, 8) / 100.f);
   }
   assert(!sz_view_transition_pending(root));
   sz_view_pause_motion(root, 0);
   assert(sz_view_paint(root, canvas, 320, 240, &theme));
-  assert(sz_view_paint_scale(child) == 1.11f);
-  const int remaining[] = {116, 122, 128, 133, 139, 144, 150};
-  for (int i = 0; i < 7; i++) {
-    assert(sz_view_paint(root, canvas, 320, 240, &theme));
-    assert(sz_view_paint_scale(child) == remaining[i] / 100.f);
+  {
+    int from = test_ease_lerp(test_ease_lerp(100, 200, 1, 8), 50, 1, 8);
+    assert(sz_view_paint_scale(child) == test_ease_lerp(from, 150, 1, 8) / 100.f);
+    for (int step = 2; step <= 8; step++) {
+      assert(sz_view_paint(root, canvas, 320, 240, &theme));
+      assert(sz_view_paint_scale(child) == test_ease_lerp(from, 150, step, 8) / 100.f);
+    }
   }
   assert(!sz_view_transition_pending(root));
   sz_view_reduce_motion(root, 1);
@@ -15813,7 +15899,7 @@ static void test_animated_scale_steps(void) {
   sz_view_reduce_motion(root, 0);
   sz_signal_int_set(value, 100);
   assert(sz_view_paint(root, canvas, 320, 240, &theme));
-  assert(sz_view_paint_scale(child) == .13f);
+  assert(sz_view_paint_scale(child) == test_ease_lerp(0, 100, 1, 8) / 100.f);
   assert(sz_view_hit_test(root, 140, 100) == child);
   sk_surface_unref(surface); sz_view_free(root);
   sz_signal_int_free(value); sz_signal_int_free(taps);
@@ -15976,7 +16062,12 @@ static void test_scale_limits(void) {
   FILE *file = tmpfile(); assert(file);
   sz_view_transitions_dump_json(root, file); rewind(file);
   char json[512]; size_t bytes = fread(json, 1, sizeof json - 1, file); json[bytes] = 0; fclose(file);
-  assert(strstr(json, "\"kind\":\"scale\",\"value\":2147483646,\"target\":0,\"remaining\":2147483646"));
+  {
+    char want[96];
+    snprintf(want, sizeof want, "\"kind\":\"scale\",\"value\":%d,\"target\":0,\"remaining\":2147483646",
+             test_ease_lerp(INT_MAX, 0, 1, INT_MAX));
+    assert(strstr(json, want));
+  }
   sz_view_reduce_motion(root, 1); sz_signal_int_set(value, INT64_MIN);
   assert(sz_view_paint(root, canvas, 320, 240, &theme));
   assert(sz_view_paint_scale(child) == 0 && sz_signal_int_get(value) == INT64_MIN);
@@ -16005,7 +16096,7 @@ static void test_scale_small_input(void) {
 static void test_scale_record_bounds(void) {
   SzTheme theme = *sz_theme_default(); theme.pad = theme.gap = 0; theme.px_scale = 1;
   SzView *button = sz_view_ink_well("Fractional scale", NULL, NULL, sz_view_sized(80, 40, sz_view_text("")));
-  SzView *root = sz_view_theme(&theme, scale_scene(sz_view_scale(113, button)));
+  SzView *root = sz_view_theme(&theme, scale_scene(sz_view_scale(test_ease_lerp(100, 200, 1, 8), button)));
   SzUiConfig config = {.kind = SZ_UI_RUNTIME_HEADLESS, .width = 320, .height = 240, .scale = 1};
   SzUiSession *session = sz_ui_mount(&config, root);
   assert(session && sz_ui_pump_sync(session));
@@ -16017,8 +16108,12 @@ static void test_scale_record_bounds(void) {
   assert(tap);
   double x, y, w, h;
   assert(sscanf(tap, "\"label\":\"Fractional scale\",\"x\":%lf,\"y\":%lf,\"w\":%lf,\"h\":%lf", &x, &y, &w, &h) == 4);
-  assert(fabs(x - 94.8) < .001 && fabs(y - 77.4) < .001);
-  assert(fabs(w - 90.4) < .001 && fabs(h - 45.2) < .001);
+  {
+    int pct = test_ease_lerp(100, 200, 1, 8);
+    double ww = 80.0 * pct / 100.0, hh = 40.0 * pct / 100.0;
+    assert(fabs(x - (100.0 + 40.0 - ww * 0.5)) < .001 && fabs(y - (80.0 + 20.0 - hh * 0.5)) < .001);
+    assert(fabs(w - ww) < .001 && fabs(h - hh) < .001);
+  }
   free(dump); remove(path);
   sz_ui_unmount(session); sz_view_free(root);
 }
@@ -16039,7 +16134,8 @@ static void test_scale_wrapping(void) {
   };
   SzTheme theme = *sz_theme_default(); theme.pad = theme.gap = 0; theme.px_scale = 1;
   const int widths[] = {80, 120, 160};
-  const int steps[] = {113, 125, 138, 150, 163, 175, 188, 200};
+  int steps[8];
+  for (int i = 0; i < 8; i++) steps[i] = test_ease_lerp(100, 200, i + 1, 8);
   for (int sample = 0; sample < 3; sample++) {
     SzView *reference = sz_view_text(sources[sample]);
     SzView *text = sz_view_text(sources[sample]);
@@ -16156,30 +16252,45 @@ static void test_animated_rotation_steps(void) {
     assert(sz_view_paint_rotation(child) == 0.f);
   }
   assert(sz_view_paint(root, canvas, 320, 240, &theme));
-  assert(fabsf(sz_view_paint_rotation(child) - 11.f) < .001f);
+  assert(fabsf(sz_view_paint_rotation(child) - (float)test_ease_lerp(0, 90, 1, 8)) < .001f);
   FILE *file = tmpfile(); assert(file);
   sz_view_transitions_dump_json(root, file); rewind(file);
   char json[512]; size_t bytes = fread(json, 1, sizeof json - 1, file);
   json[bytes] = 0; fclose(file);
-  assert(strstr(json, "\"kind\":\"rotation\",\"value\":11,\"target\":90,\"remaining\":7"));
+  {
+    char want[80];
+    snprintf(want, sizeof want, "\"kind\":\"rotation\",\"value\":%d,\"target\":90,\"remaining\":7",
+             test_ease_lerp(0, 90, 1, 8));
+    assert(strstr(json, want));
+  }
   SzString *dump = sz_view_a11y_dump(root);
-  assert(strstr(sz_string_cstr(dump), "rotation:Rotation card=11\ntarget:rotation:Rotation card=90\npumps:rotation:Rotation card=7\n"));
+  {
+    char line[96];
+    snprintf(line, sizeof line,
+             "rotation:Rotation card=%d\ntarget:rotation:Rotation card=90\npumps:rotation:Rotation card=7\n",
+             test_ease_lerp(0, 90, 1, 8));
+    assert(strstr(sz_string_cstr(dump), line));
+  }
   sz_string_free(dump);
   sz_signal_int_set(value, -90);
   assert(sz_view_paint(root, canvas, 320, 240, &theme));
-  assert(sz_view_paint_rotation(child) == -2.f);
+  assert(sz_view_paint_rotation(child) ==
+         (float)test_ease_lerp(test_ease_lerp(0, 90, 1, 8), -90, 1, 8));
   sz_view_pause_motion(root, 1);
   sz_signal_int_set(value, 180);
   for (int repeat = 0; repeat < 3; repeat++) {
     assert(sz_view_paint(root, canvas, 320, 240, &theme));
-    assert(sz_view_paint_rotation(child) == -2.f);
+    assert(sz_view_paint_rotation(child) ==
+           (float)test_ease_lerp(test_ease_lerp(0, 90, 1, 8), -90, 1, 8));
   }
   assert(!sz_view_transition_pending(root));
   sz_view_pause_motion(root, 0);
-  const float steps[] = {21, 44, 66, 89, 112, 135, 157, 180};
-  for (int i = 0; i < 8; i++) {
-    assert(sz_view_paint(root, canvas, 320, 240, &theme));
-    assert(sz_view_paint_rotation(child) == steps[i]);
+  {
+    int from = test_ease_lerp(test_ease_lerp(0, 90, 1, 8), -90, 1, 8);
+    for (int step = 1; step <= 8; step++) {
+      assert(sz_view_paint(root, canvas, 320, 240, &theme));
+      assert(sz_view_paint_rotation(child) == (float)test_ease_lerp(from, 180, step, 8));
+    }
   }
   assert(!sz_view_transition_pending(root));
   sz_view_reduce_motion(root, 1);
@@ -16302,7 +16413,12 @@ static void test_rotation_controls_and_limits(void) {
   FILE *file = tmpfile(); assert(file);
   sz_view_transitions_dump_json(root, file); rewind(file);
   char json[512]; size_t bytes = fread(json, 1, sizeof json - 1, file); json[bytes] = 0; fclose(file);
-  assert(strstr(json, "\"kind\":\"rotation\",\"value\":2147483646,\"target\":0,\"remaining\":2147483646"));
+  {
+    char want[96];
+    snprintf(want, sizeof want, "\"kind\":\"rotation\",\"value\":%d,\"target\":0,\"remaining\":2147483646",
+             test_ease_lerp(INT_MAX, 0, 1, INT_MAX));
+    assert(strstr(json, want));
+  }
   sz_view_reduce_motion(root, 1);
   sz_signal_int_set(limit, INT64_MIN);
   assert(sz_view_paint(root, canvas, 320, 240, &theme));
@@ -16373,7 +16489,7 @@ static void test_animated_position_steps(void) {
       assert(sz_view_frame(child).x == 16 * scale && sz_view_frame(child).y == 16 * scale);
     }
     for (int step = 1; step <= 8; step++) {
-      int px = 16 + 20 * step, py = 16 + 15 * step;
+      int px = test_ease_lerp(16, 176, step, 8), py = test_ease_lerp(16, 136, step, 8);
       position_step(root, child, canvas, px, py, &theme);
       assert(sz_view_frame(child).w == 40 * scale && sz_view_frame(child).h == 30 * scale);
       assert(sz_view_frame(position).w == (px + 40) * scale && sz_view_frame(position).h == (py + 30) * scale);
@@ -16389,21 +16505,35 @@ static void test_animated_position_steps(void) {
     assert(sz_view_handle_tap(root, 177.f * scale, 137.f * scale));
     assert(sz_signal_int_get(taps) == 1);
     sz_signal_int_set(x, 16); sz_signal_int_set(y, 16);
-    position_step(root, child, canvas, 156, 121, &theme);
-    position_step(root, child, canvas, 136, 106, &theme);
+    position_step(root, child, canvas, test_ease_lerp(176, 16, 1, 8),
+                  test_ease_lerp(136, 16, 1, 8), &theme);
+    position_step(root, child, canvas, test_ease_lerp(176, 16, 2, 8),
+                  test_ease_lerp(136, 16, 2, 8), &theme);
     sz_signal_int_set(x, 56); sz_signal_int_set(y, 26);
-    for (int step = 1; step <= 8; step++)
-      position_step(root, child, canvas, 136 - 10 * step, 106 - 10 * step, &theme);
+    {
+      int from_x = test_ease_lerp(176, 16, 2, 8), from_y = test_ease_lerp(136, 16, 2, 8);
+      for (int step = 1; step <= 8; step++)
+        position_step(root, child, canvas, test_ease_lerp(from_x, 56, step, 8),
+                      test_ease_lerp(from_y, 26, step, 8), &theme);
+    }
     sz_signal_int_set(x, 136);
-    position_step(root, child, canvas, 66, 26, &theme);
-    sz_signal_int_set(y, 106);
-    position_step(root, child, canvas, 75, 36, &theme);
-    sz_view_pause_motion(root, 1);
-    sz_signal_int_set(x, 155); sz_signal_int_set(y, 116);
-    for (int repeat = 0; repeat < 3; repeat++) position_step(root, child, canvas, 75, 36, &theme);
-    assert(!sz_view_transition_pending(root));
-    sz_view_pause_motion(root, 0);
-    position_step(root, child, canvas, 85, 46, &theme);
+    {
+      int cur_x = test_ease_lerp(56, 136, 1, 8);
+      int cur_y = 26;
+      position_step(root, child, canvas, cur_x, cur_y, &theme);
+      sz_signal_int_set(y, 106);
+      cur_x = test_ease_lerp(cur_x, 136, 1, 8);
+      cur_y = test_ease_lerp(cur_y, 106, 1, 8);
+      position_step(root, child, canvas, cur_x, cur_y, &theme);
+      sz_view_pause_motion(root, 1);
+      sz_signal_int_set(x, 155); sz_signal_int_set(y, 116);
+      for (int repeat = 0; repeat < 3; repeat++)
+        position_step(root, child, canvas, cur_x, cur_y, &theme);
+      assert(!sz_view_transition_pending(root));
+      sz_view_pause_motion(root, 0);
+      position_step(root, child, canvas, test_ease_lerp(cur_x, 155, 1, 8),
+                    test_ease_lerp(cur_y, 116, 1, 8), &theme);
+    }
     sz_view_reduce_motion(root, 1);
     position_step(root, child, canvas, 155, 116, &theme);
     assert(!sz_view_transition_pending(root));
@@ -16411,7 +16541,7 @@ static void test_animated_position_steps(void) {
     position_step(root, child, canvas, 300, 220, &theme);
     assert(sz_view_frame(child).w == 20 * scale && sz_view_frame(child).h == 20 * scale);
     const uint8_t *pixels = sk_surface_peek_pixels(surface, NULL);
-    assert(px_rgb(pixels, 400 * scale, 319 * scale, 239 * scale, 255, 0, 0));
+    assert(px_rgb(pixels, 400 * scale, 310 * scale, 230 * scale, 255, 0, 0));
     assert(px_rgb(pixels, 400 * scale, 321 * scale, 239 * scale, 255, 255, 255));
     assert(px_rgb(pixels, 400 * scale, 319 * scale, 241 * scale, 255, 255, 255));
     assert(sz_view_hit_test(root, 319.f * scale, 239.f * scale) == child);
@@ -16442,16 +16572,25 @@ static void test_animated_position_retains_input(void) {
     position_step(root, field, canvas, 16, 16, &theme);
     sz_view_focus(root, field); sz_view_set_text_field_sel(field, 2, 5);
     sz_signal_int_set(x, 176); sz_signal_int_set(y, 136);
-    position_step(root, field, canvas, 36, 31, &theme);
+    position_step(root, field, canvas, test_ease_lerp(16, 176, 1, 8),
+                  test_ease_lerp(16, 136, 1, 8), &theme);
     assert(sz_view_focused(root) == field && sz_view_text_field_sel_start(field) == 2 && sz_view_text_field_sel_end(field) == 5);
     SzView *fields[2]; assert(sz_view_collect_text_fields(root, fields, 2) == 1 && fields[0] == field);
     FILE *file = tmpfile(); assert(file);
     sz_view_transitions_dump_json(root, file); rewind(file);
     char json[512]; size_t bytes = fread(json, 1, sizeof json - 1, file);
     json[bytes] = 0; fclose(file);
-    assert(strstr(json, "\"kind\":\"position\",\"x\":36,\"y\":31,\"targetX\":176,\"targetY\":136,\"remaining\":7"));
-    SzString *dump = sz_view_a11y_dump(root);
-    assert(strstr(sz_string_cstr(dump), "position:Moving name=36,31\n")); sz_string_free(dump);
+    {
+      char want[96], line[64];
+      int px = test_ease_lerp(16, 176, 1, 8), py = test_ease_lerp(16, 136, 1, 8);
+      snprintf(want, sizeof want,
+               "\"kind\":\"position\",\"x\":%d,\"y\":%d,\"targetX\":176,\"targetY\":136,\"remaining\":7",
+               px, py);
+      snprintf(line, sizeof line, "position:Moving name=%d,%d\n", px, py);
+      assert(strstr(json, want));
+      SzString *dump = sz_view_a11y_dump(root);
+      assert(strstr(sz_string_cstr(dump), line)); sz_string_free(dump);
+    }
     sz_signal_int_set(shown, 0);
     assert(sz_view_paint(root, canvas, 400, 400, &theme));
     assert(!sz_view_transition_pending(root) && sz_view_focused(root) == NULL);
@@ -16506,7 +16645,8 @@ static void test_animated_position_limits(void) {
   SkCanvas *canvas = sk_surface_get_canvas(surface);
   position_step(root, child, canvas, 0, 0, &theme);
   sz_signal_int_set(x, INT64_MAX); sz_signal_int_set(y, INT64_MAX);
-  position_step(root, child, canvas, 1, 1, &theme);
+  position_step(root, child, canvas, test_ease_lerp(0, INT_MAX, 1, INT_MAX),
+                test_ease_lerp(0, INT_MAX, 1, INT_MAX), &theme);
   assert(sz_view_transition_pending(root));
   sk_surface_unref(surface); sz_view_free(root); sz_signal_int_free(x); sz_signal_int_free(y);
 }
@@ -21841,19 +21981,27 @@ static void test_opacity_transition_frames(void) {
   for (int i = 0; i < 3; i++) sz_view_layout(root, 20, 12, &theme);
   assert(sz_view_animated_opacity_value(animation) == 100 && sz_view_motion_pending(root));
   assert(sz_view_paint(root, canvas, 20, 12, &theme));
-  assert(sz_view_animated_opacity_value(animation) == 75);
+  assert(sz_view_animated_opacity_value(animation) == test_ease_lerp(100, 0, 1, 4));
   const uint8_t *faded = sk_surface_peek_pixels(surface, NULL) + (5 * 20 + 5) * 4;
-  if (faded[0] != 64 || faded[1] != 64 || faded[2] != 255)
-    fprintf(stderr, "Opacity pixel at 75 percent: %u %u %u %u\n",
-            faded[0], faded[1], faded[2], faded[3]);
-  /* Allow one channel value for intermediate alpha rounding. */
-  assert(abs((int)faded[0] - 64) <= 1 && abs((int)faded[1] - 64) <= 1 &&
-         faded[2] == 255 && faded[3] == 255);
+  {
+    int pct = test_ease_lerp(100, 0, 1, 4);
+    int mix = (255 * (100 - pct) + 50) / 100;
+    if (abs((int)faded[0] - mix) > 1 || abs((int)faded[1] - mix) > 1)
+      fprintf(stderr, "Opacity pixel at %d percent: %u %u %u %u\n",
+              pct, faded[0], faded[1], faded[2], faded[3]);
+    /* Allow one channel value for intermediate alpha rounding. */
+    assert(abs((int)faded[0] - mix) <= 1 && abs((int)faded[1] - mix) <= 1 &&
+           faded[2] == 255 && faded[3] == 255);
+  }
   assert(sz_signal_int_get(value) == 0);
   assert(sz_view_paint(root, canvas, 20, 12, &theme));
-  assert(sz_view_animated_opacity_value(animation) == 50);
+  assert(sz_view_animated_opacity_value(animation) == test_ease_lerp(100, 0, 2, 4));
   sz_signal_int_set(value, 100);
-  const int reversed[] = {63, 75, 88, 100};
+  int reversed[4];
+  {
+    int from = test_ease_lerp(100, 0, 2, 4);
+    for (int i = 0; i < 4; i++) reversed[i] = test_ease_lerp(from, 100, i + 1, 4);
+  }
   for (int i = 0; i < 4; i++) {
     assert(sz_view_paint(root, canvas, 20, 12, &theme));
     assert(sz_view_animated_opacity_value(animation) == reversed[i]);
@@ -21865,13 +22013,14 @@ static void test_opacity_transition_frames(void) {
   assert(px_rgb(sk_surface_peek_pixels(surface, NULL), 20, 5, 5, 255, 255, 255));
   sz_signal_int_set(value, INT64_MAX);
   assert(sz_view_paint(root, canvas, 20, 12, &theme));
-  assert(sz_view_animated_opacity_value(animation) == 25 && sz_signal_int_get(value) == INT64_MAX);
+  assert(sz_view_animated_opacity_value(animation) == test_ease_lerp(0, 100, 1, 4) &&
+         sz_signal_int_get(value) == INT64_MAX);
   sz_signal_int_set(reduced, 1);
   assert(sz_view_paint(root, canvas, 20, 12, &theme));
   assert(sz_view_animated_opacity_value(animation) == 100 && !sz_view_motion_pending(root));
   sz_signal_int_set(reduced, 0); sz_signal_int_set(value, 0);
   assert(sz_view_paint(root, canvas, 20, 12, &theme));
-  assert(sz_view_animated_opacity_value(animation) == 75);
+  assert(sz_view_animated_opacity_value(animation) == test_ease_lerp(100, 0, 1, 4));
   sz_signal_int_set(visible, 0);
   sz_view_layout(root, 20, 12, &theme);
   assert(sz_view_animated_opacity_value(animation) == 0 && !sz_view_motion_pending(root));
@@ -21910,16 +22059,21 @@ static void test_opacity_session_pause_and_reduction(void) {
   assert(session && sz_ui_pump_sync(session));
   sz_view_focus(root, field);
   sz_signal_int_set(value, 0);
-  assert(sz_ui_pump_sync(session) && sz_view_animated_opacity_value(root) == 75);
+  assert(sz_ui_pump_sync(session) &&
+         sz_view_animated_opacity_value(root) == test_ease_lerp(100, 0, 1, 4));
   SzInputEvent event = {.kind = SZ_INPUT_LIFECYCLE, .lifecycle = SZ_LIFECYCLE_PAUSE};
   assert(sz_ui_inject_sync(session, &event));
   for (int i = 0; i < 3; i++) assert(sz_ui_pump_sync(session));
-  assert(sz_view_animated_opacity_value(root) == 75 && !sz_view_motion_pending(root));
+  assert(sz_view_animated_opacity_value(root) == test_ease_lerp(100, 0, 1, 4) &&
+         !sz_view_motion_pending(root));
   sz_signal_int_set(value, 100);
-  assert(sz_ui_pump_sync(session) && sz_view_animated_opacity_value(root) == 75);
+  assert(sz_ui_pump_sync(session) &&
+         sz_view_animated_opacity_value(root) == test_ease_lerp(100, 0, 1, 4));
   event.lifecycle = SZ_LIFECYCLE_RESUME;
   assert(sz_ui_inject_sync(session, &event));
-  assert(sz_ui_pump_sync(session) && sz_view_animated_opacity_value(root) == 81);
+  assert(sz_ui_pump_sync(session) &&
+         sz_view_animated_opacity_value(root) ==
+             test_ease_lerp(test_ease_lerp(100, 0, 1, 4), 100, 1, 4));
   for (int i = 0; i < 3; i++) assert(sz_ui_pump_sync(session));
   assert(sz_view_animated_opacity_value(root) == 100 && !sz_view_motion_pending(root));
   sz_signal_int_set(value, 0);
@@ -21935,7 +22089,8 @@ static void test_opacity_session_pause_and_reduction(void) {
   event.kind = SZ_INPUT_REDUCED_MOTION; event.reduced_motion = 0;
   assert(sz_ui_inject_sync(session, &event));
   sz_signal_int_set(value, 100);
-  assert(sz_ui_pump_sync(session) && sz_view_animated_opacity_value(root) == 25);
+  assert(sz_ui_pump_sync(session) &&
+         sz_view_animated_opacity_value(root) == test_ease_lerp(0, 100, 1, 4));
   sz_ui_unmount(session); sz_view_free(root);
   root = sz_view_animated_opacity(value, INT_MAX, sz_view_text("long"));
   session = sz_ui_mount(&cfg, root);
@@ -21993,6 +22148,83 @@ static void test_opacity_utf8_labels(void) {
   sz_signal_int_free(value);
 }
 
+static void test_widget_polish_hover_focus_buttons(void) {
+  SzSignalInt *page = sz_signal_int(0);
+  SzView *sections = sz_view_column();
+  SzView *book, *hits[4];
+  SzView *button, *danger, *leading, *root;
+  SzSignalInt *count = sz_signal_int(0);
+  SkSurface *surf;
+  SkCanvas *canvas;
+  const uint8_t *idle, *hover, *focus;
+  size_t n = 0;
+  const SzTheme *theme = sz_theme_default();
+  SzRect f;
+  SzString *dump;
+  int i, changed = 0;
+
+  sz_view_add_child(sections, sz_view_section("chat", "Chat", sz_view_text("body")));
+  book = sz_view_index_book(page, sections);
+  sz_view_layout(book, 240.f, 160.f, theme);
+  assert(sz_view_collect_tap_targets(book, hits, 4) >= 1);
+  dump = sz_view_a11y_dump(book);
+  assert(strstr(sz_string_cstr(dump), "choicechip:Chat") != NULL);
+  assert(strstr(sz_string_cstr(dump), "01") == NULL);
+  sz_string_free(dump);
+  sz_view_free(book);
+  sz_signal_int_free(page);
+
+  button = sz_view_button("Save", counter_tap, count);
+  danger = sz_view_danger_button("Delete", counter_tap, count);
+  leading = sz_view_icon_leading_button((int)sz_icon_plus(), "Add", counter_tap, count);
+  root = sz_view_column();
+  sz_view_add_child(root, button);
+  sz_view_add_child(root, danger);
+  sz_view_add_child(root, leading);
+  sz_view_layout(root, 200.f, 160.f, theme);
+  dump = sz_view_a11y_dump(root);
+  assert(strstr(sz_string_cstr(dump), "button:Save") != NULL);
+  assert(strstr(sz_string_cstr(dump), "danger:Delete") != NULL);
+  assert(strstr(sz_string_cstr(dump), "iconleading:Add") != NULL);
+  sz_string_free(dump);
+
+  surf = sk_surface_make_raster_n32_premul(200, 160);
+  canvas = sk_surface_get_canvas(surf);
+  assert(sz_view_paint(root, canvas, 200, 160, theme));
+  idle = sk_surface_peek_pixels(surf, &n);
+  {
+    uint8_t *idle_copy = (uint8_t *)malloc(n);
+    assert(idle_copy);
+    memcpy(idle_copy, idle, n);
+    f = sz_view_frame(button);
+    sz_view_set_hover_at(root, f.x + 4.f, f.y + 4.f);
+    assert(sz_view_paint(root, canvas, 200, 160, theme));
+    hover = sk_surface_peek_pixels(surf, &n);
+    for (i = 0; i < (int)n; i++)
+      if (idle_copy[i] != hover[i]) changed = 1;
+    free(idle_copy);
+  }
+  assert(changed);
+  sz_view_clear_hover(root);
+  sz_view_focus(root, button);
+  assert(sz_view_paint(root, canvas, 200, 160, theme));
+  focus = sk_surface_peek_pixels(surf, &n);
+  {
+    int accent = 0;
+    for (int y = 0; y < 160; y++)
+      for (int x = 0; x < 200; x++)
+        accent |= px_rgb(focus, 200, x, y, 0x1D, 0x4E, 0xD8);
+    assert(accent);
+  }
+  f = sz_view_frame(danger);
+  assert(px_rgb(focus, 200, (int)(f.x + 8.f), (int)(f.y + 8.f), 0xB9, 0x1C, 0x1C));
+  assert(sz_view_handle_tap(root, f.x + 8.f, f.y + 8.f));
+  assert(sz_signal_int_get(count) == 1);
+  sk_surface_unref(surf);
+  sz_view_free(root);
+  sz_signal_int_free(count);
+}
+
 static void test_initial_motion_recording(void) {
   const char *path = "/tmp/scuzz-initial-motion.json";
   for (int initial = 0; initial <= 1; initial++) for (int taps = 0; taps <= 9; taps++) {
@@ -22012,7 +22244,10 @@ static void test_initial_motion_recording(void) {
     assert(sz_ui_pump_sync(session));
     int displayed = sz_view_animated_opacity_value(root);
     int pending = sz_view_motion_pending(root);
-    assert(displayed == 20 + (initial ? taps : (taps + 4) / 8));
+    {
+      int shown = initial ? 20 + taps : test_ease_lerp(20, 20 + taps, taps ? 1 : 0, 8);
+      assert(displayed == shown);
+    }
     assert(sz_signal_int_get(value) == 20 + taps);
     SzString *expected = sz_view_a11y_dump(root);
     char *record = slurp_cstr(path);
@@ -22055,7 +22290,7 @@ static void test_opacity_recorded_pumps(void) {
   assert(sz_ui_session_live_inject(session, &event));
   assert(sz_signal_int_get(value) == 2 && sz_view_animated_opacity_value(root) == 0);
   for (int i = 0; i < 2; i++) assert(sz_ui_pump_sync(session));
-  assert(sz_view_animated_opacity_value(root) == 1);
+  assert(sz_view_animated_opacity_value(root) == test_ease_lerp(0, 2, 2, 8));
   event.kind = SZ_INPUT_REDUCED_MOTION; event.reduced_motion = 1;
   assert(sz_ui_session_live_inject(session, &event) && sz_ui_pump_sync(session));
   assert(sz_view_animated_opacity_value(root) == 2 && !sz_view_motion_pending(root));
@@ -24196,6 +24431,7 @@ int main(int argc, char **argv) {
   test_keyboard_tab_list();
   test_keyboard_modal_text();
   test_keyboard_overlay_and_editor();
+  test_widget_polish_hover_focus_buttons();
   puts("runtime ui tests ok");
   return 0;
 }

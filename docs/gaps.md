@@ -114,9 +114,8 @@ Real-device rotation checks remain open.
 Real operating-system preference changes remain unverified on Apple platforms.
 Real-device motion checks remain open.
 Operating-system theme selection and real-device theme checks remain open.
-The layered UI language in [`philosophy.md`](philosophy.md#ui-design-language) is not yet the painted default.
-Rounded-rect paint primitives are on the shared path.
-Theme, fonts, icons, and widget chrome stay open.
+The layered UI language in [`philosophy.md`](philosophy.md#ui-design-language) paints widgets on the shared path.
+The OS and Studio still need a visual refresh.
 
 Use the UI work order in `vision.md`.
 Prove each capability with an application, shared input, and exact native and evaluator replay.

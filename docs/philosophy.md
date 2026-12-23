@@ -522,8 +522,12 @@ Inter Variable supplies weights 400, 500, 600, and 700 through the `wght` axis.
 Labels sit on the optical center from ascent and descent.
 `View.icon` paints a compact vector icon set on the path primitives.
 `sk_capi` supplies rounded-rect, shadow, gradient, and path primitives.
-Apply widgets next.
-Then refresh the OS and Studio.
+Controls paint hover tints, a 2 px accent focus ring, and pill or circular marks.
+Cards, popups, and tooltips paint subtle drop shadows.
+Transitions use ease-out steps on the pump clock.
+`View.button` is the primary fill. `View.outlinedButton` is secondary. `View.textButton` is ghost.
+`View.dangerButton` uses the danger fill. `View.iconLeadingButton` paints a leading icon and a label.
+Refresh the OS and Studio next.
 
 Construct immutable themes with `Theme.light()`, `Theme.dark()`, or `Theme.colors`.
 Apply a theme with `View.theme(theme, child)`.
