@@ -516,7 +516,11 @@ EMSCRIPTEN_KEEPALIVE void sz_web_edit(double id, const char *value, int start, i
   free(old_copy);
 }
 
+EM_JS(void, web_clear_text_cache, (void), { Module.scuzzClearTextCache(); });
+
 EMSCRIPTEN_KEEPALIVE void sz_web_fonts_changed(void) {
+  web_clear_text_cache();
+  sk_web_text_cache_clear();
   if (active) sz_ui_session_invalidate(active);
 }
 

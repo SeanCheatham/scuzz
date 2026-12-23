@@ -162,8 +162,8 @@ private def backBtn(step: Signal[Int], prev: Int): View =
   _ = Property.sometimes("steppedBack")
 } yield Signal.set(step, prev))
 
-private def navPair(step: Signal[Int], prev: Int, ready: Signal[Int], next: Int, hint: String): View =
-  View.column([View.row([backBtn(step, prev), View.showWhen(ready, 1, View.button("Continue", _ => Signal.set(step, next)))]), View.showWhen(ready, 0, quiet(hint))])
+private def navPair(step: Signal[Int], prev: Int, ready: Signal[Int], next: Int): View =
+  View.row([backBtn(step, prev), View.showWhen(ready, 1, View.button("Continue", _ => Signal.set(step, next)))])
 
 private def isOne(s: String): Int =
   if (s == "1") 1 else 0
@@ -469,7 +469,7 @@ private def trailOf(n: Int): String =
   Str.concat(Str.fromInt(n + 1), "/8")
 
 private def navFooter(step: Signal[Int], runReady: Signal[Int], viewReady: Signal[Int], checkReady: Signal[Int], countReady: Signal[Int], searchReady: Signal[Int]): View =
-  View.column([View.showWhen(step, 0, ungatedContinue(step, 1)), View.showWhen(step, 1, navPair(step, 0, runReady, 2, "Press Run, then Continue.")), View.showWhen(step, 2, navPair(step, 1, viewReady, 3, "Press Run, then Continue.")), View.showWhen(step, 3, navPair(step, 2, checkReady, 4, "Press Check, then Continue.")), View.showWhen(step, 4, navPair(step, 3, countReady, 5, "Press Run, tap +1, then Continue.")), View.showWhen(step, 5, navPair(step, 4, searchReady, 6, "Press Fuzz, then Continue.")), View.showWhen(step, 6, View.row([backBtn(step, 5), ungatedContinue(step, 7)])), View.showWhen(step, 7, backBtn(step, 6))])
+  View.column([View.showWhen(step, 0, View.row([ungatedContinue(step, 1)])), View.showWhen(step, 1, navPair(step, 0, runReady, 2)), View.showWhen(step, 1, View.row([View.padding(0, View.showWhen(runReady, 0, quiet("Press Run, then Continue.")))])), View.showWhen(step, 2, navPair(step, 1, viewReady, 3)), View.showWhen(step, 2, View.row([View.padding(0, View.showWhen(viewReady, 0, quiet("Press Run, then Continue.")))])), View.showWhen(step, 3, navPair(step, 2, checkReady, 4)), View.showWhen(step, 3, View.row([View.padding(0, View.showWhen(checkReady, 0, quiet("Press Check, then Continue.")))])), View.showWhen(step, 4, navPair(step, 3, countReady, 5)), View.showWhen(step, 4, View.row([View.padding(0, View.showWhen(countReady, 0, quiet("Press Run, tap +1, then Continue.")))])), View.showWhen(step, 5, navPair(step, 4, searchReady, 6)), View.showWhen(step, 5, View.row([View.padding(0, View.showWhen(searchReady, 0, quiet("Press Fuzz, then Continue.")))])), View.showWhen(step, 6, View.row([backBtn(step, 5), ungatedContinue(step, 7)])), View.showWhen(step, 7, View.row([backBtn(step, 6)]))])
 
 private def docsShell(step: Signal[Int], title: Signal[String], src: Signal[String], ver: Signal[String], tab: Signal[Int], runOut: Signal[String], checkOut: Signal[String], viewDiags: Signal[String], viewMounted: Signal[List[View]], viewPool: Signal[Value], stateDiags: Signal[String], stateMounted: Signal[List[View]], statePool: Signal[Value], stateClicks: Signal[Int], baseState: Value, runPool: Signal[Value], runReady: Signal[Int], viewReady: Signal[Int], checkReady: Signal[Int], countReady: Signal[Int], searchReady: Signal[Int], camp: Signal[String], fail: Signal[Int], pass: Signal[Int], detail: Signal[String], failNote: Signal[String], passNote: Signal[String], claimBody: Signal[List[View]], coverBody: Signal[List[View]], mutBody: Signal[List[View]]): View =
   View.appShell(View.appBar(View.bindText(title), View.text("")), View.column([navFooter(step, runReady, viewReady, checkReady, countReady, searchReady), View.expanded(1, tourTabs(step, src, ver, tab, runOut, checkOut, viewDiags, viewMounted, viewPool, stateDiags, stateMounted, statePool, stateClicks, baseState, runPool, camp, fail, pass, detail, failNote, passNote, claimBody, coverBody, mutBody))]))

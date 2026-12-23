@@ -405,6 +405,34 @@ static void sw_draw_rect(SkCanvas *canvas, double x, double y, double w, double 
         put_pixel(canvas->surface, ix, iy, paint->color);
     return;
   }
+  /* Rounded clips keep the axis-aligned fill. put_pixel applies coverage. */
+  if (canvas->b == 0.f && canvas->a > 0.f && canvas->rclip_n == 0 &&
+      canvas->rrclip_n > 0 && !canvas->surface->gpu) {
+    double min_x, min_y, max_x, max_y;
+    double inv_a = canvas->a / det, inv_b = canvas->b / det;
+    sw_quad_bounds(canvas, x, y, w, h, &min_x, &min_y, &max_x, &max_y);
+    x0 = sw_floor_int(min_x);
+    y0 = sw_floor_int(min_y);
+    x1 = sw_ceil_int(max_x);
+    y1 = sw_ceil_int(max_y);
+    if (x0 < sx0) x0 = sx0;
+    if (y0 < sy0) y0 = sy0;
+    if (x1 > sx1) x1 = sx1;
+    if (y1 > sy1) y1 = sy1;
+    if (x0 >= x1 || y0 >= y1) return;
+    cpu_paint_ops++;
+    for (iy = y0; iy < y1; iy++) {
+      double uy = (iy + .5) - canvas->ty;
+      for (ix = x0; ix < x1; ix++) {
+        double ux = (ix + .5) - canvas->tx;
+        double lx = inv_a * ux + inv_b * uy;
+        double ly = -inv_b * ux + inv_a * uy;
+        if (lx >= x && lx < x + w && ly >= y && ly < y + h)
+          put_pixel(canvas->surface, ix, iy, paint->color);
+      }
+    }
+    return;
+  }
   if (canvas->surface->gpu && canvas->rrclip_n == 0) {
     SwVert poly[64];
     double xy[64 * 2];
@@ -685,6 +713,7 @@ EM_JS(int, web_text_direction, (const char *text, int bytes), {
   }
   probe.textContent = source;
   const rtl = Number(getComputedStyle(probe).direction === 'rtl');
+  probe.textContent = '';
   if (source.length <= 256) {
     if (cache.size >= 128) cache.delete(cache.keys().next().value);
     cache.set(source, rtl);
@@ -697,7 +726,7 @@ EM_JS(float, web_text_width, (const char *text, int bytes, float size, int style
   const canvas = Module.scuzzTextCanvas || (Module.scuzzTextCanvas = document.createElement('canvas'));
   const context = canvas.getContext('2d', {willReadFrequently: true});
   context.direction = rtl ? 'rtl' : 'ltr'; context.textAlign = 'left';
-  context.font = ((style & 2) ? "italic " : "") + ((style & 1) ? "bold " : "") + size / scale + 'px ' + (arabic ? '"Arabic context"' : Module.scuzzFontStack);
+  context.font = Module.scuzzFont(style, size / scale, arabic);
   const source = UTF8ToString(Number(text), bytes);
   Module.loadTextFonts(source);
   Module.scuzzRunSource ||= source => Array.from(source).filter(point => {
@@ -722,8 +751,14 @@ EM_JS(float, web_text_width, (const char *text, int bytes, float size, int style
       ((i === parts.length - 1 && (joins & 2)) ? "\u200d" : "") + part.text.reverse().join("") +
       ((i === 0 && (joins & 1)) ? "\u200d" : "")) : part.text.join("")).join("") + "\u202c";
   };
+  const widths = Module.scuzzWidths || (Module.scuzzWidths = new Map());
+  const widthKey = source + '\0' + size + '\0' + style + '\0' + rtl + '\0' + force + '\0' + joins + '\0' + arabic + '\0' + scale + '\0' + context.font;
+  if (widths.has(widthKey)) return widths.get(widthKey);
   const shaped = force ? Module.scuzzShapingSource(source, rtl, joins) : source;
-  return context.measureText(shaped).width * scale;
+  const width = context.measureText(shaped).width * scale;
+  if (widths.size >= 4096) widths.delete(widths.keys().next().value);
+  widths.set(widthKey, width);
+  return width;
 });
 
 EM_JS(void, web_text_pixels, (const char *text, float size, float ca, float cb, float ox, float oy, int style, int width, int height, float x, float y, uint8_t *pixels, int rtl, int force, int joins, int arabic), {
@@ -735,7 +770,7 @@ EM_JS(void, web_text_pixels, (const char *text, float size, float ca, float cb, 
   canvas.height = height;
   const context = canvas.getContext('2d');
   context.direction = rtl ? 'rtl' : 'ltr'; context.textAlign = 'left';
-  context.font = ((style & 2) ? "italic " : "") + ((style & 1) ? "bold " : "") + size / scale + 'px ' + (arabic ? '"Arabic context"' : Module.scuzzFontStack);
+  context.font = Module.scuzzFont(style, size / scale, arabic);
   context.fillStyle = '#ffffff';
   const source = UTF8ToString(Number(text));
   const shaped = force ? Module.scuzzShapingSource(source, rtl, joins) : source;
@@ -749,6 +784,153 @@ EM_JS(void, web_text_pixels, (const char *text, float size, float ca, float cb, 
   }
   HEAPU8.set(context.getImageData(0, 0, width, height).data, Number(pixels));
 });
+
+typedef struct WebGlyphMask {
+  char *text;
+  float size, factor, local_x, local_y;
+  int style, rtl, force, joins, arabic;
+  int width, height;
+  uint8_t *alpha;
+  struct WebGlyphMask *next;
+} WebGlyphMask;
+
+static WebGlyphMask *web_glyph_masks;
+static int web_glyph_mask_n;
+
+#ifdef __EMSCRIPTEN__
+static void web_span_width_clear(void);
+#endif
+
+void sk_web_text_cache_clear(void) {
+  WebGlyphMask *mask = web_glyph_masks;
+  while (mask) {
+    WebGlyphMask *next = mask->next;
+    free(mask->text);
+    free(mask->alpha);
+    free(mask);
+    mask = next;
+  }
+  web_glyph_masks = NULL;
+  web_glyph_mask_n = 0;
+#ifdef __EMSCRIPTEN__
+  web_span_width_clear();
+#endif
+}
+
+static WebGlyphMask *web_glyph_mask_find(const char *text, float size, float factor,
+                                         float local_x, float local_y, int style,
+                                         int rtl, int force, int joins, int arabic,
+                                         int width, int height) {
+  for (WebGlyphMask *mask = web_glyph_masks; mask; mask = mask->next) {
+    if (mask->size == size && mask->factor == factor && mask->local_x == local_x &&
+        mask->local_y == local_y && mask->style == style && mask->rtl == rtl &&
+        mask->force == force && mask->joins == joins && mask->arabic == arabic &&
+        mask->width == width && mask->height == height && strcmp(mask->text, text) == 0)
+      return mask;
+  }
+  return NULL;
+}
+
+static WebGlyphMask *web_glyph_mask_store(const char *text, float size, float factor,
+                                          float local_x, float local_y, int style,
+                                          int rtl, int force, int joins, int arabic,
+                                          int width, int height, const uint8_t *pixels) {
+  WebGlyphMask *mask;
+  size_t n = (size_t)width * (size_t)height;
+  if (web_glyph_mask_n >= 512) sk_web_text_cache_clear();
+  mask = (WebGlyphMask *)calloc(1, sizeof *mask);
+  if (!mask) return NULL;
+  mask->text = (char *)malloc(strlen(text) + 1);
+  if (mask->text) memcpy(mask->text, text, strlen(text) + 1);
+  mask->alpha = (uint8_t *)malloc(n);
+  if (!mask->text || !mask->alpha) {
+    free(mask->text);
+    free(mask->alpha);
+    free(mask);
+    return NULL;
+  }
+  for (size_t i = 0; i < n; i++) mask->alpha[i] = pixels[i * 4 + 3];
+  mask->size = size;
+  mask->factor = factor;
+  mask->local_x = local_x;
+  mask->local_y = local_y;
+  mask->style = style;
+  mask->rtl = rtl;
+  mask->force = force;
+  mask->joins = joins;
+  mask->arabic = arabic;
+  mask->width = width;
+  mask->height = height;
+  mask->next = web_glyph_masks;
+  web_glyph_masks = mask;
+  web_glyph_mask_n++;
+  return mask;
+}
+
+static void web_blit_glyph_mask(SkCanvas *canvas, const WebGlyphMask *mask,
+                                int left, int top, SkColor color) {
+  SkSurface *surface = canvas->surface;
+  int fast = canvas->rclip_n == 0 && canvas->rrclip_n == 0;
+  for (int row = 0; row < mask->height; row++) {
+    int py = top + row;
+    if (py < canvas->clip_y0 || py >= canvas->clip_y1 || py < 0 || py >= surface->height)
+      continue;
+    for (int col = 0; col < mask->width; col++) {
+      uint8_t cover = mask->alpha[row * mask->width + col];
+      int px = left + col;
+      SkColor ink = color;
+      if (!cover || px < canvas->clip_x0 || px >= canvas->clip_x1 || px < 0 || px >= surface->width)
+        continue;
+      ink.a = (uint8_t)((unsigned)ink.a * cover / 255);
+      if (!ink.a) continue;
+      if (fast) {
+        uint8_t *p = surface->pixels + ((size_t)py * (size_t)surface->width + (size_t)px) * 4;
+        if (ink.a == 255) {
+          p[0] = ink.r; p[1] = ink.g; p[2] = ink.b; p[3] = 255;
+        } else {
+          uint8_t ia = (uint8_t)(255 - ink.a);
+          p[0] = (uint8_t)((ink.r * ink.a + p[0] * ia) / 255);
+          p[1] = (uint8_t)((ink.g * ink.a + p[1] * ia) / 255);
+          p[2] = (uint8_t)((ink.b * ink.a + p[2] * ia) / 255);
+          p[3] = (uint8_t)(ink.a + (p[3] * ia) / 255);
+        }
+      } else {
+        put_pixel(surface, px, py, ink);
+      }
+    }
+  }
+}
+
+EM_JS(void, web_text_bitmap, (const char *text, float size, float factor, float local_x, float local_y, int style, int width, int height, uint8_t *pixels, int rtl, int force, int joins, int arabic), {
+  const scale = Module.scuzzTextScale || 1;
+  const source = UTF8ToString(Number(text));
+  const font = Module.scuzzFont(style, size / scale, arabic);
+  const key = source + '\0' + size + '\0' + factor + '\0' + local_x + '\0' + local_y + '\0' + style + '\0' + width + '\0' + height + '\0' + rtl + '\0' + force + '\0' + joins + '\0' + arabic + '\0' + scale + '\0' + font;
+  const cache = Module.scuzzBitmaps || (Module.scuzzBitmaps = new Map());
+  let data = cache.get(key);
+  if (!data) {
+    /* Keep a default paint canvas. Measure creates scuzzTextCanvas with willReadFrequently.
+     * WebKit changes Arabic coverage when that flag is set. */
+    const canvas = Module.scuzzPaintCanvas || (Module.scuzzPaintCanvas = document.createElement('canvas'));
+    canvas.width = width;
+    canvas.height = height;
+    const context = canvas.getContext('2d');
+    context.direction = rtl ? 'rtl' : 'ltr'; context.textAlign = 'left';
+    context.font = font;
+    context.fillStyle = '#ffffff';
+    const shaped = force ? Module.scuzzShapingSource(source, rtl, joins) : source;
+    const matrix = scale * factor;
+    context.setTransform(matrix, 0, 0, matrix, 0, 0);
+    context.fillText(shaped, local_x / matrix, local_y / matrix);
+    data = new Uint8ClampedArray(context.getImageData(0, 0, width, height).data);
+    if (cache.size >= 512) cache.delete(cache.keys().next().value);
+    cache.set(key, data);
+  } else {
+    cache.delete(key);
+    cache.set(key, data);
+  }
+  HEAPU8.set(data, Number(pixels));
+});
 #endif
 
 #ifdef __EMSCRIPTEN__
@@ -757,12 +939,24 @@ EM_JS(void, web_span_metrics, (const char *text, int bytes, float size, int styl
   const canvas = Module.scuzzTextCanvas || (Module.scuzzTextCanvas = document.createElement('canvas'));
   const context = canvas.getContext('2d');
   context.direction = rtl ? 'rtl' : 'ltr'; context.textAlign = 'left';
-  context.font = ((style & 2) ? "italic " : "") + ((style & 1) ? "bold " : "") + size / scale + 'px ' + (arabic ? '"Arabic context"' : Module.scuzzFontStack);
+  context.font = Module.scuzzFont(style, size / scale, arabic);
   const source = UTF8ToString(Number(text), bytes);
-  const shaped = force ? Module.scuzzShapingSource(source, rtl, joins) : source;
-  const metrics = context.measureText(shaped);
-  HEAPF32[Number(out) / 4] = Math.max(0, metrics.actualBoundingBoxAscent) * scale;
-  HEAPF32[Number(out) / 4 + 1] = Math.max(0, metrics.actualBoundingBoxDescent) * scale;
+  const spans = Module.scuzzSpans || (Module.scuzzSpans = new Map());
+  const spanKey = source + '\0' + size + '\0' + style + '\0' + rtl + '\0' + force + '\0' + joins + '\0' + arabic + '\0' + scale + '\0' + context.font;
+  let ascent, descent;
+  if (spans.has(spanKey)) {
+    const cached = spans.get(spanKey);
+    ascent = cached[0]; descent = cached[1];
+  } else {
+    const shaped = force ? Module.scuzzShapingSource(source, rtl, joins) : source;
+    const metrics = context.measureText(shaped);
+    ascent = Math.max(0, metrics.actualBoundingBoxAscent) * scale;
+    descent = Math.max(0, metrics.actualBoundingBoxDescent) * scale;
+    if (spans.size >= 4096) spans.delete(spans.keys().next().value);
+    spans.set(spanKey, [ascent, descent]);
+  }
+  HEAPF32[Number(out) / 4] = ascent;
+  HEAPF32[Number(out) / 4 + 1] = descent;
 });
 #endif
 
@@ -981,14 +1175,56 @@ static void draw_styled_string(SkCanvas *canvas, const char *text, float x, floa
       draw_y = (float)((double)y * factor + canvas->ty);
       float render_size = size * factor;
       if (!isfinite(render_size) || !isfinite(draw_x) || !isfinite(draw_y)) return;
-      left = (int)fmaxf(canvas->clip_x0, fminf(canvas->clip_x1, floorf(draw_x - render_size)));
-      right = (int)fmaxf(canvas->clip_x0, fminf(canvas->clip_x1, ceilf(draw_x + advance_width + render_size)));
       /* Keep ink off the bitmap edge. WebKit clips fillText at the canvas edge. */
       float margin = fmaxf(1.f, factor) + 1.f;
-      top = (int)fmaxf(canvas->clip_y0, fminf(canvas->clip_y1, floorf(draw_y - ascent) - margin));
-      bottom = (int)fmaxf(canvas->clip_y0, fminf(canvas->clip_y1, ceilf(draw_y + descent) + margin));
-      draw_x -= left;
-      draw_y -= top;
+      double raw_left = floor((double)draw_x - (double)render_size);
+      double raw_right = ceil((double)draw_x + (double)advance_width + (double)render_size);
+      double raw_top = floor((double)draw_y - (double)ascent) - (double)margin;
+      double raw_bottom = ceil((double)draw_y + (double)descent) + (double)margin;
+      double raw_w = raw_right - raw_left, raw_h = raw_bottom - raw_top;
+      /* A huge scale must not allocate an unclipped glyph bitmap. */
+      if (!(raw_w > 0.) || !(raw_h > 0.) || raw_w > 4096. || raw_h > 4096. ||
+          raw_w * raw_h > 4096. * 4096.) {
+        left = (int)fmaxf(canvas->clip_x0, fminf(canvas->clip_x1, (float)raw_left));
+        right = (int)fmaxf(canvas->clip_x0, fminf(canvas->clip_x1, (float)raw_right));
+        top = (int)fmaxf(canvas->clip_y0, fminf(canvas->clip_y1, (float)raw_top));
+        bottom = (int)fmaxf(canvas->clip_y0, fminf(canvas->clip_y1, (float)raw_bottom));
+        int width = right - left, height = bottom - top;
+        float local_x = draw_x - (float)left, local_y = draw_y - (float)top;
+        uint8_t *pixels;
+        if (width < 1 || height < 1) return;
+        pixels = malloc((size_t)width * (size_t)height * 4);
+        if (!pixels) return;
+        web_text_bitmap(text, size, factor, local_x, local_y, style, width, height, pixels, rtl, force, joins, arabic);
+        for (int row = 0; row < height; row++) {
+          for (int col = 0; col < width; col++) {
+            SkColor color = paint->color;
+            color.a = (uint8_t)((unsigned)color.a * pixels[(row * width + col) * 4 + 3] / 255);
+            put_pixel(canvas->surface, left + col, top + row, color);
+          }
+        }
+        free(pixels);
+        return;
+      }
+      left = (int)raw_left;
+      right = (int)raw_right;
+      top = (int)raw_top;
+      bottom = (int)raw_bottom;
+      int width = right - left, height = bottom - top;
+      float local_x = draw_x - left, local_y = draw_y - top;
+      WebGlyphMask *mask;
+      if (width < 1 || height < 1) return;
+      mask = web_glyph_mask_find(text, size, factor, local_x, local_y, style, rtl, force, joins, arabic, width, height);
+      if (!mask) {
+        uint8_t *pixels = malloc((size_t)width * height * 4);
+        if (!pixels) return;
+        web_text_bitmap(text, size, factor, local_x, local_y, style, width, height, pixels, rtl, force, joins, arabic);
+        mask = web_glyph_mask_store(text, size, factor, local_x, local_y, style, rtl, force, joins, arabic, width, height, pixels);
+        free(pixels);
+        if (!mask) return;
+      }
+      web_blit_glyph_mask(canvas, mask, left, top, paint->color);
+      return;
     } else {
       double scale = sqrt(det);
       double render_size = size * scale;
@@ -1043,10 +1279,21 @@ EM_JS(void, web_font_metrics, (float size, int style, float *out), {
   const scale = Module.scuzzTextScale || 1;
   const canvas = Module.scuzzTextCanvas || (Module.scuzzTextCanvas = document.createElement('canvas'));
   const context = canvas.getContext('2d', {willReadFrequently: true});
-  context.font = ((style & 2) ? "italic " : "") + ((style & 1) ? "bold " : "") + size / scale + 'px ' + Module.scuzzFontStack;
-  const metrics = context.measureText('Mg');
-  HEAPF32[Number(out) / 4] = (metrics.fontBoundingBoxAscent ?? size / scale) * scale;
-  HEAPF32[Number(out) / 4 + 1] = (metrics.fontBoundingBoxDescent ?? size / scale * 0.25) * scale;
+  context.font = Module.scuzzFont(style, size / scale, 0);
+  const boxes = Module.scuzzFontBoxes || (Module.scuzzFontBoxes = new Map());
+  const boxKey = size + '\0' + style + '\0' + scale + '\0' + context.font;
+  let ascent, descent;
+  if (boxes.has(boxKey)) {
+    const cached = boxes.get(boxKey);
+    ascent = cached[0]; descent = cached[1];
+  } else {
+    const metrics = context.measureText('Mg');
+    ascent = (metrics.fontBoundingBoxAscent ?? size / scale) * scale;
+    descent = (metrics.fontBoundingBoxDescent ?? size / scale * 0.25) * scale;
+    boxes.set(boxKey, [ascent, descent]);
+  }
+  HEAPF32[Number(out) / 4] = ascent;
+  HEAPF32[Number(out) / 4 + 1] = descent;
 });
 #endif
 
@@ -1054,14 +1301,22 @@ EM_JS(void, web_font_metrics, (float size, int style, float *out), {
 EM_JS(void, web_cluster_breaks, (const char *text, int bytes, uint8_t *breaks), {
   const source = UTF8ToString(Number(text), bytes);
   Module.loadTextFonts(source);
-  const segmenter = Module.scuzzSegmenter || (Module.scuzzSegmenter = new Intl.Segmenter('und', {granularity: 'grapheme'}));
-  const encoder = new TextEncoder();
-  let offset = 0;
-  for (const {segment} of segmenter.segment(source)) {
-    HEAPU8[Number(breaks) + offset] = 1;
-    offset += encoder.encode(segment).length;
+  const cache = Module.scuzzBreaks || (Module.scuzzBreaks = new Map());
+  let marks = cache.get(source);
+  if (!marks) {
+    const segmenter = Module.scuzzSegmenter || (Module.scuzzSegmenter = new Intl.Segmenter('und', {granularity: 'grapheme'}));
+    const encoder = new TextEncoder();
+    marks = new Uint8Array(bytes + 1);
+    let offset = 0;
+    for (const {segment} of segmenter.segment(source)) {
+      marks[offset] = 1;
+      offset += encoder.encode(segment).length;
+    }
+    marks[bytes] = 1;
+    if (cache.size >= 1024) cache.delete(cache.keys().next().value);
+    cache.set(source, marks);
   }
-  HEAPU8[Number(breaks) + bytes] = 1;
+  HEAPU8.set(marks, Number(breaks));
 });
 #endif
 
@@ -1069,54 +1324,67 @@ EM_JS(void, web_cluster_breaks, (const char *text, int bytes, uint8_t *breaks), 
 EM_JS(void, web_text_positions, (const char *text, int bytes, float size, int style, int rtl, int joins, int arabic, float advance, float *leading, float *trailing), {
   const scale = Module.scuzzTextScale || 1;
   const source = UTF8ToString(Number(text), bytes);
-  let probe = Module.scuzzPositionProbe;
-  if (!probe) {
-    probe = Module.scuzzPositionProbe = document.createElement('span');
-    probe.setAttribute('aria-hidden', 'true');
-    Object.assign(probe.style, {position: 'fixed', left: '0', top: '0', visibility: 'hidden', whiteSpace: 'pre', pointerEvents: 'none', unicodeBidi: 'bidi-override'});
-    document.body.append(probe);
+  const font = Module.scuzzFont(style, size / scale, arabic);
+  const cache = Module.scuzzPositions || (Module.scuzzPositions = new Map());
+  const key = source + '\0' + size + '\0' + style + '\0' + rtl + '\0' + joins + '\0' + arabic + '\0' + advance + '\0' + scale + '\0' + font;
+  let cached = cache.get(key);
+  if (!cached) {
+    let probe = Module.scuzzPositionProbe;
+    if (!probe) {
+      probe = Module.scuzzPositionProbe = document.createElement('span');
+      probe.setAttribute('aria-hidden', 'true');
+      Object.assign(probe.style, {position: 'fixed', left: '0', top: '0', visibility: 'hidden', whiteSpace: 'pre', pointerEvents: 'none', unicodeBidi: 'bidi-override'});
+      document.body.append(probe);
+    }
+    const runText = ((joins & 1) ? "\u200d" : "") + Module.scuzzRunSource(source) + ((joins & 2) ? "\u200d" : "");
+    probe.style.font = font; probe.dir = rtl ? "rtl" : "ltr"; probe.textContent = runText;
+    const bounds = probe.getBoundingClientRect(), origin = bounds.left;
+    const range = document.createRange(), node = probe.firstChild;
+    /* WebKit Range carets snap to integers. Canvas measure keeps fractions.
+     * Arabic joining still needs Range so a prefix keeps the run context. */
+    const useMeasure = !arabic && !joins;
+    const measure = Module.scuzzTextCanvas || (Module.scuzzTextCanvas = document.createElement('canvas'));
+    const context = measure.getContext('2d');
+    context.font = font; context.direction = rtl ? 'rtl' : 'ltr';
+    const full = useMeasure ? context.measureText(runText).width : bounds.width;
+    const factor = full > 0 ? advance / full : 1;
+    const caret = unit => {
+      if (unit === ((joins & 1) ? 1 : 0)) return rtl ? advance : 0;
+      if (unit === runText.length - ((joins & 2) ? 1 : 0)) return rtl ? 0 : advance;
+      if (useMeasure) {
+        const prefix = context.measureText(runText.slice(0, unit)).width;
+        return (rtl ? full - prefix : prefix) * factor;
+      }
+      range.setStart(node, unit); range.collapse(true);
+      return (range.getBoundingClientRect().left - origin) * factor;
+    };
+    const segmenter = Module.scuzzSegmenter || (Module.scuzzSegmenter = new Intl.Segmenter('und', {granularity: 'grapheme'}));
+    const encoder = new TextEncoder();
+    const lead = new Float32Array(bytes);
+    const trail = new Float32Array(bytes);
+    let byte = 0, unit = (joins & 1) ? 1 : 0, last = rtl ? advance : 0;
+    for (const {segment} of segmenter.segment(source)) {
+      const display = Module.scuzzRunSource(segment);
+      let a = last, b = last;
+      if (runText && display.length) {
+        a = caret(unit);
+        unit += display.length;
+        b = caret(unit);
+      }
+      const length = encoder.encode(segment).length;
+      for (let i = 0; i < length; i++) {
+        lead[byte + i] = a;
+        trail[byte + i] = b;
+      }
+      byte += length; last = b;
+    }
+    probe.textContent = '';
+    cached = {lead, trail};
+    if (cache.size >= 2048) cache.delete(cache.keys().next().value);
+    cache.set(key, cached);
   }
-  const font = ((style & 2) ? "italic " : "") + ((style & 1) ? "bold " : "") + size / scale + 'px ' + (arabic ? '"Arabic context"' : Module.scuzzFontStack);
-  const runText = ((joins & 1) ? "\u200d" : "") + Module.scuzzRunSource(source) + ((joins & 2) ? "\u200d" : "");
-  probe.style.font = font; probe.dir = rtl ? "rtl" : "ltr"; probe.textContent = runText;
-  const bounds = probe.getBoundingClientRect(), origin = bounds.left;
-  const range = document.createRange(), node = probe.firstChild;
-  /* WebKit Range carets snap to integers. Canvas measure keeps fractions.
-   * Arabic joining still needs Range so a prefix keeps the run context. */
-  const useMeasure = !arabic && !joins;
-  const measure = Module.scuzzTextCanvas || (Module.scuzzTextCanvas = document.createElement('canvas'));
-  const context = measure.getContext('2d');
-  context.font = font; context.direction = rtl ? 'rtl' : 'ltr';
-  const full = useMeasure ? context.measureText(runText).width : bounds.width;
-  const factor = full > 0 ? advance / full : 1;
-  const caret = unit => {
-    if (unit === ((joins & 1) ? 1 : 0)) return rtl ? advance : 0;
-    if (unit === runText.length - ((joins & 2) ? 1 : 0)) return rtl ? 0 : advance;
-    if (useMeasure) {
-      const prefix = context.measureText(runText.slice(0, unit)).width;
-      return (rtl ? full - prefix : prefix) * factor;
-    }
-    range.setStart(node, unit); range.collapse(true);
-    return (range.getBoundingClientRect().left - origin) * factor;
-  };
-  const segmenter = Module.scuzzSegmenter || (Module.scuzzSegmenter = new Intl.Segmenter('und', {granularity: 'grapheme'}));
-  const encoder = new TextEncoder();
-  let byte = 0, unit = (joins & 1) ? 1 : 0, last = rtl ? advance : 0;
-  for (const {segment} of segmenter.segment(source)) {
-    const display = Module.scuzzRunSource(segment);
-    let a = last, b = last;
-    if (runText && display.length) {
-      a = caret(unit);
-      unit += display.length;
-      b = caret(unit);
-    }
-    const length = encoder.encode(segment).length;
-    for (let i = 0; i < length; i++) {
-      HEAPF32[Number(leading) / 4 + byte + i] = a;
-      HEAPF32[Number(trailing) / 4 + byte + i] = b;
-    }
-    byte += length; last = b;
-  }
+  HEAPF32.set(cached.lead, Number(leading) / 4);
+  HEAPF32.set(cached.trail, Number(trailing) / 4);
 });
 #endif
 
@@ -1196,6 +1464,85 @@ void sk_font_span_metrics(SkTextRange range, float font_px, int style, float *as
   if (descent) *descent = metrics[1];
 }
 
+#ifdef __EMSCRIPTEN__
+typedef struct WebSpanWidth {
+  char *text;
+  int bytes;
+  float size;
+  int style;
+  float width;
+  struct WebSpanWidth *next;
+} WebSpanWidth;
+
+static WebSpanWidth *web_span_widths[256];
+static int web_span_width_n;
+
+static unsigned web_span_hash(const char *text, int bytes, float size, int style) {
+  unsigned h = 2166136261u;
+  int i;
+  for (i = 0; i < bytes; i++)
+    h = (h ^ (unsigned char)text[i]) * 16777619u;
+  h ^= (unsigned)(size * 16.f + 0.5f);
+  h ^= (unsigned)style * 16777619u;
+  return h & 255u;
+}
+
+static void web_span_width_clear(void) {
+  int i;
+  for (i = 0; i < 256; i++) {
+    WebSpanWidth *entry = web_span_widths[i];
+    while (entry) {
+      WebSpanWidth *next = entry->next;
+      free(entry->text);
+      free(entry);
+      entry = next;
+    }
+    web_span_widths[i] = NULL;
+  }
+  web_span_width_n = 0;
+}
+
+static int web_span_width_find(const char *text, int bytes, float size, int style,
+                               float *width) {
+  unsigned slot = web_span_hash(text, bytes, size, style);
+  WebSpanWidth *entry;
+  for (entry = web_span_widths[slot]; entry; entry = entry->next) {
+    if (entry->bytes == bytes && entry->size == size && entry->style == style &&
+        memcmp(entry->text, text, (size_t)bytes) == 0) {
+      *width = entry->width;
+      return 1;
+    }
+  }
+  return 0;
+}
+
+static void web_span_width_store(const char *text, int bytes, float size, int style,
+                                 float width) {
+  unsigned slot;
+  WebSpanWidth *entry;
+  if (web_span_width_n >= 2048)
+    web_span_width_clear();
+  entry = (WebSpanWidth *)calloc(1, sizeof *entry);
+  if (!entry)
+    return;
+  entry->text = (char *)malloc((size_t)bytes + 1);
+  if (!entry->text) {
+    free(entry);
+    return;
+  }
+  memcpy(entry->text, text, (size_t)bytes);
+  entry->text[bytes] = 0;
+  entry->bytes = bytes;
+  entry->size = size;
+  entry->style = style;
+  entry->width = width;
+  slot = web_span_hash(text, bytes, size, style);
+  entry->next = web_span_widths[slot];
+  web_span_widths[slot] = entry;
+  web_span_width_n++;
+}
+#endif
+
 float sk_font_measure_span(SkTextRange range, float font_px, int style) {
   if (!sk_text_valid(range)) return 0.f;
   const char *text = range.source ? range.source + range.start : NULL;
@@ -1203,10 +1550,15 @@ float sk_font_measure_span(SkTextRange range, float font_px, int style) {
   if (!text) return 0.f;
   if (font_px <= 0.f) font_px = 8.f;
 #ifdef __EMSCRIPTEN__
-  (void)bytes;
+  float cached;
+  if (bytes <= INT_MAX &&
+      web_span_width_find(text, (int)bytes, font_px, style, &cached))
+    return cached;
   WebTextLayout layout = web_text_layout(range, font_px, style);
   float width = layout.width;
   free(layout.runs);
+  if (bytes <= INT_MAX)
+    web_span_width_store(text, (int)bytes, font_px, style, width);
   return width;
 #else
   (void)bytes;
@@ -1334,7 +1686,7 @@ int sk_encode_png_to_file(const SkSurface *surface, const char *path) {
 
 float sk_font_measure_string_mono(const char *text, float font_px) {
 #ifdef __EMSCRIPTEN__
-  return sk_font_measure_string(text, font_px);
+  return text ? web_text_width(text, (int)strlen(text), font_px > 0.f ? font_px : 8.f, SK_TEXT_MONO, web_text_direction(text, (int)strlen(text)), 0, 0, 0) : 0.f;
 #else
   return text ? sk_native_text_measure(sk_text_range(text, strlen(text)), font_px, SK_TEXT_MONO) : 0.f;
 #endif
@@ -1558,13 +1910,84 @@ static float sw_rrclip_coverage(const SkCanvas *canvas, double px, double py) {
     double uy = py - rc->ty;
     double lx = rc->inv_a * ux + rc->inv_b * uy;
     double ly = -rc->inv_b * ux + rc->inv_a * uy;
-    float sdf = sw_rrect_sdf((float)lx, (float)ly, rc->x, rc->y, rc->w, rc->h,
-                             rc->radius);
+    float sdf;
+    /* Axis-aligned clips skip the SDF in the interior and far outside. */
+    if (rc->inv_b == 0. && rc->inv_a > 0. && rc->scale > 0.) {
+      float pad = 1.f / (float)rc->scale;
+      float x0 = rc->x, y0 = rc->y, x1 = rc->x + rc->w, y1 = rc->y + rc->h;
+      float r = rc->radius;
+      if ((float)lx < x0 - pad || (float)lx > x1 + pad || (float)ly < y0 - pad ||
+          (float)ly > y1 + pad)
+        return 0.f;
+      if (((float)lx > x0 + r && (float)lx < x1 - r && (float)ly > y0 + pad &&
+           (float)ly < y1 - pad) ||
+          ((float)ly > y0 + r && (float)ly < y1 - r && (float)lx > x0 + pad &&
+           (float)lx < x1 - pad))
+        continue;
+    }
+    sdf = sw_rrect_sdf((float)lx, (float)ly, rc->x, rc->y, rc->w, rc->h,
+                       rc->radius);
     cov *= sw_coverage_from_sdf((float)(sdf * rc->scale));
     if (!(cov > 0.f))
       return 0.f;
   }
   return cov;
+}
+
+static void sw_box_blur_h(const float *src, float *dst, int bw, int bh, int rad) {
+  int iy, ix;
+  for (iy = 0; iy < bh; iy++) {
+    const float *row = src + iy * bw;
+    float *out = dst + iy * bw;
+    float sum = 0.f;
+    int n = 0;
+    int right = rad < bw ? rad : bw - 1;
+    for (ix = 0; ix <= right; ix++) {
+      sum += row[ix];
+      n++;
+    }
+    out[0] = n ? sum / (float)n : 0.f;
+    for (ix = 1; ix < bw; ix++) {
+      int add = ix + rad;
+      int rem = ix - rad - 1;
+      if (add < bw) {
+        sum += row[add];
+        n++;
+      }
+      if (rem >= 0) {
+        sum -= row[rem];
+        n--;
+      }
+      out[ix] = n ? sum / (float)n : 0.f;
+    }
+  }
+}
+
+static void sw_box_blur_v(const float *src, float *dst, int bw, int bh, int rad) {
+  int ix, iy;
+  for (ix = 0; ix < bw; ix++) {
+    float sum = 0.f;
+    int n = 0;
+    int bottom = rad < bh ? rad : bh - 1;
+    for (iy = 0; iy <= bottom; iy++) {
+      sum += src[iy * bw + ix];
+      n++;
+    }
+    dst[ix] = n ? sum / (float)n : 0.f;
+    for (iy = 1; iy < bh; iy++) {
+      int add = iy + rad;
+      int rem = iy - rad - 1;
+      if (add < bh) {
+        sum += src[add * bw + ix];
+        n++;
+      }
+      if (rem >= 0) {
+        sum -= src[rem * bw + ix];
+        n--;
+      }
+      dst[iy * bw + ix] = n ? sum / (float)n : 0.f;
+    }
+  }
 }
 
 static void sw_emit_cov(SkCanvas *canvas, int x, int y, SkColor color, float cov) {
@@ -1648,8 +2071,22 @@ void sk_canvas_draw_rrect(SkCanvas *canvas, float x, float y, float w, float h,
   for (iy = y0; iy < y1; iy++) {
     for (ix = x0; ix < x1; ix++) {
       double lx, ly;
-      float sdf, cov;
+      float sdf, cov, pad, r;
       sw_device_to_local(canvas, ix + .5, iy + .5, &lx, &ly);
+      if (canvas->b == 0.f && canvas->a > 0.f && scale > 0.f) {
+        pad = 1.f / scale;
+        r = sw_clamp_radius(radius, w, h);
+        if ((float)lx < x - pad || (float)lx > x + w + pad || (float)ly < y - pad ||
+            (float)ly > y + h + pad)
+          continue;
+        if (((float)lx > x + r && (float)lx < x + w - r && (float)ly > y + pad &&
+             (float)ly < y + h - pad) ||
+            ((float)ly > y + r && (float)ly < y + h - r && (float)lx > x + pad &&
+             (float)lx < x + w - pad)) {
+          sw_emit_cov(canvas, ix, iy, paint->color, 1.f);
+          continue;
+        }
+      }
       sdf = sw_rrect_sdf((float)lx, (float)ly, x, y, w, h, radius);
       cov = sw_coverage_from_sdf(sdf * scale);
       sw_emit_cov(canvas, ix, iy, paint->color, cov);
@@ -1678,8 +2115,21 @@ void sk_canvas_stroke_rrect(SkCanvas *canvas, float x, float y, float w, float h
   for (iy = y0; iy < y1; iy++) {
     for (ix = x0; ix < x1; ix++) {
       double lx, ly;
-      float outer, inner, cov;
+      float outer, inner, cov, pad;
       sw_device_to_local(canvas, ix + .5, iy + .5, &lx, &ly);
+      if (canvas->b == 0.f && canvas->a > 0.f && scale > 0.f) {
+        pad = 1.f / scale;
+        if ((float)lx < x - pad || (float)lx > x + w + pad || (float)ly < y - pad ||
+            (float)ly > y + h + pad)
+          continue;
+        if ((float)lx > x + stroke + pad && (float)lx < x + w - stroke - pad &&
+            (float)ly > y + stroke + pad && (float)ly < y + h - stroke - pad &&
+            (((float)lx > x + stroke + inner_r &&
+              (float)lx < x + w - stroke - inner_r) ||
+             ((float)ly > y + stroke + inner_r &&
+              (float)ly < y + h - stroke - inner_r)))
+          continue;
+      }
       outer = sw_rrect_sdf((float)lx, (float)ly, x, y, w, h, radius);
       inner = sw_rrect_sdf((float)lx, (float)ly, x + stroke, y + stroke,
                            w - 2.f * stroke, h - 2.f * stroke, inner_r);
@@ -1688,6 +2138,108 @@ void sk_canvas_stroke_rrect(SkCanvas *canvas, float x, float y, float w, float h
       sw_emit_cov(canvas, ix, iy, paint->color, cov);
     }
   }
+}
+
+typedef struct SwShadowMask {
+  float w, h, radius, dx, dy, blur, scale, frac_x, frac_y;
+  int bw, bh, origin_x, origin_y;
+  float *cov;
+  struct SwShadowMask *next;
+} SwShadowMask;
+
+static SwShadowMask *sw_shadow_masks;
+static int sw_shadow_mask_n;
+
+static void sw_shadow_mask_clear(void) {
+  while (sw_shadow_masks) {
+    SwShadowMask *next = sw_shadow_masks->next;
+    free(sw_shadow_masks->cov);
+    free(sw_shadow_masks);
+    sw_shadow_masks = next;
+  }
+  sw_shadow_mask_n = 0;
+}
+
+static SwShadowMask *sw_shadow_mask_find(float w, float h, float radius, float dx,
+                                         float dy, float blur, float scale,
+                                         float frac_x, float frac_y) {
+  SwShadowMask *mask;
+  for (mask = sw_shadow_masks; mask; mask = mask->next) {
+    if (mask->w == w && mask->h == h && mask->radius == radius && mask->dx == dx &&
+        mask->dy == dy && mask->blur == blur && mask->scale == scale &&
+        mask->frac_x == frac_x && mask->frac_y == frac_y)
+      return mask;
+  }
+  return NULL;
+}
+
+static SwShadowMask *sw_shadow_mask_build(float frac_x, float frac_y, float w,
+                                          float h, float radius, float dx,
+                                          float dy, float blur, float scale,
+                                          int rad) {
+  SwShadowMask *entry;
+  float *tmp;
+  int ix, iy, pass, bw, bh, x0, y0, x1, y1;
+  float pad = (float)rad + 1.f;
+  float x = frac_x / scale;
+  float y = frac_y / scale;
+  double min_x = (double)scale * (double)(x + dx - pad);
+  double min_y = (double)scale * (double)(y + dy - pad);
+  double max_x = (double)scale * (double)(x + dx + w + pad);
+  double max_y = (double)scale * (double)(y + dy + h + pad);
+  x0 = sw_floor_int(min_x);
+  y0 = sw_floor_int(min_y);
+  x1 = sw_ceil_int(max_x);
+  y1 = sw_ceil_int(max_y);
+  bw = x1 - x0;
+  bh = y1 - y0;
+  if (bw < 1 || bh < 1)
+    return NULL;
+  if (sw_shadow_mask_n >= 16)
+    sw_shadow_mask_clear();
+  entry = (SwShadowMask *)calloc(1, sizeof *entry);
+  tmp = (float *)calloc((size_t)bw * (size_t)bh, sizeof(float));
+  if (!entry || !tmp) {
+    free(entry);
+    free(tmp);
+    return NULL;
+  }
+  entry->cov = (float *)calloc((size_t)bw * (size_t)bh, sizeof(float));
+  if (!entry->cov) {
+    free(tmp);
+    free(entry);
+    return NULL;
+  }
+  for (iy = 0; iy < bh; iy++) {
+    for (ix = 0; ix < bw; ix++) {
+      double lx = ((double)(x0 + ix) + .5) / (double)scale;
+      double ly = ((double)(y0 + iy) + .5) / (double)scale;
+      float sdf = sw_rrect_sdf((float)lx - dx, (float)ly - dy, x, y, w, h, radius);
+      entry->cov[iy * bw + ix] = sw_coverage_from_sdf(sdf * scale);
+    }
+  }
+  for (pass = 0; pass < 3 && rad > 0; pass++) {
+    sw_box_blur_h(entry->cov, tmp, bw, bh, rad);
+    sw_box_blur_v(tmp, entry->cov, bw, bh, rad);
+  }
+  free(tmp);
+  entry->w = w;
+  entry->h = h;
+  entry->radius = radius;
+  entry->dx = dx;
+  entry->dy = dy;
+  entry->blur = blur;
+  entry->scale = scale;
+  entry->frac_x = frac_x;
+  entry->frac_y = frac_y;
+  entry->bw = bw;
+  entry->bh = bh;
+  entry->origin_x = x0;
+  entry->origin_y = y0;
+  entry->next = sw_shadow_masks;
+  sw_shadow_masks = entry;
+  sw_shadow_mask_n++;
+  return entry;
 }
 
 void sk_canvas_draw_rrect_shadow(SkCanvas *canvas, float x, float y, float w,
@@ -1704,6 +2256,72 @@ void sk_canvas_draw_rrect_shadow(SkCanvas *canvas, float x, float y, float w,
     rad = 0;
   if (rad > 32)
     rad = 32;
+  /* Reuse a blurred mask when the canvas is an untranslated scale. */
+  if (canvas && canvas->surface && canvas->b == 0.f && canvas->a > 0.f &&
+      canvas->tx == 0.f && canvas->ty == 0.f) {
+    float scale = canvas->a;
+    double dev_x = (double)scale * (double)x;
+    double dev_y = (double)scale * (double)y;
+    int base_x = sw_floor_int(dev_x);
+    int base_y = sw_floor_int(dev_y);
+    float frac_x = (float)(dev_x - (double)base_x);
+    float frac_y = (float)(dev_y - (double)base_y);
+    SwShadowMask *cached;
+    if (!sw_geom_bounds(canvas, x + dx, y + dy, w, h, (float)rad + 1.f, &x0, &y0,
+                        &x1, &y1))
+      return;
+    if (!canvas->surface->gpu)
+      cpu_paint_ops++;
+    cached = sw_shadow_mask_find(w, h, radius, dx, dy, blur, scale, frac_x, frac_y);
+    if (!cached)
+      cached = sw_shadow_mask_build(frac_x, frac_y, w, h, radius, dx, dy, blur,
+                                    scale, rad);
+    if (cached) {
+      int ox = base_x + cached->origin_x;
+      int oy = base_y + cached->origin_y;
+      int fast = canvas->rclip_n == 0 && canvas->rrclip_n == 0 &&
+                 !canvas->surface->gpu;
+      for (iy = 0; iy < cached->bh; iy++) {
+        int py = oy + iy;
+        if (py < canvas->clip_y0 || py >= canvas->clip_y1 || py < 0 ||
+            py >= canvas->surface->height)
+          continue;
+        for (ix = 0; ix < cached->bw; ix++) {
+          float cov = cached->cov[iy * cached->bw + ix];
+          int px = ox + ix;
+          SkColor ink = color;
+          if (!(cov > 0.f) || px < canvas->clip_x0 || px >= canvas->clip_x1 ||
+              px < 0 || px >= canvas->surface->width)
+            continue;
+          if (fast) {
+            uint8_t *p;
+            uint8_t ia;
+            if (cov < 1.f)
+              ink.a = (uint8_t)(ink.a * cov + 0.5f);
+            if (ink.a == 0)
+              continue;
+            p = canvas->surface->pixels +
+                ((size_t)py * (size_t)canvas->surface->width + (size_t)px) * 4;
+            if (ink.a == 255) {
+              p[0] = ink.r;
+              p[1] = ink.g;
+              p[2] = ink.b;
+              p[3] = 255;
+            } else {
+              ia = (uint8_t)(255 - ink.a);
+              p[0] = (uint8_t)((ink.r * ink.a + p[0] * ia) / 255);
+              p[1] = (uint8_t)((ink.g * ink.a + p[1] * ia) / 255);
+              p[2] = (uint8_t)((ink.b * ink.a + p[2] * ia) / 255);
+              p[3] = (uint8_t)(ink.a + (p[3] * ia) / 255);
+            }
+          } else {
+            sw_emit_cov(canvas, px, py, color, cov);
+          }
+        }
+      }
+      return;
+    }
+  }
   if (!sw_geom_bounds(canvas, x + dx, y + dy, w, h, (float)rad + 1.f, &x0, &y0,
                       &x1, &y1))
     return;
@@ -1731,34 +2349,8 @@ void sk_canvas_draw_rrect_shadow(SkCanvas *canvas, float x, float y, float w,
     }
   }
   for (pass = 0; pass < 3 && rad > 0; pass++) {
-    for (iy = 0; iy < bh; iy++) {
-      for (ix = 0; ix < bw; ix++) {
-        float sum = 0.f;
-        int n = 0, k;
-        for (k = -rad; k <= rad; k++) {
-          int sx = ix + k;
-          if (sx < 0 || sx >= bw)
-            continue;
-          sum += mask[iy * bw + sx];
-          n++;
-        }
-        tmp[iy * bw + ix] = n ? sum / (float)n : 0.f;
-      }
-    }
-    for (iy = 0; iy < bh; iy++) {
-      for (ix = 0; ix < bw; ix++) {
-        float sum = 0.f;
-        int n = 0, k;
-        for (k = -rad; k <= rad; k++) {
-          int sy = iy + k;
-          if (sy < 0 || sy >= bh)
-            continue;
-          sum += tmp[sy * bw + ix];
-          n++;
-        }
-        mask[iy * bw + ix] = n ? sum / (float)n : 0.f;
-      }
-    }
+    sw_box_blur_h(mask, tmp, bw, bh, rad);
+    sw_box_blur_v(tmp, mask, bw, bh, rad);
   }
   for (iy = 0; iy < bh; iy++) {
     for (ix = 0; ix < bw; ix++)
@@ -1791,7 +2383,22 @@ void sk_canvas_draw_rrect_linear(SkCanvas *canvas, float x, float y, float w,
       float sdf, cov, t;
       SkColor color;
       sw_device_to_local(canvas, ix + .5, iy + .5, &lx, &ly);
-      sdf = sw_rrect_sdf((float)lx, (float)ly, x, y, w, h, radius);
+      if (radius >= 0.5f && canvas->b == 0.f && canvas->a > 0.f && scale > 0.f) {
+        float pad = 1.f / scale;
+        float r = sw_clamp_radius(radius, w, h);
+        if ((float)lx < x - pad || (float)lx > x + w + pad || (float)ly < y - pad ||
+            (float)ly > y + h + pad)
+          continue;
+        if (((float)lx > x + r && (float)lx < x + w - r && (float)ly > y + pad &&
+             (float)ly < y + h - pad) ||
+            ((float)ly > y + r && (float)ly < y + h - r && (float)lx > x + pad &&
+             (float)lx < x + w - pad))
+          sdf = -1.f;
+        else
+          sdf = sw_rrect_sdf((float)lx, (float)ly, x, y, w, h, radius);
+      } else {
+        sdf = sw_rrect_sdf((float)lx, (float)ly, x, y, w, h, radius);
+      }
       cov = radius >= 0.5f ? sw_coverage_from_sdf(sdf * scale)
                            : (((float)lx >= x && (float)lx < x + w &&
                                (float)ly >= y && (float)ly < y + h)

@@ -546,7 +546,7 @@ Use `View.richText` to display one paragraph.
 The native renderers use one HarfBuzz shaper for proportional text.
 Pinned Noto fonts supply fallback for Arabic, Devanagari, Thai, and Simplified Chinese.
 Proportional text uses pinned Inter Variable glyph outlines.
-Editor cells and native monospace spans use pinned DejaVu Sans Mono glyph outlines.
+Editor cells and monospace spans use pinned DejaVu Sans Mono glyph outlines.
 
 Container constructors take one `List[View]` for their children.
 Do not mount one View in two parents.

@@ -2110,11 +2110,12 @@ async function checkShaping(browserType, url, mobile) {
         document.fonts.load('24px "Arabic context"', 'مر'),
         document.fonts.load('24px "Scuzz thai"', 'สวัสดี'),
         document.fonts.load('24px "Scuzz sc"', '中文'),
+        document.fonts.load('24px "Scuzz mono"', '0'),
       ]);
       await document.fonts.ready;
     });
     await page.waitForFunction(paints => [...document.fonts].filter(face => face.family.includes('Scuzz ') || face.family.includes('Arabic context')).every(face => face.status === 'loaded') && !Module.ccall('sz_web_needs_paint', 'number', [], []) && Module.ccall('sz_web_paints', 'number', [], []) > paints, paintsBeforeFonts);
-    assert.equal(fontRequests.size, 5, 'load the five pinned fonts');
+    assert.equal(fontRequests.size, 6, 'load the six pinned fonts');
     assert.equal(await initialField.getAttribute('id'), identity, 'font loading keeps field identity');
     assert(await initialField.evaluate(node => node === document.activeElement && node.selectionStart === 1 && node.selectionEnd === 1), 'font loading keeps focus and selection');
     assert.equal(await initialField.inputValue(), 'אב', 'font loading keeps source state');
@@ -3705,7 +3706,7 @@ async function main() {
       response.end(fs.readFileSync(stamp));
       return;
     }
-    if (!['index.html', 'app.js', 'app.wasm', 'fonts/fonts.css'].includes(relative) && !/^fonts\/(latin|arabic|devanagari|thai|sc)-[0-9a-f]{16}\.ttf$/.test(relative)) { response.writeHead(404).end(); return; }
+    if (!['index.html', 'app.js', 'app.wasm', 'fonts/fonts.css'].includes(relative) && !/^fonts\/(latin|mono|arabic|devanagari|thai|sc)-[0-9a-f]{16}\.ttf$/.test(relative)) { response.writeHead(404).end(); return; }
     if (!fs.existsSync(path.join(directory, relative))) { response.writeHead(404).end(); return; }
     response.setHeader('Content-Type', relative.endsWith('.wasm') ? 'application/wasm' : relative.endsWith('.js') ? 'text/javascript' : relative.endsWith('.css') ? 'text/css' : relative.endsWith('.ttf') ? 'font/ttf' : 'text/html');
     response.end(fs.readFileSync(path.join(directory, relative)));
