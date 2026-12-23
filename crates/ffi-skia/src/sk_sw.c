@@ -704,10 +704,10 @@ EM_JS(float, web_text_width, (const char *text, int bytes, float size, int style
     const cp = point.codePointAt(0);
     return !(cp >= 0x202a && cp <= 0x202e || cp >= 0x2066 && cp <= 0x2069);
   }).join("");
-  /* CGJ keeps edge joiners in the browser shaping run under an override. */
+  /* Arabic letter mark keeps edge joiners in the browser shaping run under an override. */
   Module.scuzzShapingSource ||= (source, rtl, joins) => {
     const clean = Module.scuzzRunSource(source);
-    const fence = joins || clean.includes("\u200d") ? "\u034f" : "";
+    const fence = joins || clean.includes("\u200d") ? "\u061c" : "";
     const wrap = text => "\u202e" + fence + text + fence + "\u202c";
     if (rtl) return wrap(((joins & 1) ? "\u200d" : "") + clean + ((joins & 2) ? "\u200d" : ""));
     const segmenter = Module.scuzzSegmenter || (Module.scuzzSegmenter = new Intl.Segmenter('und', {granularity: 'grapheme'}));
@@ -728,10 +728,12 @@ EM_JS(float, web_text_width, (const char *text, int bytes, float size, int style
 
 EM_JS(void, web_text_pixels, (const char *text, float size, float ca, float cb, float ox, float oy, int style, int width, int height, float x, float y, uint8_t *pixels, int rtl, int force, int joins, int arabic), {
   const scale = Module.scuzzTextScale || 1;
-  const canvas = Module.scuzzTextCanvas;
+  /* Keep a default paint canvas. Measure creates scuzzTextCanvas with willReadFrequently.
+   * WebKit changes Arabic coverage when that flag is set. */
+  const canvas = Module.scuzzPaintCanvas || (Module.scuzzPaintCanvas = document.createElement('canvas'));
   canvas.width = width;
   canvas.height = height;
-  const context = canvas.getContext('2d', {willReadFrequently: true});
+  const context = canvas.getContext('2d');
   context.direction = rtl ? 'rtl' : 'ltr'; context.textAlign = 'left';
   context.font = ((style & 2) ? "italic " : "") + ((style & 1) ? "bold " : "") + size / scale + 'px ' + (arabic ? '"Arabic context"' : Module.scuzzFontStack);
   context.fillStyle = '#ffffff';
@@ -1073,13 +1075,26 @@ EM_JS(void, web_text_positions, (const char *text, int bytes, float size, int st
     Object.assign(probe.style, {position: 'fixed', left: '0', top: '0', visibility: 'hidden', whiteSpace: 'pre', pointerEvents: 'none', unicodeBidi: 'bidi-override'});
     document.body.append(probe);
   }
-  probe.style.font = ((style & 2) ? "italic " : "") + ((style & 1) ? "bold " : "") + size / scale + 'px ' + (arabic ? '"Arabic context"' : Module.scuzzFontStack); probe.dir = rtl ? "rtl" : "ltr"; probe.textContent = ((joins & 1) ? "\u200d" : "") + Module.scuzzRunSource(source) + ((joins & 2) ? "\u200d" : "");
+  const font = ((style & 2) ? "italic " : "") + ((style & 1) ? "bold " : "") + size / scale + 'px ' + (arabic ? '"Arabic context"' : Module.scuzzFontStack);
+  const runText = ((joins & 1) ? "\u200d" : "") + Module.scuzzRunSource(source) + ((joins & 2) ? "\u200d" : "");
+  probe.style.font = font; probe.dir = rtl ? "rtl" : "ltr"; probe.textContent = runText;
   const bounds = probe.getBoundingClientRect(), origin = bounds.left;
-  const factor = bounds.width > 0 ? advance / bounds.width : 1;
   const range = document.createRange(), node = probe.firstChild;
+  /* WebKit Range carets snap to integers. Canvas measure keeps fractions.
+   * Arabic joining still needs Range so a prefix keeps the run context. */
+  const useMeasure = !arabic && !joins;
+  const measure = Module.scuzzTextCanvas || (Module.scuzzTextCanvas = document.createElement('canvas'));
+  const context = measure.getContext('2d');
+  context.font = font; context.direction = rtl ? 'rtl' : 'ltr';
+  const full = useMeasure ? context.measureText(runText).width : bounds.width;
+  const factor = full > 0 ? advance / full : 1;
   const caret = unit => {
     if (unit === ((joins & 1) ? 1 : 0)) return rtl ? advance : 0;
-    if (unit === node.length - ((joins & 2) ? 1 : 0)) return rtl ? 0 : advance;
+    if (unit === runText.length - ((joins & 2) ? 1 : 0)) return rtl ? 0 : advance;
+    if (useMeasure) {
+      const prefix = context.measureText(runText.slice(0, unit)).width;
+      return (rtl ? full - prefix : prefix) * factor;
+    }
     range.setStart(node, unit); range.collapse(true);
     return (range.getBoundingClientRect().left - origin) * factor;
   };
@@ -1089,7 +1104,7 @@ EM_JS(void, web_text_positions, (const char *text, int bytes, float size, int st
   for (const {segment} of segmenter.segment(source)) {
     const display = Module.scuzzRunSource(segment);
     let a = last, b = last;
-    if (node && display.length) {
+    if (runText && display.length) {
       a = caret(unit);
       unit += display.length;
       b = caret(unit);

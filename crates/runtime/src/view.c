@@ -7385,10 +7385,10 @@ static void paint_rich_fragment(SkTextRange context, int start, int end,
     SzView *root = paint->view;
     while (root->parent) root = root->parent;
     float context_width = sk_font_measure_span(context, font, style);
-    /* Keep one glyph and underline mask at each pixel boundary. */
-    float left = x - context_x <= .001f ? 0.f : roundf(paint->x + x);
+    /* Keep one span on each pixel. Use the pixel that contains the edge. */
+    float left = x - context_x <= .001f ? 0.f : floorf(paint->x + x);
     float right = x + width - context_x >= context_width - .001f ?
-      root->viewport_w : roundf(paint->x + x + width);
+      root->viewport_w : floorf(paint->x + x + width);
     sk_canvas_save(paint->canvas);
     sk_canvas_clip_rect(paint->canvas, left, 0.f, fmaxf(0.f, right - left), root->viewport_h);
     sk_canvas_draw_span(paint->canvas, context, paint->x + context_x, paint->y + baseline, p, style);

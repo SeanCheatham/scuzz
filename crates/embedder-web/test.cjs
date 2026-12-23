@@ -1895,7 +1895,7 @@ async function checkShapingFontChanges(page, browserType, mobile, joining = fals
     assert(result.delta <= 2, source + ': ' + JSON.stringify(result));
     assert(result.geometry.every(delta => delta < 1), source + ': ' + JSON.stringify(result));
     if (joining && ellipsis) {
-      assert(source.endsWith('ر') ? result.end === 1 : result.end >= 2, JSON.stringify(result));
+      assert(source.endsWith('ر') ? result.end === 3 : result.end >= 2, JSON.stringify(result));
       assert(result.end < source.length, source);
     }
     assert.equal(result.rows, wrapped ? 2 : 1, source);
@@ -1920,7 +1920,7 @@ async function checkShapingParagraphs(page, browserType, mobile) {
     ['\u2067WWWWWW ABCDEF אב\u2069', true, false], ['\u202eWWWWWW ABCDEF אב\u202c', true, true],
     ['שלום 12: AB אב!', true, false], ['WWWWWW 12 אב AB!', false, false],
     ['WWWWWW AB\u202aCD\u202cEF אב', false, false],
-    ['WWWWWW אב[ אבגדה ] AB', false, false, [['אבגדה ]', 'rtl'], [' AB', 'ltr']]],
+    ['WWWWWW אב[ אבגדה ] AB', false, false, [['אב[ אבגדה ]', 'rtl']]],
     ['שלום עולם ארוך מאוד', true, false, null, true],
     ['אבגדהוזחטיכלמנסע סוף', true, false, null, true]
   ];
@@ -2071,7 +2071,7 @@ async function checkShaping(browserType, url, mobile) {
       await document.fonts.ready;
     });
     await page.waitForFunction(paints => [...document.fonts].filter(face => face.family.includes('Scuzz ') || face.family.includes('Arabic context')).every(face => face.status === 'loaded') && !Module.ccall('sz_web_needs_paint', 'number', [], []) && Module.ccall('sz_web_paints', 'number', [], []) > paints, paintsBeforeFonts);
-    assert.equal(fontRequests.size, 4, 'load the four pinned fonts');
+    assert.equal(fontRequests.size, 5, 'load the five pinned fonts');
     assert.equal(await initialField.getAttribute('id'), identity, 'font loading keeps field identity');
     assert(await initialField.evaluate(node => node === document.activeElement && node.selectionStart === 1 && node.selectionEnd === 1), 'font loading keeps focus and selection');
     assert.equal(await initialField.inputValue(), 'אב', 'font loading keeps source state');
@@ -2087,7 +2087,7 @@ async function checkShaping(browserType, url, mobile) {
         const actual = Module.canvas.getContext('2d').getImageData(left, top, width, height).data;
         const background = Module.canvas.getContext('2d').getImageData(Module.canvas.width - 2, 2, 1, 1).data;
         const reference = document.createElement('canvas'); reference.width = width; reference.height = height;
-        const ctx = reference.getContext('2d', {willReadFrequently: true});
+        const ctx = reference.getContext('2d');
         const scale = Module.webFrame.scale; ctx.setTransform(scale, 0, 0, scale, 0, 0);
         ctx.fillStyle = '#ffffff'; ctx.font = line.font / scale + 'px ' + Module.scuzzFontStack; ctx.textAlign = 'left';
         let x = line.x - left;
@@ -2142,7 +2142,7 @@ async function checkShaping(browserType, url, mobile) {
         for (let p = 0; p < width * height; p++) {
           const at = left + p % width;
           // Use device-pixel paint bounds. Source boxes can have fractional widths.
-          const line = lines.find(line => at >= Math.round(line.x) && at < Math.round(line.x + line.width)) || (at < x ? lines.at(-1) : lines[0]);
+          const line = lines.find(line => at >= Math.floor(line.x) && at < Math.floor(line.x + line.width)) || (at < x ? lines.at(-1) : lines[0]);
           const ink = [(line.ink >>> 16) & 255, (line.ink >>> 8) & 255, line.ink & 255];
           for (let channel = 0; channel < 3; channel++) {
             const expected = Math.floor((ink[channel] * mask[p * 4 + 3] + background[channel] * (255 - mask[p * 4 + 3])) / 255);
@@ -3659,7 +3659,7 @@ async function main() {
       response.end(fs.readFileSync(stamp));
       return;
     }
-    if (!['index.html', 'app.js', 'app.wasm', 'fonts/fonts.css'].includes(relative) && !/^fonts\/(arabic|devanagari|thai|sc)-[0-9a-f]{16}\.ttf$/.test(relative)) { response.writeHead(404).end(); return; }
+    if (!['index.html', 'app.js', 'app.wasm', 'fonts/fonts.css'].includes(relative) && !/^fonts\/(latin|arabic|devanagari|thai|sc)-[0-9a-f]{16}\.ttf$/.test(relative)) { response.writeHead(404).end(); return; }
     if (!fs.existsSync(path.join(directory, relative))) { response.writeHead(404).end(); return; }
     response.setHeader('Content-Type', relative.endsWith('.wasm') ? 'application/wasm' : relative.endsWith('.js') ? 'text/javascript' : relative.endsWith('.css') ? 'text/css' : relative.endsWith('.ttf') ? 'font/ttf' : 'text/html');
     response.end(fs.readFileSync(path.join(directory, relative)));

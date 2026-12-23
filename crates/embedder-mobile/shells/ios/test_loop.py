@@ -87,7 +87,8 @@ try:
                     '    _ = Signal.set(count, Signal.get(count) + 1)\n'
                     '    _ = Signal.set(status, "Done")\n  } yield ()\n\n' + original)
         original = original.replace('    label =', '    status = Signal.make("Ready")\n    release = Signal.make(false)\n    label =').replace(
-            'View.text(Text.value())', 'View.text(Text.value()), View.bindText(status), View.button("Wait", _ => slow(count, status, release)), View.button("Release", _ => Signal.set(release, true))')
+            'View.heading(2, View.text(Text.value())), View.bindText(label)',
+            'View.heading(2, View.text(Text.value())), View.bindText(label), View.bindText(status), View.button("Wait", _ => slow(count, status, release)), View.button("Release", _ => Signal.set(release, true))')
         source.write_text(original)
         proc, lines, thread = start(app)
         def sessionUp():
