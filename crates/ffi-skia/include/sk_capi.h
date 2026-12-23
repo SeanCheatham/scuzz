@@ -17,6 +17,7 @@ typedef struct SkSurface SkSurface;
 typedef struct SkCanvas SkCanvas;
 typedef struct SkPaint SkPaint;
 typedef struct SkImage SkImage;
+typedef struct SkPath SkPath;
 
 typedef struct SkColor {
   uint8_t r, g, b, a;
@@ -54,6 +55,20 @@ void sk_canvas_draw_image(SkCanvas *canvas, const SkImage *image, float x,
 void sk_canvas_clear(SkCanvas *canvas, SkColor color);
 void sk_canvas_draw_rect(SkCanvas *canvas, float x, float y, float w, float h,
                          const SkPaint *paint);
+/* Anti-aliased fill. Radius clamps to half the shorter side. */
+void sk_canvas_draw_rrect(SkCanvas *canvas, float x, float y, float w, float h,
+                          float radius, const SkPaint *paint);
+/* Anti-aliased stroke. The stroke stays inside the rounded rect. */
+void sk_canvas_stroke_rrect(SkCanvas *canvas, float x, float y, float w, float h,
+                            float radius, float stroke, const SkPaint *paint);
+/* Soft shadow. Offset and blur stay deterministic on Headless. */
+void sk_canvas_draw_rrect_shadow(SkCanvas *canvas, float x, float y, float w,
+                                 float h, float radius, float dx, float dy,
+                                 float blur, SkColor color);
+/* Linear gradient fill from (x0, y0) to (x1, y1). */
+void sk_canvas_draw_rrect_linear(SkCanvas *canvas, float x, float y, float w,
+                                 float h, float radius, float x0, float y0,
+                                 float x1, float y1, SkColor c0, SkColor c1);
 /* Baseline-left text. Uses paint text size (default 8). */
 void sk_canvas_draw_string(SkCanvas *canvas, const char *text, float x, float y,
                            const SkPaint *paint);
@@ -70,6 +85,22 @@ int sk_canvas_scale(SkCanvas *canvas, float factor, float pivot_x, float pivot_y
 int sk_canvas_rotate(SkCanvas *canvas, float degrees, float pivot_x, float pivot_y);
 /* Intersect the current clip with this rect. */
 void sk_canvas_clip_rect(SkCanvas *canvas, float x, float y, float w, float h);
+/* Intersect the current clip with this rounded rect. */
+void sk_canvas_clip_rrect(SkCanvas *canvas, float x, float y, float w, float h,
+                          float radius);
+
+SkPath *sk_path_new(void);
+void sk_path_delete(SkPath *path);
+void sk_path_move_to(SkPath *path, float x, float y);
+void sk_path_line_to(SkPath *path, float x, float y);
+void sk_path_quad_to(SkPath *path, float cx, float cy, float x, float y);
+void sk_path_cubic_to(SkPath *path, float c1x, float c1y, float c2x, float c2y,
+                      float x, float y);
+void sk_path_close(SkPath *path);
+void sk_canvas_draw_path(SkCanvas *canvas, const SkPath *path,
+                         const SkPaint *paint);
+void sk_canvas_stroke_path(SkCanvas *canvas, const SkPath *path, float stroke,
+                           const SkPaint *paint);
 
 SkPaint *sk_paint_new(void);
 void sk_paint_delete(SkPaint *paint);
@@ -77,7 +108,14 @@ void sk_paint_set_color(SkPaint *paint, SkColor color);
 void sk_paint_set_text_size(SkPaint *paint, float size);
 float sk_paint_get_text_size(const SkPaint *paint);
 
-enum { SK_TEXT_BOLD = 1, SK_TEXT_ITALIC = 2, SK_TEXT_MONO = 4, SK_TEXT_UNDERLINE = 8 };
+enum {
+  SK_TEXT_BOLD = 1,
+  SK_TEXT_ITALIC = 2,
+  SK_TEXT_MONO = 4,
+  SK_TEXT_UNDERLINE = 8,
+  SK_TEXT_MEDIUM = 16,
+  SK_TEXT_SEMIBOLD = 32
+};
 /* Store positions for the selected bytes. Allocate end - start + 1 entries. */
 void sk_font_text_positions(SkTextRange text, float font_px, int style, float *leading, float *trailing);
 /* Mark source byte offsets at shaped cluster boundaries. Allocate bytes + 1. */

@@ -5,7 +5,7 @@ description = "Studio Index Book: Tasks is the list. Kit demos sit in Preference
 
 [ui]
 default_runtime = "desktop"
-headless_size = [400, 560]
+headless_size = [720, 800]
 headless_scale = 1.0
 tap_button = 0
 

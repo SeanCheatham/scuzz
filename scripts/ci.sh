@@ -85,8 +85,8 @@ Slices (same names as ci.yml where one step maps to one slice):
   fixedpoint      LLVM IR fixed-point
   kernel          ./scripts/ci-kernel.sh
   package         release tarball + install smoke
-  ui              headless counter/studio/os/editor + fuzz --iterations 0
-  ui-test         corpus-only fuzz for counter/studio/editor
+  ui              headless counter/studio/os + fuzz --iterations 0
+  ui-test         corpus-only fuzz for counter/studio
   gpu             GPU presenter (needs xvfb)
   differential    skia vs sk_sw vs gpu dumps (needs xvfb)
   fuzz            ./scripts/ci-fuzz.sh
@@ -309,7 +309,7 @@ slice_asan() {
     nm "$ar_path" | grep '__asan_' >/dev/null
   done
   local pkg slug
-  for pkg in examples/counter examples/ide-mobile examples/studio examples/os; do
+  for pkg in examples/counter examples/studio examples/os; do
     slug="${pkg#examples/}"
     if ! "$SCUZZ" fuzz --asan --iterations 0 "$pkg" | tee "/tmp/scuzz-ui-asan-$slug.log"; then
       echo "$pkg: ASan corpus replay failed" >&2
@@ -325,7 +325,7 @@ slice_asan() {
   python3 - <<'PY_UI_ASAN_FUZZ'
 import json
 from pathlib import Path
-for pkg in ("counter", "ide-mobile", "studio", "os"):
+for pkg in ("counter", "studio", "os"):
     summary = json.loads(Path(f"examples/{pkg}/build/fuzz/summary.json").read_text())
     assert summary["v"] == 1 and summary["kind"] == "fuzz", summary
     assert summary["status"] == "passed" and summary["fuzz"]["ok"] is True, summary
@@ -1085,54 +1085,12 @@ if sys.platform != "darwin":
     for source in expected_licenses:
         assert (macos_licenses / source.name).read_bytes() == source.read_bytes()
 print('Native package: font and text shaper licenses pass', flush=True)
-out = root / "build/ide-host"
-out.mkdir(parents=True, exist_ok=True)
-inject = out / "inject.json"
-inject.write_text(json.dumps({"v": 1, "kind": "inject", "events": [
-    {"op": "tap", "id": "choicechip:Session"},
-    {"op": "text", "i": 0, "value": "Increase the counter"},
-    {"op": "text", "i": 1, "value": "src/Main.scuzz"},
-    {"op": "tap", "id": "choicechip:Review"},
-    {"op": "tap", "id": "button:Start"}]}))
-env = dict(os.environ, SCUZZ_UI_SCRIPT=str(inject))
-with (out / "host.log").open("w") as log:
-    proc = subprocess.Popen([str(prefix / "bin/scuzz"), "ide", "--target", "headless",
-                             "--out-dir", str(out)], cwd=root, env=env,
-                            stdout=log, stderr=subprocess.STDOUT)
-    try:
-        deadline = time.monotonic() + 180
-        while time.monotonic() < deadline:
-            assert proc.poll() is None, (out / "host.log").read_text()
-            request = root / "build/ide/request.json"
-            debug = out / "debug.json"
-            if request.exists() and debug.exists():
-                ui = json.loads(debug.read_text())
-                if any(v.get("label", "").startswith("Ready cards:")
-                       for v in ui.get("taps", [])) or any(
-                       v.get("value", "").startswith("Ready cards:")
-                       for v in ui.get("signals", []) if v.get("type") == "str"):
-                    break
-            time.sleep(0.1)
-        else:
-            raise AssertionError("SDK review preparation does not finish")
-        expected = hashlib.sha256((home / "bin/scuzz").read_bytes()).hexdigest()
-        assert json.loads(request.read_text())["compiler"] == expected
-        assert (home / "ui-host/build/ui-host").is_file()
-    finally:
-        (out / "inject.json").write_text(json.dumps({"v": 1, "kind": "inject",
-                                                      "events": [{"op": "quit"}]}))
-        try:
-            proc.wait(timeout=20)
-        except subprocess.TimeoutExpired:
-            proc.terminate()
-            proc.wait(timeout=20)
 PY
     scuzz run examples/hello | tee /tmp/rel-hello.out
     grep -q "Hello, Scuzz!" /tmp/rel-hello.out
     grep -q "ready." /tmp/rel-hello.out
     scuzz run --out-dir /tmp/scuzz-rel-cli examples/cli | tee /tmp/rel-cli.out
     grep -q "cli-ok" /tmp/rel-cli.out
-    scuzz check "$prefix/share/scuzz/ide"
   )
 }
 
@@ -1220,13 +1178,11 @@ PY_MOTION
   "$SCUZZ" run --target headless --exec "" examples/studio
   test -f examples/studio/build/snapshot.png
   "$SCUZZ" fuzz --iterations 0 examples/studio
-  "$SCUZZ" run --target headless --exec "" examples/ide-mobile
-  test -f examples/ide-mobile/build/snapshot.png
-  "$SCUZZ" fuzz --iterations 0 examples/ide-mobile
   "$SCUZZ" check examples/repair
   "$SCUZZ" check examples/os
   "$SCUZZ" run --target headless --exec "" examples/os
   test -f examples/os/build/snapshot.png
+  SCUZZ_OS_TOOL_PROOF=1 "$SCUZZ" run --target headless examples/os
   "$SCUZZ" fuzz --iterations 0 examples/os
   "$SCUZZ" check examples/layout
   "$SCUZZ" fuzz --iterations 16 examples/layout
@@ -1322,262 +1278,14 @@ b = d["coverage"]["branches"]
 assert b["total"] > 0 and b["reached"] > 0
 assert all("location" in r and "reached" in r for r in b["regions"])
 PY
-  # The editor seeds scuzz.toml and src/ into the CWD at boot.
-  # Run it from a scratch dir so the worktree root stays clean. SCUZZ_HOME
-  # keeps crates/ anchored at the checkout from that CWD.
-  mkdir -p scratchpad/editor
-  (cd scratchpad/editor && SCUZZ_HOME="$ROOT" "$SCUZZ" run --target headless --exec "" "$ROOT/examples/editor")
-  test -f examples/editor/build/snapshot.png
-  python3 - <<'PY'
-import json
-import os
-from pathlib import Path
-import subprocess
-
-repo = Path.cwd()
-root = repo / "scratchpad/editor"
-script = root / "layout.json"
-dump = root / "layout-dump.json"
-script.write_text(json.dumps({"v": 1, "kind": "inject", "events": [
-    {"op": "tap", "id": "choicechip:Session"},
-    {"op": "xy", "x": 200, "y": 350},
-    {"op": "key", "key": "x", "text": "scope"}]}))
-env = dict(os.environ, SCUZZ_HOME=str(repo), SCUZZ_UI_RUNTIME="headless",
-           SCUZZ_UI_WIDTH="960", SCUZZ_UI_HEIGHT="560", SCUZZ_UI_SCALE="1",
-           SCUZZ_LIVE_FRAMES="2", SCUZZ_UI_SCRIPT=str(script),
-           SCUZZ_UI_DEBUG_DUMP=str(dump))
-subprocess.run([str(repo / "examples/editor/build/editor")], cwd=root,
-               env=env, check=True, timeout=30)
-ui = json.loads(dump.read_text())
-assert ui["fields"][1]["value"].endswith("scope"), "source scope field is clipped"
-PY
-  (cd scratchpad/editor && SCUZZ_HOME="$ROOT" "$SCUZZ" fuzz --iterations 0 "$ROOT/examples/editor")
-  # Live in-memory review: the editor diffs an edited buffer against disk on
-  # the evaluator, with no git and no native build of the target package.
-  rm -rf scratchpad/review scratchpad/shared
-  mkdir -p scratchpad/review
-  cp -R examples/counter/. scratchpad/review/
-  cp -R examples/shared scratchpad/shared
-  rm -rf scratchpad/review/build scratchpad/shared/build
-  python3 - <<'PY'
-import json
-src = open("scratchpad/review/src/Main.scuzz").read()
-i = src.index('"Counter"') + len('"Counter')
-ops = {"v": 1, "kind": "inject", "events": [
-    {"op": "tap", "id": "choicechip:Code"},
-    {"op": "caret", "offset": i},
-    {"op": "type", "value": " app"},
-    {"op": "tap", "id": "choicechip:Review"}, {"op": "tap", "id": "choicechip:More evidence"},
-    {"op": "tap", "id": "outlined:Compare buffers"},
-    {"op": "pump", "k": 50},
-]}
-open("scratchpad/review/ops.json", "w").write(json.dumps(ops))
-PY
-  (cd scratchpad/review && SCUZZ_HOME="$ROOT" "$SCUZZ" run --target headless --exec ops.json "$ROOT/examples/editor")
-  python3 - <<'PY'
-import json
-with open("scratchpad/review/build/ide/report.json") as f:
-    r = json.load(f)
-assert r["kind"] == "diff" and r["rev"] == "buffers", r
-assert r["counts"]["diverged"] >= 1, r["counts"]
-assert r["review"]["complete"] and r["review"]["required"] == r["review"]["completed_required"], r["review"]
-assert r["search"]["ran"] == r["search"]["iterations"] == 32, r["search"]
-assert r["review"]["recorded_workloads"] == len(r["workloads"])
-assert all(w["why_b"] is None for w in r["workloads"]), r["workloads"]
-row = r["workloads"][0]
-assert row["class"] == "diverged", row
-sections = {c["section"] for c in row["delta"]["changes"]}
-assert "signals" in sections, row
-PY
-  python3 - <<'PYREVIEWIO'
-import difflib, hashlib, json, os, shutil, subprocess
-from pathlib import Path
-repo = Path.cwd()
-cli = Path(os.environ["SCUZZ"])
-proof = repo / "scratchpad/review-io"
-shutil.rmtree(proof, ignore_errors=True)
-target = proof / "target"
-for directory in (proof / "src", target / "src", target / "corpus"):
-    directory.mkdir(parents=True, exist_ok=True)
-(proof / "scuzz.toml").write_text('[package]\nname = "review-proof"\n[dependencies]\ncompiler = { path = "../../examples/compiler" }\n')
-(target / "scuzz.toml").write_text('[package]\nname = "review-io"\n')
-baseline = 'def value(n: Int): String =\n  if (n == 3) "one" else "same"\n\n@main def main: IO[Unit] =\n  IO.pure(())\n'
-(target / "src/Main.scuzz").write_text(baseline)
-(target / "scenario.scuzz_scenario").write_text('def setup(): IO[Unit] =\n  IO.pure(())\n\ndef emit(n: Int where n >= 1 && n <= 3): IO[Unit] =\n  Fs.write("value.txt", Main.value(n))\n\n')
-corpus = target / "corpus/only.toml"
-corpus.write_text('[fuzz]\nschedule_seed = "2"\nevents = ["drive emit 3"]\n')
-(proof / "src/Main.scuzz").write_text("""@main def main: IO[Unit] =
-  for {
-    root <- Sys.getenv("SCUZZ_REVIEW_TARGET")
-    cli <- Sys.getenv("SCUZZ_REVIEW_CLI")
-    same <- Sys.getenv("SCUZZ_REVIEW_SAME")
-    context <- Sys.getenv("SCUZZ_REVIEW_CONTEXT")
-    toml <- Fs.read(Fs.join(root, "scuzz.toml"))
-    baseline <- Fs.read(Fs.join(root, "src/Main.scuzz"))
-    candidate = if (same == "1") baseline else Str.replace(baseline, "one", "two")
-    _ <- Diff.reviewSets(root, toml, [("Main", baseline)], [("Main", candidate)], 1, 32, cli, context)
-  } yield ()
-""")
-env = dict(os.environ, SCUZZ_REVIEW_TARGET=str(target), SCUZZ_REVIEW_CLI=str(cli))
-def review_context():
-    files = [(str(p.relative_to(target)), p.read_text()) for p in sorted(target.rglob("*")) if p.is_file() and "build" not in p.relative_to(target).parts]
-    return hashlib.sha256(json.dumps([hashlib.sha256(cli.read_bytes()).hexdigest(), files], separators=(',', ':')).encode()).hexdigest()
-env["SCUZZ_REVIEW_CONTEXT"] = review_context()
-def run(*args, **kwargs):
-    return subprocess.run([str(cli), *map(str, args)], env=env, check=True, timeout=180, stdout=subprocess.DEVNULL, **kwargs)
-run("fmt", target)
-env["SCUZZ_REVIEW_CONTEXT"] = review_context()
-run("run", proof)
-exe = proof / "build/review-proof"
-def review():
-    env["SCUZZ_REVIEW_CONTEXT"] = review_context()
-    subprocess.run([str(exe)], env=env, check=True, timeout=180, stdout=subprocess.DEVNULL)
-    report = json.loads((target / "build/ide/report.json").read_text())
-    assert report["review"]["complete"] and report["search"]["ran"] == 32
-    assert all(w["why_b"] is None for w in report["workloads"])
-    return report
-report = json.loads((target / "build/ide/report.json").read_text())
-assert next(w for w in report["workloads"] if w["label"].startswith("idle"))["class"] == "same"
-assert next(w for w in report["workloads"] if w["label"].startswith("corpus/"))["class"] == "diverged"
-shutil.rmtree(target / "build/ide/baseline")
-cold = review()
-assert cold["review"]["baseline_probes"] > 0, cold["review"]
-warm = review()
-assert warm["review"]["baseline_probes"] == 0 and warm["review"]["baseline_reused"] >= warm["review"]["required"] + 32, warm["review"]
-assert warm["workloads"] == cold["workloads"] and warm["witnesses"] == cold["witnesses"]
-assert warm["review"]["reached_a"] == cold["review"]["reached_a"]
-cache_files = list((target / "build/ide/baseline").glob("*/*.json"))
-assert cache_files
-for path in cache_files:
-    path.write_text("interrupted cache write")
-recovered = review()
-assert recovered["review"]["baseline_probes"] > 0 and recovered["workloads"] == cold["workloads"]
-print("IO baseline reuse: exact workloads and witnesses; damaged cache requires fresh probes")
-corpus.unlink()
-report = review()
-assert report["review"]["corpus"] == report["review"]["seeds"] == 0
-assert next(w for w in report["workloads"] if w["label"].startswith("idle"))["class"] == "same"
-assert report["search"]["divergent"] > 0 and report["witnesses"]
-question = min((w for w in report["workloads"] if w["label"].startswith("witness ")), key=lambda w: len(w["events"]))
-assert len(question["events"]) == 1
-witness = Path(report["witnesses"][0]["path"])
-# Compile and replay both sides of the same retained witness.
-for side, source in (("a", baseline), ("b", baseline.replace("one", "two"))):
-    (target / "src/Main.scuzz").write_text(source)
-    run("fuzz", "--replay", witness, target)
-    timeline = proof / ("compiled-" + side + ".txt")
-    probe_env = dict(env, SCUZZ_TESTRT="1", SCUZZ_SERVE="1", SCUZZ_KIT="sealed", SCUZZ_SCHED_SEED="0", SCUZZ_DRIVE_SCRIPT=str(target / "build/fuzz/drive.json"), SCUZZ_TIMELINE_DUMP=str(timeline))
-    subprocess.run([str(target / "build/review-io")], env=probe_env, check=True, timeout=20, stdout=subprocess.DEVNULL)
-    expected = (target / "build/ide" / question["timelines"][side]).read_text()
-    actual = timeline.read_text()
-    assert actual == expected, "".join(difflib.unified_diff(expected.splitlines(True), actual.splitlines(True)))
-(target / "src/Main.scuzz").write_text(baseline)
-env["SCUZZ_REVIEW_SAME"] = "1"
-report = review()
-assert all(w["class"] == "same" for w in report["workloads"])
-print("IO review: corpus, search, shrinking, compiled parity, and complete no-difference budget")
-PYREVIEWIO
-  python3 - <<'PYLSP'
-import json, os, select, subprocess, time
-from pathlib import Path
-root = (Path.cwd() / "scratchpad/review").resolve()
-proc = subprocess.Popen([os.environ["SCUZZ"], "lsp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
-buffer = bytearray()
-def frame(message):
-    body = json.dumps(message, ensure_ascii=False, separators=(',', ':')).encode()
-    return b'Content-Length: ' + str(len(body)).encode() + b'\r\n\r\n' + body
-def result(want):
-    deadline = time.monotonic() + 10
-    while time.monotonic() < deadline:
-        cut = buffer.find(b'\r\n\r\n')
-        width = 4
-        if cut < 0:
-            cut = buffer.find(b'\n\n')
-            width = 2
-        if cut >= 0:
-            size = int(bytes(buffer[:cut]).split(b':', 1)[1])
-            end = cut + width + size
-            if len(buffer) >= end:
-                message = json.loads(bytes(buffer[cut + width:end]))
-                del buffer[:end]
-                if message.get('id') == want:
-                    return message
-                continue
-        assert proc.poll() is None, "LSP exits before its result"
-        if select.select([proc.stdout], [], [], max(0, deadline - time.monotonic()))[0]:
-            buffer.extend(os.read(proc.stdout.fileno(), 8192))
-    raise AssertionError("LSP frame deadline")
-try:
-    initial = frame({'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {}})
-    assert len(initial) < 256
-    proc.stdin.write(initial[:8])
-    proc.stdin.flush()
-    proc.stdin.write(initial[8:])
-    proc.stdin.flush()
-    assert 'capabilities' in result(1)['result']
-    uri = (root / 'src/Main.scuzz').as_uri()
-    source = (root / 'src/Main.scuzz').read_text().replace('"Counter"', '"Café"', 1)
-    opened = frame({'jsonrpc': '2.0', 'method': 'textDocument/didOpen', 'params': {'textDocument': {'uri': uri, 'languageId': 'scuzz', 'version': 1, 'text': source}}})
-    tokens = frame({'jsonrpc': '2.0', 'id': 2, 'method': 'textDocument/semanticTokens/full', 'params': {'textDocument': {'uri': uri}}})
-    again = frame({'jsonrpc': '2.0', 'id': 3, 'method': 'textDocument/semanticTokens/full', 'params': {'textDocument': {'uri': uri}}})
-    proc.stdin.write(opened + tokens + again)
-    proc.stdin.flush()
-    data = result(2)['result']['data']
-    assert data and result(3)['result']['data'] == data
-finally:
-    proc.terminate()
-    proc.wait(timeout=10)
-PYLSP
-  python3 - <<'PYUILIFECYCLE'
+  # Fixed catalog inspection uses no weights.
+  python3 - <<'PYMODELS'
 import json, os, pathlib, shutil, subprocess
-root = pathlib.Path.cwd() / "scratchpad/ui-lifecycle"
-shutil.rmtree(root, ignore_errors=True)
-(root / "src").mkdir(parents=True)
-(root / "corpus").mkdir()
-(root / "scuzz.toml").write_text('[package]\nname="ui-lifecycle"\n[ui]\ndefault_runtime="headless"\n')
-(root / "src/Main.scuzz").write_text('''@main def main: IO[Unit] =
-  for {
-    active = Signal.make(1)
-    seen = Signal.make(0)
-    catalog = Signal.make([Json.Obj([("id", Json.Str("one")), ("size", Json.Int(5680522464)), ("cached", Json.Bool(false)), ("profiles", Json.Arr([Json.Null(), Json.Str("cpu")]))])])
-    _ <- IO.ensure(Ui.run(_ => View.column([View.bindText(Signal.map(active, n => Str.fromInt(n))), View.each(catalog, m => View.text(Json.getStr(m, "id", ""))), View.button("Observe", _ => IO.pure(()).map(_ => for {
-  local = Signal.make(1)
-  derived = Signal.map(local, n => n + 1)
-  _ = Signal.set(seen, Signal.get(active) + Signal.get(derived) - 2)
-} yield ()))])), IO.pure(()).map(_ => Signal.set(active, 0)))
-  } yield ()
-''')
-(root / "lifecycle.scuzz_verify").write_text('''def activeAtInput(t: Timeline): Verdict =
-  Verdict.onHit(t, "button:Observe", (a, b) => Timeline.signalInt(t, b, "active") == 1)
-
-def observeCompletes(t: Timeline): Verdict =
-  if (!Timeline.exists(t, i => Timeline.hit(t, i, "button:Observe"))) Verdict.ok() else if (Timeline.signalInt(t, Timeline.len(t) - 1, "seen") == 1 && Timeline.signalInt(t, Timeline.len(t) - 1, "local") == 1 && Timeline.signalInt(t, Timeline.len(t) - 1, "derived") == 2 && Timeline.signalInt(t, Timeline.len(t) - 1, "active") == 1) Verdict.ok() else Verdict.fail(Timeline.len(t) - 1, "callback signals complete during the active session")
-''')
-(root / "corpus/observe.toml").write_text('[fuzz]\nevents=["tap button:Observe"]\n')
-result = subprocess.run([os.environ["SCUZZ"], "fuzz", "--iterations", "0", str(root)], capture_output=True, text=True, timeout=240)
-assert result.returncode == 0, result.stdout + result.stderr
-assert "probes run compiled" not in result.stdout + result.stderr, result.stdout + result.stderr
-summary = json.loads((root / "build/fuzz/summary.json").read_text())
-assert summary["fuzz"]["ok"] and summary["corpus"]["entries"] == 1 and summary["corpus"]["failures"] == 0
-print("UI lifecycle: evaluator and compiled JSON snapshots match; active state and callback signal cleanup pass")
-PYUILIFECYCLE
-  # Fixed catalog inspection and bounded private transport use no weights.
-  python3 - <<'PYGENERATION'
-import hashlib, json, os, pathlib, shutil, signal, socket, subprocess, time
 repo = pathlib.Path.cwd()
 cli = pathlib.Path(os.environ["SCUZZ"])
-next_port = 18000
-def free_port():
- global next_port
- while next_port < 26000:
-  p = next_port; next_port += 1
-  with socket.socket() as s:
-   try: s.bind(("127.0.0.1", p)); return str(p)
-   except OSError: continue
- raise RuntimeError("no free port in 18000..25999")
-root = repo / "scratchpad/generation-contract"
+root = repo / "scratchpad/models"
 shutil.rmtree(root, ignore_errors=True)
-(root / "src").mkdir(parents=True)
+root.mkdir(parents=True)
 cache = root / "scuzz-models"
 cache.mkdir()
 env = dict(os.environ, HF_HUB_CACHE=str(cache))
@@ -1607,1049 +1315,10 @@ assert all(m["status"] == "unavailable" for m in json.loads(again.stdout)["model
 assert partial.read_bytes() == b"incomplete"
 unknown = subprocess.run([str(cli), "models", "download", "unlisted-model"], env=env, capture_output=True, timeout=30)
 assert unknown.returncode != 0
-(root / "scuzz.toml").write_text('[package]\nname="generation-contract"\nversion="0.1.0"\n[dependencies]\ngeneration={path="../../examples/editor/generation"}\n')
-server = root / "server.py"
-server.write_text(r'''import http.server,json,os,pathlib,sys,time
-key,port,mode,pidfile=sys.argv[1:]
-pathlib.Path(pidfile).write_text(str(os.getpid()))
-(pathlib.Path(pidfile).parent.parent / "pid").write_text(str(os.getpid()))
-class Handler(http.server.BaseHTTPRequestHandler):
- def log_message(self,*args): pass
- def reply(self,value):
-  body=json.dumps(value).encode();self.send_response(200);self.send_header("Content-Length",str(len(body)));self.end_headers();self.wfile.write(body)
- def do_GET(self):
-  assert self.headers["Authorization"]=="Bearer "+key
-  self.reply({"data":[{"id":key}]})
- def do_POST(self):
-  assert self.headers["Authorization"]=="Bearer "+key
-  assert self.headers["Prefer"]=="wait=900"
-  body=json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-  if self.path=="/apply-template": self.reply({"prompt":"controlled prompt"});return
-  if self.path=="/tokenize": self.reply({"tokens":list(range(3073 if mode=="context" else 10))});return
-  assert body["stream"] is False and body["max_tokens"]==1024 and body["reasoning_effort"]=="none"
-  schema=body["response_format"]["json_schema"]["schema"]
-  assert schema["additionalProperties"] is False and schema["properties"]["edits"]["maxItems"]==3
-  req=json.JSONDecoder().raw_decode(body["messages"][1]["content"])[0]
-  reply={"change":"Print two.","edits":[{"path":"src/Main.scuzz","search":req["sources"][0]["content"].strip(),"replacement":"@main def main: IO[Unit] = IO.println(2)"}]}
-  if mode=="stale": reply["request"]="stale"
-  if mode=="timeout": time.sleep(5)
-  if mode=="interrupt": time.sleep(120)
-  self.reply({"choices":[{"finish_reason":"length" if mode=="truncated" else "stop","message":{"content":"<think>reasoning" if mode=="reasoning" else json.dumps(reply)}}],"usage":{},"timings":{}})
-http.server.HTTPServer(("127.0.0.1",int(port)),Handler).serve_forever()
-''')
-(root / "src/Main.scuzz").write_text('''@main def main: IO[Unit] =
-  for {
-    mode <- Sys.getenv("GENERATION_PROOF_MODE")
-    _ <- if (mode == "request") exportRequest() else transport()
-  } yield ()
-
-def exportRequest(): IO[Unit] =
-  for {
-    root <- Sys.getenv("GENERATION_PROOF_ROOT")
-    compiler <- Sys.getenv("COMMAND_PROOF_COMPILER")
-    request <- Proposal.make(root, "Check finite command refusals", ["src/Main.scuzz"], compiler, [])
-    _ <- Fs.mkdirs(Fs.join(root, "build"))
-    _ <- Fs.write(Fs.join(root, "build/command-request.json"), Proposal.text(request))
-  } yield ()
-
-def transport(): IO[Unit] =
-  for {
-    root <- Sys.getenv("GENERATION_PROOF_ROOT")
-    mode <- Sys.getenv("GENERATION_PROOF_MODE")
-    id <- Sys.getenv("GENERATION_PROOF_MODEL")
-    port <- Sys.getenv("GENERATION_PROOF_PORT")
-    key <- Uuid.v4()
-    dir = Fs.join(root, "owned")
-    _ <- Fs.mkdirs(dir)
-    exited <- Ref.of(false)
-    script = Fs.join(root, "server.py")
-    command = List.join(["exec python3", Models.quote(script), Models.quote(key), port, Models.quote(mode), Models.quote(Fs.join(dir, "pid"))], " ")
-    job <- Fiber.fork(IO.ensure(Sys.exec(command).map(_ => ()), Ref.set(exited, true)))
-    process = Generate.Process(job, exited, Str.concat("http://127.0.0.1:", port), key, dir, "cpu")
-    model <- Models.select(id)
-    request = Json.Obj([("request", Json.Str("controlled")), ("baseline", Json.Str(Hash.sha256("baseline"))), ("kind", Json.Str("behavior")), ("allowed", Json.Arr([Json.Str("src/Main.scuzz")])), ("sources", Proposal.pairsJson([("src/Main.scuzz", "@main def main: IO[Unit] = IO.println(1)")]))])
-    result <- IO.ensure(IO.attempt(IO.timeout(if (mode == "timeout") 500 else 5000, Generate.ready(process).flatMap(_ => Generate.complete(process, request, model, _ => IO.pure(()))))), Generate.stop(process))
-    _ <- result match {
-      case Result.Ok(_) => Models.need(mode == "ok", "invalid controlled reply passed")
-      case Result.Err(e) => if (mode == "ok") IO.fail(e) else IO.pure(())
-    }
-    _ <- IO.println("controlled transport ok")
-  } yield ()
-''')
-# Build once. Each native run owns a fresh process and private key.
-subprocess.run([str(cli), "run", str(root)], env=dict(env, GENERATION_PROOF_ROOT=str(root), GENERATION_PROOF_MODE="ok", GENERATION_PROOF_MODEL="inkling-2-mini", GENERATION_PROOF_PORT=free_port()), check=True, timeout=240, stdout=subprocess.DEVNULL)
-exe = root / "build/generation-contract"
-subprocess.run([str(exe)], env=dict(env, GENERATION_PROOF_ROOT=str(root), GENERATION_PROOF_MODE="request", COMMAND_PROOF_COMPILER=hashlib.sha256(cli.read_bytes()).hexdigest()), check=True, timeout=30)
-request = json.loads((root / "build/command-request.json").read_text())
-source = (root / "src/Main.scuzz").read_bytes()
-existing = root / "build/proposals/existing"
-existing.mkdir(parents=True)
-(existing / "preserve").write_text("existing publication")
-cases = []
-for name, key, value in (("version", "v", 2), ("baseline", "baseline", "0" * 64), ("compiler", "compiler", "0" * 64), ("scope", "allowed", ["../Main.scuzz"]), ("limits", "limits", {}), ("feedback", "feedback", {}), ("unknown-field", "extra", 1)):
- changed = dict(request)
- changed[key] = value
- cases.append((name, changed, "inkling-2-mini", root / "build/proposals" / name))
-cases.extend((("unknown-model", request, "unlisted", root / "build/proposals/unknown-model"), ("existing", request, "inkling-2-mini", existing), ("source-output", request, "inkling-2-mini", root / "src/forbidden"), ("build-output", request, "inkling-2-mini", root / "build/forbidden"), ("unavailable", request, "inkling-2-mini", root / "build/proposals/unavailable")))
-for name, body, model, out in cases:
- file = root / "build" / (name + ".json")
- file.write_text(json.dumps(body))
- refused = subprocess.run([str(cli), "ide", "generate-suggestion", str(root), "--request", str(file), "--model", model, "--out", str(out)], env=env, capture_output=True, timeout=30)
- assert refused.returncode != 0 and not refused.stdout and refused.stderr, (name, refused.stdout, refused.stderr)
- assert b"Loading model" not in refused.stderr
- assert (root / "src/Main.scuzz").read_bytes() == source
- assert (existing / "preserve").read_text() == "existing publication"
- if name != "existing": assert not out.exists(), name
-def alive(pid):
- try:
-  os.kill(pid,0)
-  state = pathlib.Path("/proc") / str(pid) / "stat"
-  return not (state.exists() and state.read_text().rsplit(")",1)[1].split()[0] == "Z")
- except (ProcessLookupError,FileNotFoundError): return False
-unrelated = subprocess.Popen(["sleep", "120"])
-try:
- for model in ("inkling-2-mini",):
-  for sig in (signal.SIGINT, signal.SIGTERM):
-   (root / "pid").unlink(missing_ok=True)
-   runenv = dict(env, GENERATION_PROOF_ROOT=str(root), GENERATION_PROOF_MODE="interrupt", GENERATION_PROOF_MODEL=model, GENERATION_PROOF_PORT=free_port())
-   child = subprocess.Popen([str(exe)], env=runenv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-   try:
-    deadline = time.monotonic()+5
-    while not (root / "pid").exists() and time.monotonic()<deadline:
-     assert child.poll() is None
-     time.sleep(.005)
-    pid = int((root / "pid").read_text())
-    assert alive(pid)
-    child.send_signal(sig)
-    assert child.wait(timeout=5) == 128 + sig
-    deadline = time.monotonic()+2
-    while alive(pid) and time.monotonic()<deadline: time.sleep(.02)
-    assert not alive(pid), (model,sig,pid)
-    assert not (root / "owned").exists() and unrelated.poll() is None
-   finally:
-    if child.poll() is None:
-     child.kill();child.wait(timeout=5)
- for model in ("inkling-2-mini",):
-  for mode in ("ok", "stale", "truncated", "reasoning", "context", "timeout"):
-   (root / "pid").unlink(missing_ok=True)
-   runenv = dict(env, GENERATION_PROOF_ROOT=str(root), GENERATION_PROOF_MODE=mode, GENERATION_PROOF_MODEL=model, GENERATION_PROOF_PORT=free_port())
-   subprocess.run([str(exe)], env=runenv, check=True, timeout=15, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-   pid = int((root / "pid").read_text())
-   deadline = time.monotonic()+2
-   while alive(pid) and time.monotonic()<deadline: time.sleep(.02)
-   assert not alive(pid), (model,mode,pid)
-   assert not (root / "owned").exists()
-   assert unrelated.poll() is None
- assert partial.read_bytes() == b"incomplete" and unrelated.poll() is None
-finally:
- unrelated.terminate();unrelated.wait(timeout=5)
-import urllib.request
-crank_ws = root / "crank-hardening"
-helper = crank_ws / "pkg/helper"
-pkg = crank_ws / "pkg"
-(helper / "src").mkdir(parents=True)
-(pkg / "src").mkdir(parents=True)
-(pkg / "corpus").mkdir(parents=True)
-(pkg / ".scuzz/ide").mkdir(parents=True)
-(helper / "scuzz.toml").write_text('[package]\nname = "helper"\nversion = "0.1.0"\n')
-(helper / "src/HelperMod.scuzz").write_text('def v1(): String =\n  "v1"\n\ndef v2(): String =\n  "v2"\n\ndef v3(): String =\n  "v3"\n\ndef writeV2(): IO[Unit] =\n  Fs.write("out.txt", "v2")\n\ndef writeExtra(s: String): IO[Unit] =\n  Fs.write("unused.txt", s)\n')
-(pkg / "scuzz.toml").write_text('[package]\nname = "helper"\nversion = "0.1.0"\ndescription = "helper"\n\n[dependencies]\nhelper = { path = "helper" }\n\n[fuzz]\nscore_floor = 0.0\n')
-(pkg / "src/Main.scuzz").write_text('def step(): IO[Unit] =\n  Fs.write("out.txt", HelperMod.v1())\n\n@main def main: IO[Unit] =\n  step()\n')
-(pkg / "smoke.scuzz_scenario").write_text('def setup(): IO[Unit] =\n  Fs.write("out.txt", "init")\n\ndef runStep(): IO[Unit] =\n  Main.step()\n')
-(pkg / "smoke.scuzz_verify").write_text('def writesExpected(t: Timeline): Verdict =\n  Verdict.every(t, i => !Timeline.driveHas(t, i, "runStep") || Timeline.fileTextIs(t, i, "out.txt", "v1") || Timeline.fileTextIs(t, i, "out.txt", "v2") || Timeline.fileTextIs(t, i, "out.txt", "v3"))\n')
-(pkg / "corpus/run.toml").write_text('[fuzz]\nevents = ["drive runStep"]\n')
-subprocess.run([str(cli), "fmt", str(helper)], env=env, check=True, timeout=30, stdout=subprocess.DEVNULL)
-subprocess.run([str(cli), "fmt", str(pkg)], env=env, check=True, timeout=30, stdout=subprocess.DEVNULL)
-def run_crank(rounds=1):
- proc = subprocess.run([str(cli), "ide", "crank", "--rounds", str(rounds), "--message-format=json", str(pkg)], env=env, capture_output=True, text=True, timeout=180)
- assert proc.returncode == 0, (proc.returncode, proc.stdout, proc.stderr)
- return json.loads(proc.stdout)
-idle0 = run_crank(1)
-assert idle0["results"][0]["status"] == "idle", idle0
-base_hash = idle0["baseline"]
-(pkg / ".scuzz/ide/session.json").write_text(json.dumps({"objective": "switch output to v2", "allowed": ["src/Main.scuzz", "src/HelperMod.scuzz"]}))
-outside = crank_ws / "outside.scuzz"
-outside.write_text('def step(): IO[Unit] =\n  Fs.write("out.txt", "outside")\n\n@main def main: IO[Unit] =\n  step()\n')
-sym_file = pkg / "build/proposals/01-sym-file/src"
-sym_file.mkdir(parents=True)
-(sym_file / "Main.scuzz").symlink_to(outside)
-c1 = run_crank(1)
-assert c1["published"] == 0 and c1["rejected"] == 1 and "unsafe resolved path" in c1["results"][0]["diagnostic"], c1
-outside_dir = crank_ws / "outside-dir"
-(outside_dir / "src").mkdir(parents=True)
-(outside_dir / "src/Main.scuzz").write_text(outside.read_text())
-(pkg / "build/proposals/02-sym-dir").symlink_to(outside_dir)
-c2 = run_crank(1)
-assert c2["published"] == 0 and c2["rejected"] == 1 and "unsafe resolved path" in c2["results"][0]["diagnostic"], c2
-v2_src = 'def step(): IO[Unit] =\n  Fs.write("out.txt", HelperMod.v2())\n\n@main def main: IO[Unit] =\n  step()\n'
-v2_sha = hashlib.sha256(v2_src.encode()).hexdigest()
-def pub_meta(req_id, base, files, kind="behavior", v=1):
- return json.dumps({"v": v, "request": req_id, "baseline": base, "kind": kind, "generator": "external", "files": [{"path": p, "sha256": h} for p, h in files]})
-corrupt_dir = pkg / "build/proposals/03-corrupt"
-corrupt_dir.mkdir(parents=True)
-(corrupt_dir / "proposal.json").write_text('{"v": 1, "kind":')
-mismatch_dir = pkg / "build/proposals/04-hash-mismatch"
-(mismatch_dir / "src").mkdir(parents=True)
-(mismatch_dir / "src/Main.scuzz").write_text("partial write")
-(mismatch_dir / "proposal.json").write_text(pub_meta("req-04", base_hash, [("src/Main.scuzz", v2_sha)]))
-rule_dir = pkg / "build/proposals/05-rule-draft"
-rule_dir.mkdir(parents=True)
-rule_src = (pkg / "smoke.scuzz_verify").read_text()
-(rule_dir / "smoke.scuzz_verify").write_text(rule_src)
-(rule_dir / "proposal.json").write_text(json.dumps({"v": 1, "request": "req-rule", "baseline": base_hash, "kind": "rule", "witness": "a" * 64, "generator": "external", "files": [{"path": "smoke.scuzz_verify", "sha256": hashlib.sha256(rule_src.encode()).hexdigest()}]}))
-bad_meta = pkg / "build/proposals/06-bad-meta"
-(bad_meta / "src").mkdir(parents=True)
-(bad_meta / "src/Main.scuzz").write_text(v2_src)
-(bad_meta / "proposal.json").write_text(pub_meta("req-06", base_hash, [("src/Main.scuzz", v2_sha)], v=2))
-undeclared = pkg / "build/proposals/07-undeclared"
-(undeclared / "src").mkdir(parents=True)
-(undeclared / "src/Main.scuzz").write_text(v2_src)
-(undeclared / "src/Extra.scuzz").write_text('def extra(): Int =\n  1\n')
-(undeclared / "proposal.json").write_text(pub_meta("req-07", base_hash, [("src/Main.scuzz", v2_sha)]))
-c3 = run_crank(2)
-assert c3["published"] == 0 and c3["rejected"] == 2, c3
-assert [r["diagnostic"] for r in c3["results"]] == ["invalid publication fields", "undeclared publication file"], c3
-for skipped in ("03-corrupt", "04-hash-mismatch", "05-rule-draft"):
- assert not (pkg / ".scuzz/ide/sync/claimed" / (skipped + ".json")).exists(), skipped
-shutil.rmtree(corrupt_dir)
-dup_dir = pkg / "build/proposals/03b-dup-stem"
-(dup_dir / "src").mkdir(parents=True)
-dup_src = 'def shadow(): Int =\n  1\n'
-(dup_dir / "src/HelperMod.scuzz").write_text(dup_src)
-(dup_dir / "proposal.json").write_text(pub_meta("req-dup", base_hash, [("src/HelperMod.scuzz", hashlib.sha256(dup_src.encode()).hexdigest())]))
-c_dup = run_crank(1)
-assert c_dup["published"] == 0 and c_dup["rejected"] == 1 and c_dup["results"][0]["diagnostic"] == "duplicate module stem", c_dup
-inc_dir = pkg / "build/proposals/03c-mut-incomplete"
-(inc_dir / "src").mkdir(parents=True)
-inc_src = 'def guard(): Int =\n  10 / (if (true) 1 else 0)\n\ndef step(): IO[Unit] =\n  if (guard() == 10) Fs.write("out.txt", HelperMod.v2()) else IO.pure(())\n\n@main def main: IO[Unit] =\n  step()\n'
-(inc_dir / "src/Main.scuzz").write_text(inc_src)
-subprocess.run([str(cli), "fmt", str(inc_dir)], env=env, check=True, timeout=30, stdout=subprocess.DEVNULL)
-inc_fmt = (inc_dir / "src/Main.scuzz").read_text()
-(inc_dir / "proposal.json").write_text(pub_meta("req-inc", base_hash, [("src/Main.scuzz", hashlib.sha256(inc_fmt.encode()).hexdigest())]))
-c_inc = run_crank(1)
-assert c_inc["published"] == 0 and c_inc["rejected"] == 1 and c_inc["results"][0]["diagnostic"] == "mutation-incomplete", c_inc
-surv_dir = pkg / "build/proposals/03d-mut-survived"
-(surv_dir / "src").mkdir(parents=True)
-surv_src = 'def step(): IO[Unit] =\n  HelperMod.writeExtra(Str.fromInt(if (true) 1 else 2)).flatMap(_ => HelperMod.writeV2())\n\n@main def main: IO[Unit] =\n  step()\n'
-(surv_dir / "src/Main.scuzz").write_text(surv_src)
-subprocess.run([str(cli), "fmt", str(surv_dir)], env=env, check=True, timeout=30, stdout=subprocess.DEVNULL)
-surv_fmt = (surv_dir / "src/Main.scuzz").read_text()
-(surv_dir / "proposal.json").write_text(pub_meta("req-surv", base_hash, [("src/Main.scuzz", hashlib.sha256(surv_fmt.encode()).hexdigest())]))
-c_surv = run_crank(1)
-assert c_surv["published"] == 0 and c_surv["rejected"] == 1 and c_surv["results"][0]["diagnostic"] == "mutation-survived", c_surv
-assert not list((pkg / ".scuzz/ide/cards").glob("*/card.json"))
-(mismatch_dir / "src/Main.scuzz").write_text(v2_src)
-serve_port = free_port()
-srv = subprocess.Popen([str(cli), "ide", "serve", "--port", serve_port, "--once", "--generate", "--rounds", "1", "--message-format=json", str(pkg)], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-try:
- ready_line = srv.stdout.readline()
- assert ready_line, srv.stderr.read()
- ready_doc = json.loads(ready_line)
- assert ready_doc["ok"] is True and ready_doc["generate"] is True, ready_doc
- deadline = time.monotonic() + 180
- snap = None
- while time.monotonic() < deadline:
-  try:
-   req_http = urllib.request.Request("http://127.0.0.1:" + serve_port + "/v1/ide/sync", headers={"Authorization": "Bearer " + ready_doc["token"]})
-   with urllib.request.urlopen(req_http, timeout=10) as resp:
-    snap = json.loads(resp.read().decode())
-   break
-  except OSError:
-   assert srv.poll() is None, srv.stderr.read()
-   time.sleep(0.05)
- assert snap is not None and len(snap["cards"]) == 1 and snap["cards"][0]["proposal"] == "04-hash-mismatch", snap
- out_rest, err_rest = srv.communicate(timeout=15)
- assert srv.returncode == 0 and out_rest == "", (srv.returncode, out_rest, err_rest)
-finally:
- if srv.poll() is None:
-  srv.kill();srv.wait(timeout=5)
-assert not (pkg / ".scuzz/ide/sync/claimed/05-rule-draft.json").exists() and (rule_dir / "proposal.json").exists()
-assert 'name = "helper"' in (pkg / "scuzz.toml").read_text() and 'description = "helper"' in (pkg / "scuzz.toml").read_text()
-(pkg / "src/Main.scuzz").write_text(v2_src)
-v3_src = 'def step(): IO[Unit] =\n  Fs.write("out.txt", HelperMod.v3())\n\n@main def main: IO[Unit] =\n  step()\n'
-stale_dir = pkg / "build/proposals/08-stale-base"
-(stale_dir / "src").mkdir(parents=True)
-(stale_dir / "src/Main.scuzz").write_text(v3_src)
-(stale_dir / "proposal.json").write_text(pub_meta("req-08", base_hash, [("src/Main.scuzz", hashlib.sha256(v3_src.encode()).hexdigest())]))
-c_stale = run_crank(1)
-assert c_stale["published"] == 0 and c_stale["rejected"] == 1 and c_stale["results"][0]["diagnostic"] == "stale-proposal-baseline", c_stale
-assert (pkg / "src/Main.scuzz").read_text() == v2_src
-print("Generation: offline catalog, finite command refusals, the pinned local profile, strict schema, context, timeout, signals, private HTTP, inbox hardening, and owned cleanup")
-PYGENERATION
-  # Controlled artifacts exercise the shared finite command without weights.
-  python3 - <<'PYGENCOMMAND'
-import hashlib, io, json, os, pathlib, platform, re, shlex, shutil, signal, socket, subprocess, tarfile, tempfile, time
-
-repo = pathlib.Path.cwd()
-cli = pathlib.Path(os.environ["SCUZZ"])
-next_port = 18500
-def free_port():
- global next_port
- while next_port < 26000:
-  p = next_port; next_port += 1
-  with socket.socket() as s:
-   try: s.bind(('127.0.0.1', p)); return str(p)
-   except OSError: continue
- raise RuntimeError('no free port in 18500..25999')
-root = pathlib.Path(tempfile.mkdtemp(prefix='scuzz-gate3-command-live-')).resolve()
-generation = root / 'generation'
-shutil.copytree(repo / 'examples/editor/generation', generation, ignore=shutil.ignore_patterns('build'))
-(generation / 'scuzz.toml').write_text('[package]\nname="generation"\n[dependencies]\ncompiler={path="' + str(repo / 'examples/compiler') + '"}\n')
-server = b'''#!/usr/bin/env python3
-import http.server,json,os,pathlib,sys,time
-if '--version' in sys.argv:
- print('build 12898, commit a3f7cb2b9');sys.exit(0)
-if '--list-devices' in sys.argv:
- print('Available devices:\\n  Vulkan0: Controlled GPU');sys.exit(0)
-def arg(name): return sys.argv[sys.argv.index(name)+1]
-assert arg('--host')=='127.0.0.1' and arg('--parallel')=='1' and arg('--ctx-size')=='4096'
-assert arg('--device')=='Vulkan0' and arg('--n-gpu-layers')=='auto'
-key=arg('--api-key')
-pathlib.Path(os.environ['CONTROLLED_PID']).write_text(str(os.getpid()))
-class Handler(http.server.BaseHTTPRequestHandler):
- def log_message(self,*args): pass
- def reply(self,value):
-  data=json.dumps(value).encode();self.send_response(200);self.send_header('Content-Length',str(len(data)));self.end_headers();self.wfile.write(data)
- def do_GET(self):
-  assert self.headers['Authorization']=='Bearer '+key
-  self.reply({'data':[{'id':key}]})
- def do_POST(self):
-  assert self.headers['Authorization']=='Bearer '+key and self.headers['Prefer']=='wait=900'
-  body=json.loads(self.rfile.read(int(self.headers['Content-Length'])))
-  if self.path=='/apply-template': self.reply({'prompt':'controlled prompt'});return
-  if self.path=='/tokenize': self.reply({'tokens':[1,2,3]});return
-  assert body['model']==key and not body['stream'] and body['max_tokens']==1024
-  schema=body['response_format']['json_schema']['schema']
-  request=json.JSONDecoder().raw_decode(body['messages'][1]['content'])[0]
-  proposal={'change':'Print two.','edits':[{'path':'src/Main.scuzz','search':request['sources'][0]['content'].strip(),'replacement':'@main def main: IO[Unit] = IO.println(2)'}]}
-  pathlib.Path(os.environ['CONTROLLED_RECEIVED']).write_text('ready')
-  if os.environ.get('CONTROLLED_ACTION')=='hang': time.sleep(120)
-  self.reply({'choices':[{'finish_reason':'stop','message':{'content':json.dumps(proposal)}}]})
-http.server.HTTPServer(('127.0.0.1',int(arg('--port'))),Handler).serve_forever()
-'''
-archive = io.BytesIO()
-with tarfile.open(fileobj=archive, mode='w:gz') as tar:
- entry = tarfile.TarInfo('llama-b12898/llama-server')
- entry.size = len(server)
- entry.mode = 0o700
- tar.addfile(entry, io.BytesIO(server))
-artifact = archive.getvalue()
-weights = b'controlled weights'
-models = generation / 'src/Models.scuzz'
-source = models.read_text()
-for count, digest in ((9138716608, 'b42841608ea380ddde5a3f1125081357128a3c71b80d006246de4e31292fc6c1'), (13631779296, 'e2d03e8c92ac21cff0e3309b95f40dfd27d1825184f0d2bc09db249797273639'), (17629760736, 'e64276656f072e9b2197a61723667cbdb71da66a716ffd966e572c21088f3cd3'), (22867452896, '2da51788d43a17e1f033bec420fa83ba9cb87ac1f0130dc9135a4d2ed2678b68')):
- source = source.replace(str(count), str(len(weights))).replace(digest, hashlib.sha256(weights).hexdigest())
-source = re.sub(r'Backend\("([^"]+)", "([^"]+)", [0-9]+, "[a-f0-9]+"\)', lambda m: 'Backend("' + m[1] + '", "' + m[2] + '", ' + str(len(artifact)) + ', "' + hashlib.sha256(artifact).hexdigest() + '")', source)
-models.write_text(source)
-generate = generation / 'src/Generate.scuzz'
-gen_source = generate.read_text()
-assert 'port <- Random.nextInt(30000)' in gen_source and 'port + 30000' in gen_source
-generate.write_text(gen_source.replace('port <- Random.nextInt(30000)', 'port <- Sys.getenv("CONTROLLED_PORT").map(s => Str.toInt(s, 0))').replace('port + 30000', 'port'))
-cache = root / 'cache'
-backend_platform = platform.system() + '-' + platform.machine()
-if backend_platform in ('Linux-x86_64', 'Linux-aarch64'): backend_platform += '-vulkan'
-backend = cache / 'scuzz/tools/llama/b12898' / backend_platform
-backend.mkdir(parents=True)
-(backend / 'release.tar.gz').write_bytes(artifact)
-model_cache = root / 'models-cache'
-rev = '8078d149286eec7193795413b9e0643da6d11fa1'
-for filename in ('Mainline_Support/Inkling-2-Mini-UD-Q2_K_XL.gguf_file', 'Mainline_Support/Inkling-2-Mini-UD-Q3_K_XL.gguf_file', 'Mainline_Support/Inkling-2-Mini-UD-Q4_K_XL.gguf_file', 'Mainline_Support/Inkling-2-Mini-UD-Q8_K_XL.gguf_file'):
- path = model_cache / 'models--unsloth--Inkling-2-Mini-GGUF' / 'snapshots' / rev / filename
- path.parent.mkdir(parents=True, exist_ok=True)
- path.write_bytes(weights)
-(root / 'src').mkdir()
-(root / 'scuzz.toml').write_text('[package]\nname="controlled-command"\n[dependencies]\ngeneration={path="generation"}\n')
-(root / 'src/Main.scuzz').write_text('''@main def main: IO[Unit] =
-  for {
-    root <- Sys.getenv("CONTROLLED_ROOT")
-    model <- Sys.getenv("CONTROLLED_MODEL")
-    compiler <- Sys.getenv("SCUZZ_EXECUTABLE_SHA256")
-    deadline <- Sys.getenv("CONTROLLED_TIMEOUT")
-    request <- Proposal.make(root, "Print two", ["src/Main.scuzz"], compiler, [])
-    file = Fs.join(root, "request.json")
-    _ <- Fs.write(file, Proposal.text(request))
-    _ <- if (model == "") IO.pure(()) else if (deadline == "yes") IO.timeout(3000, Generate.command(root, file, model, Fs.join(root, "candidate"), false)) else Generate.command(root, file, model, Fs.join(root, "candidate"), false)
-  } yield ()
-''')
-target = root / 'target'
-(target / 'src').mkdir(parents=True)
-(target / 'scuzz.toml').write_text('[package]\nname="target"\n')
-original = b'@main def main: IO[Unit] = IO.println(1)'
-(target / 'src/Main.scuzz').write_bytes(original)
-tools = root / 'tools'
-tools.mkdir()
-real_awk = shutil.which('awk')
-assert real_awk
-(tools / 'awk').write_text('#!/bin/sh\ncase "$1" in *MemAvailable:*) printf \'34359738368\\n\';; *"Pages free:"*) printf \'34359738368\\n\';; *) exec ' + shlex.quote(real_awk) + ' "$@";; esac\n')
-(tools / 'awk').chmod(0o700)
-env = dict(os.environ, PATH=str(tools)+os.pathsep+os.environ['PATH'], XDG_CACHE_HOME=str(cache), HF_HUB_CACHE=str(model_cache), CONTROLLED_ROOT=str(target), CONTROLLED_PID=str(root/'pid'), CONTROLLED_RECEIVED=str(root/'received'), CONTROLLED_MODEL='inkling-2-mini')
-subprocess.run([str(cli), 'run', str(root)], env=dict(env, CONTROLLED_MODEL=''), check=True, timeout=240)
-exe = root / 'build/controlled-command'
-unrelated = subprocess.Popen(['sleep','120'])
-try:
- for model in ('inkling-2-mini',):
-  result = subprocess.run([str(exe)], env=dict(env, CONTROLLED_MODEL=model, CONTROLLED_PORT=free_port()), check=True, capture_output=True, text=True, timeout=30)
-  output = json.loads(result.stdout)
-  assert output['result']=='published' and output['model']==model and output['behavioral_review']=='pending' and not output['accepted']
-  candidate = target / 'candidate'
-  metadata = json.loads((candidate / 'proposal.json').read_text())
-  content = (candidate / 'src/Main.scuzz').read_bytes()
-  assert metadata['request']==output['request'] and metadata['baseline']==output['baseline'] and metadata['files'][0]['sha256']==hashlib.sha256(content).hexdigest()
-  assert (target / 'src/Main.scuzz').read_bytes()==original and content!=original
-  pid = int((root / 'pid').read_text())
-  try: os.kill(pid,0)
-  except ProcessLookupError: pass
-  else: raise AssertionError(('owned backend remains',pid))
-  assert unrelated.poll() is None and not list((cache/'scuzz/requests').iterdir())
-  print('Controlled finite command:',model,'structured publication, no source writes, pending review, owned cleanup',flush=True)
-  shutil.rmtree(candidate)
- for model in ('inkling-2-mini',):
-  for sig in (signal.SIGINT, signal.SIGTERM):
-   (root / 'received').unlink(missing_ok=True)
-   child = subprocess.Popen([str(exe)], env=dict(env, CONTROLLED_MODEL=model, CONTROLLED_ACTION='hang', CONTROLLED_PORT=free_port()), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-   try:
-    deadline = time.monotonic()+10
-    while not (root / 'received').exists() and time.monotonic()<deadline:
-     assert child.poll() is None, (model, sig, child.returncode, child.communicate())
-     time.sleep(.01)
-    assert (root / 'received').exists()
-    pid = int((root / 'pid').read_text())
-    child.send_signal(sig)
-    stdout, stderr = child.communicate(timeout=5)
-    assert child.returncode == 128 + sig and not stdout, (model,sig,child.returncode,stderr)
-   finally:
-    if child.poll() is None:
-     child.kill();child.wait(timeout=5)
-   try: os.kill(pid,0)
-   except ProcessLookupError: pass
-   else: raise AssertionError(('interrupted backend remains',pid))
-   assert not (target / 'candidate').exists() and (target / 'src/Main.scuzz').read_bytes()==original
-   assert not list((cache/'scuzz/requests').iterdir()) and unrelated.poll() is None
-  (root / 'received').unlink(missing_ok=True)
-  timed = subprocess.run([str(exe)], env=dict(env, CONTROLLED_MODEL=model, CONTROLLED_ACTION='hang', CONTROLLED_TIMEOUT='yes', CONTROLLED_PORT=free_port()), capture_output=True, text=True, timeout=10)
-  assert timed.returncode != 0 and not timed.stdout and 'timeout' in timed.stderr and (root / 'received').exists(), (model,timed.returncode,timed.stderr)
-  pid = int((root / 'pid').read_text())
-  try: os.kill(pid,0)
-  except ProcessLookupError: pass
-  else: raise AssertionError(('timed-out backend remains',pid))
-  assert not (target / 'candidate').exists() and (target / 'src/Main.scuzz').read_bytes()==original
-  assert not list((cache/'scuzz/requests').iterdir()) and unrelated.poll() is None
-  assert (backend/'release.tar.gz').read_bytes()==artifact
-  assert not list(root.glob('.scuzz-publish-*'))
-  print('Controlled finite command:',model,'interruptions and timeout preserve source and cache, remove incomplete output, and stop only owned work',flush=True)
-finally:
- unrelated.terminate();unrelated.wait(timeout=5)
-PYGENCOMMAND
-  # Live choices select the displayed lane and retain complete local evidence.
-  python3 - <<'PYDECK'
-import hashlib, json, os, shutil, subprocess, time
-from pathlib import Path
-repo = Path.cwd()
-root = (repo / "scratchpad/review").resolve()
-shutil.rmtree(root / ".scuzz/ide", ignore_errors=True)
-shutil.rmtree(root / "build/ide", ignore_errors=True)
-shutil.rmtree(root / "build/proposals/p1", ignore_errors=True)
-src = (root / "src/Main.scuzz").read_text()
-if '"Counter app"' in src:
-    src = src.replace('"Counter app"', '"Counter"', 1)
-    (root / "src/Main.scuzz").write_text(src)
-prop = src.replace('"Counter"', '"Counter app"', 1)
-d = root / "build/proposals/p1"
-stage = root / "build/p1.stage"
-(stage / "src").mkdir(parents=True, exist_ok=True)
-(stage / "src/Main.scuzz").write_text(prop)
-session_dir = root / ".scuzz/ide"
-session_dir.mkdir(parents=True, exist_ok=True)
-(session_dir / "session.json").write_text(json.dumps({"v": 1, "objective": "Review behavior", "allowed": ["src/Main.scuzz", "src/Other.scuzz"], "mode": "external", "model": "inkling-2-mini", "requests": 0}))
-records = [{"path": "src/" + p.name, "content": p.read_text()} for p in sorted((root / "src").glob("*.scuzz"))]
-baseline = hashlib.sha256(json.dumps(records, ensure_ascii=False, separators=(',', ':')).encode()).hexdigest()
-
-ops = {"v": 1, "kind": "inject", "events": [{"op": "tap", "id": "button:Start"}]}
-script = root / "ops-deck.json"
-path = root / "ops-deck-live.json"
-script.write_text(json.dumps(ops))
-path.unlink(missing_ok=True)
-(root / "deck-debug.json").unlink(missing_ok=True)
-env = dict(os.environ, SCUZZ_HOME=str(repo), SCUZZ_UI_RUNTIME="headless", SCUZZ_UI_WIDTH="960", SCUZZ_UI_HEIGHT="560", SCUZZ_UI_SERVE="1", SCUZZ_LIVE_FRAMES="15000", SCUZZ_UI_SCRIPT=str(script), SCUZZ_UI_INJECT=str(path), SCUZZ_UI_DEBUG_DUMP=str(root / "deck-debug.json"))
-with open(root / "deck-live.log", "w") as log:
-    proc = subprocess.Popen([str(repo / "examples/editor/build/editor")], cwd=root, env=env, stdout=log, stderr=log)
-    def await_state(predicate):
-        deadline = time.monotonic() + 180
-        while time.monotonic() < deadline:
-            assert proc.poll() is None, (root / "deck-live.log").read_text()[-3000:]
-            try:
-                result = predicate()
-            except (FileNotFoundError, json.JSONDecodeError):
-                result = False
-            if result:
-                return result
-            time.sleep(0.05)
-        raise AssertionError("live lane choice deadline")
-    def ready():
-        ui = json.loads((root / "deck-debug.json").read_text())
-        return any(v.get("name") == "deckArmed" and v.get("value") for v in ui["signals"]) and any(v.get("name") == "deckBusy" and v.get("value") == 0 for v in ui["signals"]) and "Choose left" in json.dumps(ui.get("taps", []))
-    def inject(events):
-        temp = root / "ops-deck.tmp"
-        temp.write_text(json.dumps({"v": 1, "kind": "inject", "events": events}))
-        temp.replace(path)
-    try:
-        await_state(lambda: (root / "build/ide/request.json").is_file() and "External proposals: publish a complete directory" in json.dumps(json.loads((root / "deck-debug.json").read_text())))
-        request = json.loads((root / "build/ide/request.json").read_text())
-        assert request["objective"] == "Review behavior"
-        (stage / "proposal.json").write_text(json.dumps({"v": 1, "request": request["request"], "baseline": request["baseline"], "kind": "behavior", "generator": "manual", "files": [{"path": "src/Main.scuzz", "sha256": hashlib.sha256(prop.encode()).hexdigest()}]}))
-        d.parent.mkdir(parents=True, exist_ok=True)
-        stage.replace(d)
-        inject([{"op": "tap", "id": "choicechip:Review"}, {"op": "tap", "id": "choicechip:More evidence"}, {"op": "tap", "id": "outlined:Proposals"}])
-        await_state(ready)
-        inject([{"op": "tap", "id": "button:Choose left"}])
-        await_state(lambda: len(list((root / ".scuzz/ide/records").glob("*.json"))) == 1)
-        inject([{"op": "quit"}])
-        assert proc.wait(timeout=15) == 0
-    finally:
-        if proc.poll() is None:
-            proc.terminate()
-            proc.wait(timeout=15)
-PYDECK
-  python3 - <<'PYDECK'
-import json
-from pathlib import Path
-root = Path("scratchpad/review")
-records = list((root / ".scuzz/ide/records").glob("*.json"))
-assert len(records) == 1, records
-d = json.loads(records[0].read_text())
-c = json.loads((root / ".scuzz/ide/cards" / d["card"] / "card.json").read_text())
-assert d["proposal"] == "p1" and d["lane"] == 0, d
-accepted = d["flip"] == 1
-assert d["decision"] == ("accept" if accepted else "baseline"), d
-expected = {f["path"]: f["content"] for f in c["proposed"] if accepted} if accepted else {f["path"]: f["content"] for f in c["baseline"]}
-assert (root / "src/Main.scuzz").read_text() == expected["src/Main.scuzz"]
-assert len(c["a"]) == 64 and len(c["b"]) == 64 and c["a"] != c["b"], c
-assert c["status"] == "ready" and c["evidence"]["workloads"], c
-for w in c["evidence"]["workloads"]:
-    for side in ["a", "b"]:
-        assert (root / ".scuzz/ide/cards" / c["id"] / w["timelines"][side]).is_file()
-assert not (root / "build/ide/decisions.jsonl").exists()
-PYDECK
-  # Replay a retained UI witness on both compiled source sets.
-  python3 - <<'PYREVIEWUI'
-import difflib, json, os, shutil, subprocess, tomllib
-from pathlib import Path
-repo = Path.cwd()
-cli = Path(os.environ["SCUZZ"])
-root = repo / "scratchpad/review"
-record = json.loads(next((root / ".scuzz/ide/records").glob("*.json")).read_text())
-card_dir = root / ".scuzz/ide/cards" / record["card"]
-card = json.loads((card_dir / "card.json").read_text())
-assert card["evidence"]["witnesses"]
-witness = card_dir / card["evidence"]["witnesses"][0]["path"]
-script = tomllib.loads(witness.read_text())["fuzz"]
-question = next(w for w in card["evidence"]["workloads"] if w["label"].startswith("witness ") and w["events"] == script.get("events", []))
-target = repo / "scratchpad/review-ui-parity"
-shutil.rmtree(target, ignore_errors=True)
-shutil.copytree(repo / "examples/counter", target, ignore=shutil.ignore_patterns("build", ".scuzz"))
-env = dict(os.environ, SCUZZ_HOME=str(repo))
-for side, files in (("a", card["baseline"]), ("b", card["proposed"])):
-    for item in card["baseline"]:
-        (target / item["path"]).write_text(item["content"])
-    for item in files:
-        (target / item["path"]).write_text(item["content"])
-    subprocess.run([str(cli), "fuzz", "--replay", str(witness), str(target)], env=env, check=True, timeout=180, stdout=subprocess.DEVNULL)
-    timeline = target / ("compiled-" + side + ".txt")
-    probe_env = dict(env, SCUZZ_TESTRT="1", SCUZZ_SERVE="1", SCUZZ_KIT="sealed", SCUZZ_SCHED_SEED=script.get("schedule_seed", "0"), SCUZZ_UI_RUNTIME="headless", SCUZZ_UI_SCRIPT=str(target / "build/fuzz/drive.json"), SCUZZ_FUZZ_DUMP=str(target / "compiled-dump.json"), SCUZZ_TIMELINE_DUMP=str(timeline))
-    probe_env["SCUZZ_SCHED_PICKS"] = ";".join(script.get("schedule_picks", []))
-    probe_env["SCUZZ_FAULT_SEED"] = script.get("fault_seed", "")
-    subprocess.run([str(target / "build/counter")], cwd=target, env=probe_env, check=True, timeout=20, stdout=subprocess.DEVNULL)
-    expected = (card_dir / question["timelines"][side]).read_text()
-    actual = timeline.read_text()
-    assert actual == expected, "".join(difflib.unified_diff(expected.splitlines(True), actual.splitlines(True)))
-print("UI review: retained witness has exact compiled parity on both sides")
-PYREVIEWUI
-  # A real write failure leaves a journal. Restart and Undo use that journal.
-  python3 - <<'PYINTEGRITY'
-import hashlib, json, os, shutil, subprocess, time
-from pathlib import Path
-repo = Path.cwd()
-cli = Path(os.environ["SCUZZ"])
-editor = repo / "examples/editor/build/editor"
-root = repo / "scratchpad/integrity"
-shutil.rmtree(root, ignore_errors=True)
-shutil.copytree(repo / "examples/counter", root, ignore=shutil.ignore_patterns("build", ".scuzz"))
-original = (root / "src/Main.scuzz").read_text()
-proposed = original.replace('"Counter"', '"Counter proof"', 1)
-
-def read_ui(where):
-    deadline = time.monotonic() + 5
-    while True:
-        try:
-            return json.loads((where / "debug.json").read_text())
-        except json.JSONDecodeError:
-            if time.monotonic() >= deadline:
-                raise
-            time.sleep(0.005)
-
-def publish(where, files):
-    stage = where / "build/proposals.stage/p"
-    shutil.rmtree(stage, ignore_errors=True)
-    (stage / "src").mkdir(parents=True, exist_ok=True)
-    session_dir = where / ".scuzz/ide"
-    session_dir.mkdir(parents=True, exist_ok=True)
-    (session_dir / "session.json").write_text(json.dumps({"v": 1, "objective": "Review behavior", "allowed": ["src/Main.scuzz", "src/Other.scuzz"], "mode": "external", "model": "inkling-2-mini", "requests": 0}))
-    for path, content in files:
-        (stage / path).write_text(content)
-
-def bind_publication(where):
-    request = json.loads((where / "build/ide/request.json").read_text())
-    stage = where / "build/proposals.stage/p"
-    dest = where / "build/proposals/p"
-    source = stage if stage.exists() else dest
-    files = [{"path": "src/" + p.name, "sha256": hashlib.sha256(p.read_bytes()).hexdigest()} for p in sorted((source / "src").glob("*.scuzz"))]
-    body = json.dumps({"v": 1, "request": request["request"], "baseline": request["baseline"], "kind": "behavior", "generator": "manual", "files": files})
-    if stage.exists():
-        (stage / "proposal.json").write_text(body)
-        shutil.rmtree(dest, ignore_errors=True)
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        stage.replace(dest)
-    else:
-        tmp = dest / "proposal.json.tmp"
-        tmp.write_text(body)
-        tmp.replace(dest / "proposal.json")
-
-def write_ops(where, events):
-    path = where / "inject.json"
-    temp = where / "inject.tmp"
-    temp.write_text(json.dumps({"v": 1, "kind": "inject", "stamp": time.monotonic_ns(), "events": events}))
-    temp.replace(path)
-    return path
-
-def batch(where, events):
-    if len(events) > 1 and events[0] == {"op": "tap", "id": "button:Start"}:
-        return started_batch(where, events)
-    path = write_ops(where, events)
-    env = dict(os.environ, SCUZZ_HOME=str(repo), SCUZZ_UI_RUNTIME="headless", SCUZZ_UI_WIDTH="960", SCUZZ_UI_HEIGHT="560", SCUZZ_UI_SCRIPT=str(path), SCUZZ_UI_DEBUG_DUMP=str(where / "debug.json"))
-    env.pop("SCUZZ_UI_SERVE", None)
-    subprocess.run([str(editor)], cwd=where, env=env, check=True, timeout=180, stdout=subprocess.DEVNULL)
-
-def started_batch(where, events):
-    path = write_ops(where, events[:1])
-    (where / "debug.json").unlink(missing_ok=True)
-    env = dict(os.environ, SCUZZ_HOME=str(repo), SCUZZ_UI_RUNTIME="headless", SCUZZ_UI_WIDTH="960", SCUZZ_UI_HEIGHT="560", SCUZZ_UI_SERVE="1", SCUZZ_LIVE_FRAMES="15000", SCUZZ_UI_SCRIPT=str(path), SCUZZ_UI_INJECT=str(path), SCUZZ_UI_DEBUG_DUMP=str(where / "debug.json"))
-    log = open(where / "batch.log", "w")
-    proc = subprocess.Popen([str(editor)], cwd=where, env=env, stdout=log, stderr=log)
-    def await_ui(predicate):
-        deadline = time.monotonic() + 180
-        while time.monotonic() < deadline:
-            assert proc.poll() is None, (where / "batch.log").read_text()[-3000:]
-            try:
-                ui = json.loads((where / "debug.json").read_text())
-                if predicate(ui): return ui
-            except (FileNotFoundError, json.JSONDecodeError):
-                pass
-            time.sleep(.05)
-        raise AssertionError("started review deadline: " + str(where))
-    try:
-        ui = await_ui(lambda ui: "External proposals: publish a complete directory" in json.dumps(ui) or "unsafe resolved path" in json.dumps(ui))
-        if "unsafe resolved path" not in json.dumps(ui):
-            write_ops(where, events[1:])
-            def preparation_done(ui):
-                idle = any(v.get("name") == "deckBusy" and v.get("value") == 0 for v in ui["signals"])
-                status = json.dumps(ui)
-                ready = any(v.get("name") == "deckArmed" and v.get("value") for v in ui["signals"])
-                excluded = any(json.loads(p.read_text()).get("decision") == "no-observed-difference" for p in (where / ".scuzz/ide/records").glob("*.json"))
-                failed = "Retry preparation explicitly" in status or "unsafe resolved path" in status
-                return idle and (ready or excluded or failed)
-            await_ui(preparation_done)
-        write_ops(where, [{"op": "quit"}])
-        assert proc.wait(timeout=15) == 0
-    finally:
-        if proc.poll() is None:
-            proc.terminate()
-            proc.wait(timeout=15)
-        log.close()
-
-publish(root, [("src/Main.scuzz", proposed), ("src/Other.scuzz", "def other(): Int =\n  3\n\n")])
-fault = root / "fault.c"
-fault.write_text(r'''#define _GNU_SOURCE
-#include <dlfcn.h>
-#include <errno.h>
-#include <string.h>
-int rename(const char *from, const char *to) {
-  static int failed;
-  const char *suffix = "/src/Other.scuzz";
-  size_t n = strlen(to), m = strlen(suffix);
-  if (!failed && (strcmp(to, "src/Other.scuzz") == 0 || (n >= m && strcmp(to + n - m, suffix) == 0))) {
-    failed = 1;
-    errno = EIO;
-    return -1;
-  }
-  int (*next)(const char *, const char *) = dlsym(RTLD_NEXT, "rename");
-  return next(from, to);
-}
-''')
-# This host proof uses an owned process. The wall deadline is its frame budget.
-# The headless pump sleeps 16 ms per live frame.
-if os.uname().sysname == "Linux":
-    library = root / "fault.so"
-    subprocess.run(["clang", "-shared", "-fPIC", str(fault), "-ldl", "-o", str(library)], check=True)
-    inject = write_ops(root, [{"op": "tap", "id": "button:Start"}])
-    (root / "debug.json").unlink(missing_ok=True)
-    live_frames = 15000
-    frame_s = 0.016
-    env = dict(os.environ, SCUZZ_HOME=str(repo), SCUZZ_UI_RUNTIME="headless", SCUZZ_UI_WIDTH="960", SCUZZ_UI_HEIGHT="560", SCUZZ_UI_SERVE="1", SCUZZ_LIVE_FRAMES=str(live_frames), SCUZZ_UI_SCRIPT=str(inject), SCUZZ_UI_INJECT=str(inject), SCUZZ_UI_DEBUG_DUMP=str(root / "debug.json"), LD_PRELOAD=str(library))
-    log = open(root / "live.log", "w")
-    review_wall_start = time.monotonic()
-    proc = subprocess.Popen([str(editor)], cwd=root, env=env, stdout=log, stderr=log)
-    def await_state(predicate):
-        deadline = review_wall_start + live_frames * frame_s
-        while time.monotonic() < deadline:
-            assert proc.poll() is None, (root / "live.log").read_text()[-3000:]
-            try:
-                result = predicate()
-            except (json.JSONDecodeError, FileNotFoundError):
-                result = None
-            if result:
-                return result
-            time.sleep(0.05)
-        shown = ""
-        if (root / "debug.json").exists():
-            try: shown = (root / "debug.json").read_text()[:500]
-            except OSError: shown = ""
-        raise AssertionError("live review deadline\n" + (root / "live.log").read_text()[-1500:] + shown)
-    def ready_card():
-        for path in (root / ".scuzz/ide/cards").glob("*/card.json"):
-            c = json.loads(path.read_text())
-            debug = root / "debug.json"
-            if c["status"] == "ready" and debug.exists():
-                ui = json.loads(debug.read_text())
-                idle = any(v.get("name") == "deckBusy" and v.get("value") == 0 for v in ui.get("signals", []))
-                armed = any(v.get("name") == "deckArmed" and v.get("value") == c["id"] for v in ui.get("signals", []))
-                if idle and armed and "Choose left" in json.dumps(ui.get("taps", [])):
-                    return c
-    try:
-        await_state(lambda: (root / "build/ide/request.json").is_file() and "External proposals: publish a complete directory" in json.dumps(read_ui(root)))
-        write_ops(root, [{"op": "tap", "id": "choicechip:Code"}])
-        await_state(lambda: read_ui(root).get("editors"))
-        write_ops(root, [{"op": "caret", "offset": len(original)}, {"op": "key", "key": "x", "text": "x"}])
-        await_state(lambda: any(v.get("name") == "buf" and v.get("value") == original + "x" for v in read_ui(root)["signals"]))
-        bind_publication(root)
-        write_ops(root, [{"op": "tap", "id": "choicechip:Review"}, {"op": "tap", "id": "choicechip:More evidence"}, {"op": "tap", "id": "outlined:Proposals"}])
-        c = await_state(ready_card)
-        ui = read_ui(root)
-        values = {v["name"]: v["value"] for v in ui["signals"]}
-        assert values["playOn"] == 0 and values["evidenceDetails"] == 0, values
-        evidence = c["evidence"]
-        questions = [w for w in evidence["workloads"] if w["class"] != "same"]
-        selected = next(w for w in questions if w["label"] == values["questionWork"])
-        assert len(selected["events"]) == min(len(w["events"]) for w in questions), selected
-        assert c["question"]["workload"] == values["questionWork"] and c["question"]["step"] == values["step"]
-        assert values["resultLeft"] and values["resultRight"]
-        assert "review-host" in {f["path"] for f in c["inputs"]}
-        for witness in evidence.get("witnesses", []):
-            assert (root / ".scuzz/ide/cards" / c["id"] / witness["path"]).is_file()
-        print("Counter first card readiness (fresh target; cached host):", round((time.monotonic() - review_wall_start) * 1000, 1), "ms wall; freeze to ready:", c["ready"] - c["started"], "ms; required:", evidence["review"]["required"], "; search:", evidence["search"]["ran"])
-        successor_source = original.replace('"Counter"', '"Counter successor"', 1)
-        successor_stage = root / "build/p-next.stage"
-        successor_dir = root / "build/proposals/p-next"
-        (successor_stage / "src").mkdir(parents=True)
-        (successor_stage / "src/Main.scuzz").write_text(successor_source)
-        request = json.loads((root / "build/ide/request.json").read_text())
-        (successor_stage / "proposal.json").write_text(json.dumps({"v": 1, "request": request["request"], "baseline": request["baseline"], "kind": "behavior", "generator": "controlled-successor", "files": [{"path": "src/Main.scuzz", "sha256": hashlib.sha256(successor_source.encode()).hexdigest()}]}))
-        successor_dir.parent.mkdir(parents=True, exist_ok=True)
-        successor_stage.replace(successor_dir)
-        await_state(lambda: "Ready cards: 2 / 2; reserved: 0" in json.dumps(read_ui(root)))
-        assert next(v["value"] for v in read_ui(root)["signals"] if v.get("name") == "deckArmed") == c["id"]
-        unread = root / "build/proposals/p-unread"
-        unread.mkdir()
-        (unread / "proposal.json").write_text("incomplete independent publication")
-        time.sleep(.4)
-        assert "Ready cards: 2 / 2; reserved: 0" in json.dumps(read_ui(root))
-        assert not any(json.loads(path.read_text()).get("proposal") == "p-unread" for path in (root / ".scuzz/ide/cards").glob("*/card.json"))
-        start = time.monotonic()
-        write_ops(root, [{"op": "tap", "id": "choicechip:More evidence"}, {"op": "tap", "id": "outlined:Randomize"}])
-        await_state(lambda: next(v["value"] for v in read_ui(root)["signals"] if v.get("name") == "deckArmed") != c["id"])
-        card_ms = (time.monotonic() - start) * 1000
-        write_ops(root, [{"op": "tap", "id": "choicechip:More evidence"}, {"op": "tap", "id": "outlined:Randomize"}])
-        await_state(lambda: next(v["value"] for v in read_ui(root)["signals"] if v.get("name") == "deckArmed") == c["id"])
-        print("Counter cached card navigation:", round(card_ms, 1), "ms; 250 ms target:", "met" if card_ms < 250 else "unmet")
-        # Navigation uses the loaded evidence while its files are unavailable.
-        other = max(questions, key=lambda w: len(w["events"]))
-        assert other["label"] != selected["label"] and other["events"]
-        cached = root / ".scuzz/ide/cards" / c["id"]
-        held = cached.with_name(cached.name + "-held")
-        build = root / "build"
-        held_build = root / "build-held"
-        cached.rename(held)
-        build.rename(held_build)
-        try:
-            time.sleep(.55)
-            assert next(v["value"] for v in read_ui(root)["signals"] if v.get("name") == "deckArmed") == c["id"]
-            write_ops(root, [{"op": "tap", "id": "choicechip:More evidence"}])
-            await_state(lambda: any(v.get("name") == "evidenceDetails" and v.get("value") == 1 for v in read_ui(root)["signals"]))
-            start = time.monotonic()
-            write_ops(root, [{"op": "tap", "id": "textbutton:" + other["label"]}])
-            await_state(lambda: any(v.get("name") == "questionWork" and v.get("value") == other["label"] for v in read_ui(root)["signals"]))
-            work_ms = (time.monotonic() - start) * 1000
-            current = {v["name"]: v["value"] for v in read_ui(root)["signals"]}
-            index = 0 if current["step"] != 0 else 1
-            assert len(current["rail"]) > index
-            start = time.monotonic()
-            write_ops(root, [{"op": "tap", "id": "textbutton:" + current["rail"][index]}])
-            await_state(lambda: any(v.get("name") == "step" and v.get("value") == index for v in read_ui(root)["signals"]))
-            step_ms = (time.monotonic() - start) * 1000
-            current = {v["name"]: v["value"] for v in read_ui(root)["signals"]}
-            assert current["playOn"] == 0 and current["deckArmed"] == c["id"] and current["resultLeft"] and current["resultRight"]
-            print("Counter cached navigation:", round(work_ms, 1), "ms workload;", round(step_ms, 1), "ms step; 250 ms target:", "met" if max(work_ms, step_ms) < 250 else "unmet")
-        finally:
-            held_build.rename(build)
-            held.rename(cached)
-        dirty = next(v["value"] for v in ui["signals"] if v.get("name") == "buf")
-        assert dirty == original + "x", dirty
-        lane = "Choose left" if c["flip"] == 1 else "Choose right"
-        write_ops(root, [{"op": "tap", "id": "choicechip:Question"}, {"op": "tap", "id": "button:" + lane}])
-        def refused_dirty():
-            ui = read_ui(root)
-            return any(v.get("name") == "deltaStatus" and "dirty buffer:" in json.dumps(v.get("value")) for v in ui.get("signals", []))
-        await_state(refused_dirty)
-        time.sleep(.7)
-        assert refused_dirty()
-        ui = read_ui(root)
-        assert any(v.get("name") == "deckArmed" and not v.get("value") for v in ui["signals"])
-        assert "Retry preparation explicitly" in json.dumps(ui)
-        assert not any(v.get("label") in ("Choose left", "Choose right", "Can't decide") for v in ui.get("taps", []))
-        assert (root / "src/Main.scuzz").read_text() == original
-        assert not (root / "src/Other.scuzz").exists()
-        assert not list((root / ".scuzz/ide/records").glob("*.json"))
-        ui = read_ui(root)
-        assert any(v.get("name") == "buf" and v.get("value") == dirty for v in ui["signals"])
-        write_ops(root, [{"op": "quit"}])
-        assert proc.wait(timeout=15) == 0
-        assert successor_dir.is_dir() and unread.is_dir()
-        previous_request = (root / "build/ide/request.json").read_text()
-        previous_card = c
-        previous_report = (root / "build/ide/report.json").read_bytes()
-        write_ops(root, [{"op": "tap", "id": "button:Start"}])
-        (root / "debug.json").unlink()
-        review_wall_start = time.monotonic()
-        proc = subprocess.Popen([str(editor)], cwd=root, env=env, stdout=log, stderr=log)
-        await_state(lambda: "External proposals: publish a complete directory" in json.dumps(read_ui(root)))
-        bind_publication(root)
-        write_ops(root, [{"op": "tap", "id": "choicechip:Review"}, {"op": "tap", "id": "choicechip:More evidence"}, {"op": "tap", "id": "outlined:Proposals"}])
-        c = await_state(ready_card)
-        if c["id"] != previous_card["id"]:
-            write_ops(root, [{"op": "tap", "id": "choicechip:More evidence"}, {"op": "tap", "id": "outlined:Randomize"}])
-            c = await_state(lambda: (candidate if (candidate := ready_card()) and candidate["id"] == previous_card["id"] else None))
-        assert "Ready cards: 2 / 2; reserved: 0" in json.dumps(read_ui(root))
-        assert successor_dir.is_dir() and unread.is_dir()
-        successor_dir.rename(root / "retained-successor")
-        unread.rename(root / "retained-independent")
-        assert c == previous_card and (root / "build/ide/request.json").read_text() == previous_request
-        assert (root / "build/ide/report.json").read_bytes() == previous_report
-        print("Counter warm card readiness:", round((time.monotonic() - review_wall_start) * 1000, 1), "ms wall; saved card identity and evidence reused")
-        lane = "Choose left" if c["flip"] == 1 else "Choose right"
-        write_ops(root, [{"op": "tap", "id": "choicechip:Question"}, {"op": "tap", "id": "button:" + lane}])
-        journal = root / ".scuzz/ide/journal.json"
-        await_state(lambda: journal.exists() and journal.read_text() and (root / "src/Main.scuzz").read_text() == proposed)
-        assert not (root / "src/Other.scuzz").exists()
-        write_ops(root, [{"op": "quit"}])
-        assert proc.wait(timeout=15) == 0
-    finally:
-        if proc.poll() is None:
-            proc.terminate()
-            proc.wait(timeout=15)
-        log.close()
-    batch(root, [])
-    assert (root / "src/Main.scuzz").read_text() == proposed
-    assert any(v.get("name") == "buf" and v.get("value") == proposed for v in read_ui(root)["signals"])
-    assert (root / "src/Other.scuzz").read_text() == "def other(): Int =\n  3\n\n"
-    assert journal.read_text() == ""
-    records = list((root / ".scuzz/ide/records").glob("*.json"))
-    assert len(records) == 1, records
-    shutil.rmtree(root / "build")
-    batch(root, [])
-    assert len(list((root / ".scuzz/ide/records").glob("*.json"))) == 1
-    batch(root, [{"op": "tap", "id": "choicechip:Review"}, {"op": "tap", "id": "outlined:Undo"}])
-    assert (root / "src/Main.scuzz").read_text() == original
-    assert any(v.get("name") == "buf" and v.get("value") == original for v in read_ui(root)["signals"])
-    assert not (root / "src/Other.scuzz").exists()
-    assert len(list((root / ".scuzz/ide/records").glob("*.json"))) == 2
-    publish(root, [("src/Main.scuzz", proposed), ("src/Other.scuzz", "def other(): Int =\n  3\n\n")])
-    env.pop("LD_PRELOAD", None)
-    write_ops(root, [{"op": "tap", "id": "button:Start"}])
-    (root / "debug.json").unlink(missing_ok=True)
-    log = open(root / "live.log", "a")
-    review_wall_start = time.monotonic()
-    proc = subprocess.Popen([str(editor)], cwd=root, env=env, stdout=log, stderr=log)
-    try:
-        await_state(lambda: (root / "build/ide/request.json").is_file() and "External proposals: publish a complete directory" in json.dumps(read_ui(root)))
-        bind_publication(root)
-        write_ops(root, [{"op": "tap", "id": "choicechip:Review"}, {"op": "tap", "id": "choicechip:More evidence"}, {"op": "tap", "id": "outlined:Proposals"}])
-        c = await_state(ready_card)
-        lane = "Choose left" if c["flip"] == 1 else "Choose right"
-        write_ops(root, [{"op": "tap", "id": "button:" + lane}, {"op": "tap", "id": "button:" + lane}])
-        def accepted_clean():
-            ui = read_ui(root)
-            idle = any(v.get("name") == "deckBusy" and v.get("value") == 0 for v in ui["signals"])
-            return idle and len(list((root / ".scuzz/ide/records").glob("*.json"))) == 3 and any(v.get("name") == "buf" and v.get("value") == proposed for v in ui["signals"])
-        await_state(accepted_clean)
-        write_ops(root, [{"op": "tap", "id": "choicechip:Verify"}, {"op": "tap", "id": "outlined:Check"}])
-        await_state(lambda: any(v.get("name") == "checkedSource" and v.get("value") == proposed for v in read_ui(root)["signals"]))
-        write_ops(root, [{"op": "tap", "id": "choicechip:Develop"}, {"op": "tap", "id": "choicechip:Code"}])
-        def checked_acceptance():
-            ui = read_ui(root)
-            checked = any(v.get("name") == "checkedSource" and v.get("value") == proposed for v in ui["signals"])
-            return checked and any(v.get("tokens", 0) > 0 for v in ui.get("editors", []))
-        await_state(checked_acceptance)
-        assert (root / "src/Main.scuzz").read_text() == proposed
-        assert (root / "src/Other.scuzz").read_text() == "def other(): Int =\n  3\n\n"
-        assert len(list((root / ".scuzz/ide/records").glob("*.json"))) == 3
-        write_ops(root, [{"op": "quit"}])
-        assert proc.wait(timeout=15) == 0
-    finally:
-        if proc.poll() is None:
-            proc.terminate()
-            proc.wait(timeout=15)
-        log.close()
-else:
-    print("live filesystem fault injection: unverified on this host")
-
-failure = repo / "scratchpad/review-failure"
-shutil.rmtree(failure, ignore_errors=True)
-shutil.copytree(repo / "examples/counter", failure, ignore=shutil.ignore_patterns("build", ".scuzz"))
-(failure / "failure.scuzz_verify").write_text('def sharedFailure(t: Timeline): Verdict =\n  Verdict.fail(0, "shared failure")\n\n')
-publish(failure, [("src/Main.scuzz", proposed)])
-batch(failure, [{"op": "tap", "id": "button:Start"}])
-bind_publication(failure)
-batch(failure, [{"op": "tap", "id": "button:Start"}, {"op": "tap", "id": "choicechip:Review"}, {"op": "tap", "id": "choicechip:More evidence"}, {"op": "tap", "id": "outlined:Proposals"}])
-report = json.loads((failure / "build/ide/report.json").read_text())
-assert not report["review"]["complete"] and any(w["why_b"] for w in report["workloads"]), report
-assert (failure / "src/Main.scuzz").read_text() == original
-assert not list((failure / ".scuzz/ide/records").glob("*.json"))
-assert all(json.loads(p.read_text())["status"] != "ready" for p in (failure / ".scuzz/ide/cards").glob("*/card.json"))
-
-source_only = repo / "scratchpad/review-source-only"
-shutil.rmtree(source_only, ignore_errors=True)
-shutil.copytree(repo / "examples/counter", source_only, ignore=shutil.ignore_patterns("build", ".scuzz"))
-publish(source_only, [("src/Main.scuzz", original.replace("noteDrive(n:", "noteDrive(steps:").replace("steps: Int where n >= 0", "steps: Int where steps >= 0"))])
-batch(source_only, [{"op": "tap", "id": "button:Start"}])
-bind_publication(source_only)
-batch(source_only, [{"op": "tap", "id": "button:Start"}, {"op": "tap", "id": "choicechip:Review"}, {"op": "tap", "id": "choicechip:More evidence"}, {"op": "tap", "id": "outlined:Proposals"}])
-assert (source_only / "src/Main.scuzz").read_text() == original
-records = [json.loads(p.read_text()) for p in (source_only / ".scuzz/ide/records").glob("*.json")]
-assert len(records) == 1 and records[0]["decision"] == "no-observed-difference" and records[0]["kind"] == "automatic", records
-assert not records[0]["writes"] and records[0]["evidence"]["review"]["complete"]
-assert records[0]["evidence"]["search"]["ran"] == 32
-assert (source_only / "build/proposals/p/proposal.json").is_file()
-excluded = [json.loads(p.read_text()) for p in (source_only / ".scuzz/ide/cards").glob("*/card.json")]
-assert len(excluded) == 1 and excluded[0]["status"] == "excluded", excluded
-assert excluded[0]["proposal"] == "p" and records[0]["card"] == excluded[0]["id"]
-assert not (source_only / ".scuzz/ide/last.json").exists()
-ui = read_ui(source_only)
-assert not any(v.get("name") == "deckArmed" and v.get("value") for v in ui["signals"])
-
-repair = repo / "scratchpad/review-repair"
-shutil.rmtree(repair, ignore_errors=True)
-shutil.copytree(repo / "examples/counter", repair, ignore=shutil.ignore_patterns("build", ".scuzz"))
-(repair / "src/Main.scuzz").write_text(original.replace("Signal.get(count) + 1", 'Signal.get(count) + "x"'))
-assert (repair / "src/Main.scuzz").read_text() != original
-publish(repair, [("src/Main.scuzz", proposed)])
-batch(repair, [{"op": "tap", "id": "button:Start"}])
-bind_publication(repair)
-batch(repair, [{"op": "tap", "id": "button:Start"}, {"op": "tap", "id": "choicechip:Review"}, {"op": "tap", "id": "choicechip:More evidence"}, {"op": "tap", "id": "outlined:Proposals"}])
-cards = [json.loads(p.read_text()) for p in (repair / ".scuzz/ide/cards").glob("*/card.json")]
-assert len(cards) == 1 and cards[0]["status"] == "ready", cards
-assert all(w["why_a"] == "check failed" and w["why_b"] is None for w in cards[0]["evidence"]["workloads"])
-
-for side in ("publication", "target"):
-    unsafe = repo / ("scratchpad/review-unsafe-" + side)
-    shutil.rmtree(unsafe, ignore_errors=True)
-    shutil.copytree(repo / "examples/counter", unsafe, ignore=shutil.ignore_patterns("build", ".scuzz"))
-    publish(unsafe, [("src/Main.scuzz", proposed)])
-    batch(unsafe, [{"op": "tap", "id": "button:Start"}])
-    bind_publication(unsafe)
-    linked = unsafe / ("build/proposals/p/src/Main.scuzz" if side == "publication" else "src/Main.scuzz")
-    outside = unsafe / "outside.scuzz"
-    outside.write_text(linked.read_text())
-    linked.unlink()
-    linked.symlink_to(outside)
-    batch(unsafe, [{"op": "tap", "id": "button:Start"}, {"op": "tap", "id": "choicechip:Review"}, {"op": "tap", "id": "choicechip:More evidence"}, {"op": "tap", "id": "outlined:Proposals"}])
-    assert outside.read_text() == (proposed if side == "publication" else original)
-    assert not list((unsafe / ".scuzz/ide/cards").glob("*/card.json"))
-    assert not list((unsafe / ".scuzz/ide/records").glob("*.json"))
-
-paused_root = repo / "scratchpad/paused-settings"
-shutil.rmtree(paused_root, ignore_errors=True)
-shutil.copytree(repo / "examples/counter", paused_root, ignore=shutil.ignore_patterns("build", ".scuzz"))
-paused_storage = paused_root / ".scuzz/ide"
-paused_storage.mkdir(parents=True)
-paused_metadata = paused_storage / "session.json"
-paused_metadata.write_text(json.dumps({"v": 1, "baseline_epoch": "restored-paused-source", "objective": "Review paused settings", "allowed": ["src/Main.scuzz"], "mode": "external", "model": "inkling-2-mini", "requests": 0}))
-paused_source = (paused_root / "src/Main.scuzz").read_text()
-paused_inject = write_ops(paused_root, [{"op": "tap", "id": "choicechip:Session"}])
-paused_env = dict(os.environ, SCUZZ_HOME=str(repo), SCUZZ_UI_RUNTIME="headless", SCUZZ_UI_WIDTH="960", SCUZZ_UI_HEIGHT="560", SCUZZ_UI_SERVE="1", SCUZZ_LIVE_FRAMES="15000", SCUZZ_UI_SCRIPT=str(paused_inject), SCUZZ_UI_INJECT=str(paused_inject), SCUZZ_UI_DEBUG_DUMP=str(paused_root / "debug.json"))
-paused_log = open(paused_root / "live.log", "w")
-paused_proc = subprocess.Popen([str(editor)], cwd=paused_root, env=paused_env, stdout=paused_log, stderr=paused_log)
-def paused_wait(predicate):
-    deadline = time.monotonic() + 30
-    while time.monotonic() < deadline:
-        assert paused_proc.poll() is None, (paused_root / "live.log").read_text()[-1000:]
-        try:
-            result = predicate()
-            if result: return result
-        except (FileNotFoundError, json.JSONDecodeError):
-            pass
-        time.sleep(.025)
-    raise AssertionError("paused settings deadline")
-def paused_saved():
-    return json.loads(paused_metadata.read_text())
-def paused_ready_ui():
-    value = read_ui(paused_root)
-    return value if any(f.get("label") == "One short objective" for f in value.get("fields", [])) else None
-try:
-    ui = paused_wait(paused_ready_ui)
-    initial = paused_saved()
-    expected = {"objective": initial["objective"], "allowed": initial["allowed"], "mode": 0, "model": initial["model"]}
-    assert any(v.get("type") == "str" and v.get("value") == json.dumps(expected, separators=(',', ':')) for v in ui["signals"])
-    index = next(f["i"] for f in ui["fields"] if f.get("label") == "One short objective")
-    write_ops(paused_root, [{"op": "text", "i": index, "value": "Another paused objective"}])
-    changed = paused_wait(lambda: (value if (value := paused_saved())["objective"] == "Another paused objective" and value["baseline_epoch"] != initial["baseline_epoch"] else None))
-    time.sleep(.7)
-    assert paused_saved()["baseline_epoch"] == changed["baseline_epoch"]
-    write_ops(paused_root, [{"op": "text", "i": index, "value": initial["objective"]}])
-    restored = paused_wait(lambda: (value if (value := paused_saved())["objective"] == initial["objective"] and value["baseline_epoch"] != changed["baseline_epoch"] else None))
-    assert restored["baseline_epoch"] != initial["baseline_epoch"]
-    assert restored["requests"] == 0 and not (paused_root / "build/ide/request.json").exists()
-    assert (paused_root / "src/Main.scuzz").read_text() == paused_source
-    write_ops(paused_root, [{"op": "quit"}])
-    assert paused_proc.wait(timeout=15) == 0
-    print("Headless session restores its settings. Paused objective changes advance the baseline once. No request or source write starts.")
-finally:
-    if paused_proc.poll() is None:
-        paused_proc.terminate()
-        paused_proc.wait(timeout=15)
-    paused_log.close()
-
-PYINTEGRITY
-  # Live generation: mutation sites of the working tree become proposals.
-  python3 - <<'PY'
-import json
-ops = {"v": 1, "kind": "inject", "events": [
-    {"op": "tap", "id": "choicechip:Review"}, {"op": "tap", "id": "choicechip:More evidence"},
-    {"op": "tap", "id": "outlined:Generate mutations"},
-    {"op": "pump", "k": 50},
-]}
-ops["events"].insert(0, {"op": "tap", "id": "button:Start"})
-open("scratchpad/review/ops-gen.json", "w").write(json.dumps(ops))
-PY
-  (cd scratchpad/review && SCUZZ_HOME="$ROOT" "$SCUZZ" run --target headless --exec ops-gen.json "$ROOT/examples/editor")
-  python3 - <<'PY'
-import os
-props = [p for p in os.listdir("scratchpad/review/build/proposals") if p.startswith("m")]
-assert props, os.listdir("scratchpad/review/build/proposals")
-first = sorted(props)[0]
-src = os.path.join("scratchpad/review/build/proposals", first, "src", "Main.scuzz")
-assert os.path.isfile(src), src
-disk = open("scratchpad/review/src/Main.scuzz").read()
-assert open(src).read() != disk
-PY
+gone = subprocess.run([str(cli), "ide"], env=env, capture_output=True, text=True, timeout=30)
+assert gone.returncode != 0 and "unrecognized subcommand" in gone.stderr
+print("Models: offline catalog, cache locations, incomplete artifacts, unknown download, and removed ide command")
+PYMODELS
 }
 
 slice_ui_test() {
@@ -2665,9 +1334,6 @@ assert "count" in br["claimed"]["signalInt"], br
 assert "signals" not in br["unclaimed"], br
 PY
   "$SCUZZ" fuzz --iterations 0 examples/studio
-  mkdir -p scratchpad/editor
-  (cd scratchpad/editor && SCUZZ_HOME="$ROOT" "$SCUZZ" fuzz --iterations 0 "$ROOT/examples/editor")
-  prove_evaluator_replay editor
 }
 
 slice_gpu() {
@@ -2709,7 +1375,7 @@ slice_new_ui() {
   "$SCUZZ" new --ui --path /tmp scuzz-v0app
   "$SCUZZ" fmt --check /tmp/scuzz-v0app
   "$SCUZZ" check /tmp/scuzz-v0app
-  grep -q 'tap button:+1' /tmp/scuzz-v0app/corpus/plus.toml
+  grep -q 'tap iconleading:+1' /tmp/scuzz-v0app/corpus/plus.toml
   "$SCUZZ" fuzz --iterations 4 /tmp/scuzz-v0app
   python3 - <<'PY'
 import json
@@ -2718,9 +1384,9 @@ with open("/tmp/scuzz-v0app/build/fuzz/summary.json") as f:
 assert d["fuzz"]["ok"] is True
 assert d["fuzz"]["iterations"] == 4
 assert d["fuzz"]["search"] > 0
-assert "button:+1" in d["triggers"]["declared"], d["triggers"]
-assert "button:+1" in d["triggers"]["reached"], d["triggers"]
-assert "button:+1" not in d["triggers"]["never"], d["triggers"]
+assert "iconleading:+1" in d["triggers"]["declared"], d["triggers"]
+assert "iconleading:+1" in d["triggers"]["reached"], d["triggers"]
+assert "iconleading:+1" not in d["triggers"]["never"], d["triggers"]
 PY
   "$SCUZZ" run --target headless --exec "" /tmp/scuzz-v0app
   test -f /tmp/scuzz-v0app/build/snapshot.png
@@ -2775,7 +1441,6 @@ slice_ios() {
   need_cmd xcrun "Install Xcode and an iOS simulator runtime"
   need_cmd python3 "Install the Xcode command-line tools"
   "$SCUZZ" fuzz --iterations 0 examples/network-ui
-  "$SCUZZ" fuzz --iterations 0 examples/ide-mobile
   python3 crates/runtime/tests/test_net_apple.py --ios
   "$SCUZZ" fuzz --iterations 0 examples/counter
   python3 crates/embedder-mobile/shells/ios/test_loop.py "$SCUZZ"
@@ -2788,19 +1453,6 @@ slice_mobile() {
     ./examples/counter/build/counter 2>&1 | tee /tmp/mobile.out
   grep -q "UiRuntime.Mobile" /tmp/mobile.out
   grep -q "scuzz mobile: present" /tmp/mobile.out
-  env SCUZZ_IDE_MOBILE_DIR=/tmp/scuzz-mobile-shell-state \
-    "$SCUZZ" run --target headless --out-dir /tmp/scuzz-ide-mobile-shell --exec "" examples/ide-mobile
-  env SCUZZ_UI_RUNTIME=mobile SCUZZ_MOBILE_SHELL=1 SCUZZ_UI_WIDTH=390 SCUZZ_UI_HEIGHT=844 \
-    SCUZZ_IDE_MOBILE_DIR=/tmp/scuzz-mobile-shell-state \
-    /tmp/scuzz-ide-mobile-shell/ide-mobile 2>&1 | tee /tmp/ide-mobile.out
-  grep -q "UiRuntime.Mobile" /tmp/ide-mobile.out
-  grep -q "scuzz mobile: present" /tmp/ide-mobile.out
-  if "$SCUZZ" package --target android examples/ide-mobile > /tmp/android-ide-mobile.out 2>&1; then
-    test -f examples/ide-mobile/build/package/android/lib/arm64-v8a/libscuzz.so
-    test -f examples/ide-mobile/build/package/android/ide-mobile.apk
-  else
-    grep -Eq "ANDROID_NDK_HOME|ANDROID_HOME" /tmp/android-ide-mobile.out
-  fi
   host_target="linux"
   [ "$(uname -s)" = Darwin ] && host_target="macos"
   "$SCUZZ" package --target "$host_target" examples/counter
@@ -2934,7 +1586,7 @@ name = sys.argv[3]
 package = repo / 'examples' / name
 build = package / 'build'
 source = build / 'fuzz/ev'
-ui = name in ('editor', 'layout', 'list', 'controls', 'split', 'choices', 'disclosure', 'inline', 'tooltips', 'shaping', 'themes', 'text', 'measured', 'select', 'motion')
+ui = name in ('layout', 'list', 'controls', 'split', 'choices', 'disclosure', 'inline', 'tooltips', 'shaping', 'themes', 'text', 'measured', 'select', 'motion')
 cases = {
     'motion': [('rotation-baseline', [
         {'op': 'resize', 'width': 640, 'height': 2000, 'scale': 1},
@@ -3644,14 +2296,6 @@ cases = {
         ('maps', [{'op': 'drive', 'name': 'evMaps', 'args': []}])] + [
         (f'module-{seed}-{rev}', [{'op': 'drive', 'name': 'evModuleOrder', 'args': [seed, rev]}])
         for seed in range(6) for rev in range(2)],
-    'editor': [('idle', None), ('queue-cache', [
-        {'op': 'drive', 'name': 'queueCacheFlow', 'args': [3]}]),
-        ('protocol', [
-            {'op': 'drive', 'name': 'laneFlow', 'args': [0, 1]},
-            {'op': 'drive', 'name': 'journalFlow', 'args': [4]},
-            {'op': 'drive', 'name': 'staleFlow', 'args': [3]},
-            {'op': 'drive', 'name': 'laneFlow', 'args': [1, 0]},
-            {'op': 'drive', 'name': 'unsafeFlow', 'args': [5]}])],
 }[name]
 base_env = {k: v for k, v in os.environ.items() if not k.startswith('SCUZZ_')}
 base_env['SCUZZ_HOME'] = str(repo)
@@ -3824,11 +2468,11 @@ for label, events in cases:
         if label.startswith('rotation-'):
             import math
             transition = next(item for item in native['transitions'] if item['kind'] == 'rotation')
-            expected = {'rotation-baseline': (0, 0, 0), 'rotation-pending': (23, 90, 6), 'rotation-retarget': (19, -90, 7),
+            expected = {'rotation-baseline': (0, 0, 0), 'rotation-pending': (52, 90, 6), 'rotation-retarget': (16, -90, 7),
                 'rotation-flip': (180, 180, 0), 'rotation-full': (360, 360, 0), 'rotation-reset': (0, 0, 0),
                 'rotation-hidden': (-90, -90, 0), 'rotation-reduced': (90, 90, 0),
-                'rotation-retained': (45, -90, 6), 'rotation-device': (23, 90, 6),
-                'rotation-paused-target': (23, -90, 8)}[label]
+                'rotation-retained': (-14, -90, 6), 'rotation-device': (52, 90, 6),
+                'rotation-paused-target': (52, -90, 8)}[label]
             assert tuple(transition[key] for key in ('value', 'target', 'remaining')) == expected, transition
             values = {item.get('name'): item.get('value') for item in native['signals']}
             assert values['rotationValue'] == expected[1], values
@@ -3862,11 +2506,11 @@ for label, events in cases:
             continue
         if label.startswith('scale-'):
             transition = next(item for item in native['transitions'] if item['kind'] == 'scale')
-            expected = {'scale-baseline': (100, 100, 0), 'scale-pending': (125, 200, 6), 'scale-retarget': (127, 50, 7),
+            expected = {'scale-baseline': (100, 100, 0), 'scale-pending': (158, 200, 6), 'scale-retarget': (134, 50, 7),
                 'scale-collapse': (0, 0, 0), 'scale-reset': (100, 100, 0),
                 'scale-hidden': (50, 50, 0), 'scale-reduced': (200, 200, 0),
-                'scale-retained': (163, 50, 6), 'scale-device': (125, 200, 6),
-                'scale-paused-target': (125, 50, 8), 'scale-small': (1, 1, 0)}[label]
+                'scale-retained': (113, 50, 6), 'scale-device': (158, 200, 6),
+                'scale-paused-target': (158, 50, 8), 'scale-small': (1, 1, 0)}[label]
             assert tuple(transition[key] for key in ('value', 'target', 'remaining')) == expected, transition
             values = {item.get('name'): item.get('value') for item in native['signals']}
             assert values['scaleValue'] == expected[1], values
@@ -3890,11 +2534,11 @@ for label, events in cases:
             continue
         if label.startswith('position-'):
             transition = next(item for item in native['transitions'] if item['kind'] == 'position')
-            expected = {'position-pending': (56, 46, 176, 136, 6),
-                'position-retarget': (74, 57, 56, 26, 7), 'position-axes': (176, 46, 176, 136, 6),
+            expected = {'position-pending': (109, 85, 176, 136, 6),
+                'position-retarget': (110, 80, 56, 26, 7), 'position-axes': (176, 85, 176, 136, 6),
                 'position-origin': (0, 0, 0, 0, 0), 'position-hidden': (56, 26, 56, 26, 0),
-                'position-reduced': (176, 136, 176, 136, 0), 'position-retained': (146, 109, 56, 26, 6),
-                'position-scale': (56, 46, 176, 136, 6), 'position-paused-target': (56, 46, 56, 26, 8),
+                'position-reduced': (176, 136, 176, 136, 0), 'position-retained': (107, 72, 56, 26, 6),
+                'position-scale': (109, 85, 176, 136, 6), 'position-paused-target': (109, 85, 56, 26, 8),
                 'position-clipped': (330, 250, 330, 250, 0)}[label]
             assert tuple(transition[key] for key in ('x', 'y', 'targetX', 'targetY', 'remaining')) == expected, transition
             values = {item.get('name'): item.get('value') for item in native['signals']}
@@ -3914,12 +2558,12 @@ for label, events in cases:
             continue
         if label.startswith('content-'):
             transition = next(item for item in native['transitions'] if item['kind'] == 'contentSize')
-            expected = {'content-pending': (616, 115, 616, 160, 6),
-                'content-retarget': (616, 122.1875, 616, 120, 7),
+            expected = {'content-pending': (616, 134.6875, 616, 160, 6),
+                'content-retarget': (616, 136.983566, 616, 120, 7),
                 'content-collapse': (0, 0, 0, 0, 0), 'content-hidden': (616, 120, 616, 120, 0),
-                'content-reduced': (616, 160, 616, 160, 0), 'content-retained': (616, 145, 616, 100, 6),
-                'content-scale': (336, 115, 336, 160, 6), 'content-paused-target': (616, 115, 616, 120, 8),
-                'content-resize': (531, 160, 276, 160, 6)}[label]
+                'content-reduced': (616, 160, 616, 160, 0), 'content-retained': (616, 125.3125, 616, 100, 6),
+                'content-scale': (336, 134.6875, 336, 160, 6), 'content-paused-target': (616, 134.6875, 616, 120, 8),
+                'content-resize': (419.4375, 160, 276, 160, 6)}[label]
             assert tuple(transition[key] for key in ('width', 'height', 'targetWidth', 'targetHeight', 'remaining')) == expected, transition
             values = {item.get('name'): item.get('value') for item in native['signals']}
             mode = {'content-retarget': 2, 'content-hidden': 2, 'content-paused-target': 2,
@@ -3935,11 +2579,11 @@ for label, events in cases:
             continue
         if label.startswith('size-'):
             transition = next(item for item in native['transitions'] if item['kind'] == 'size')
-            expected = {'size-pending': (120, 90, 240, 180, 6),
-                'size-retarget': (128, 96, 40, 30, 7), 'size-axes': (240, 90, 240, 180, 6),
+            expected = {'size-pending': (173, 129, 240, 180, 6),
+                'size-retarget': (148, 111, 40, 30, 7), 'size-axes': (240, 129, 240, 180, 6),
                 'size-collapse': (0, 0, 0, 0, 0), 'size-hidden': (40, 30, 40, 30, 0),
-                'size-reduced': (240, 180, 240, 180, 0), 'size-retained': (200, 150, 80, 60, 6),
-                'size-scale': (120, 90, 240, 180, 6)}[label]
+                'size-reduced': (240, 180, 240, 180, 0), 'size-retained': (148, 111, 80, 60, 6),
+                'size-scale': (173, 129, 240, 180, 6)}[label]
             assert tuple(transition[key] for key in ('width', 'height', 'targetWidth', 'targetHeight', 'remaining')) == expected, transition
             values = {item.get('name'): item.get('value') for item in native['signals']}
             assert (values['boxWidth'], values['boxHeight']) == expected[2:4], values
@@ -3953,8 +2597,8 @@ for label, events in cases:
             continue
         transition = native['transitions'][0]
         assert transition['kind'] == 'opacity', transition
-        expected = {'pending': (75, 0, 6), 'retarget': (72, 100, 6),
-                    'input-batch': (88, 50, 6), 'reduced': (0, 0, 0),
+        expected = {'pending': (42, 0, 6), 'retarget': (68, 100, 6),
+                    'input-batch': (71, 50, 6), 'reduced': (0, 0, 0),
                     'retained': (0, 0, 0), 'hide': (100, 100, 0)}[label]
         assert tuple(transition[key] for key in ('value', 'target', 'remaining')) == expected, transition
         values = {s.get('name'): s.get('value') for s in native['signals']}
@@ -5310,7 +3954,7 @@ def scene(value: Signal[Int], child: View): View =
     (sys.argv[3], 'scale-glyph', '''@main def main: IO[Unit] =
   for {
     value = Signal.make(100)
-    _ <- Ui.run(_ => View.theme(Theme.metrics(Theme.light(), 14, 6, 0, 0, 40), View.column([View.wrap([View.button("Normal", _ => Signal.set(value, 100)), View.button("Fraction", _ => Signal.set(value, 113)), View.button("Double", _ => Signal.set(value, 200)), View.button("Quad", _ => Signal.set(value, 400)), View.button("Huge", _ => Signal.set(value, 100000)), View.button("Maximum", _ => Signal.set(value, 9223372036854775807))]), View.semantics("Glyph scene", View.sized(300, 160, View.clip(View.stack([View.sized(300, 160, View.background(Color.rgb(255, 255, 255), View.text(""))), View.positioned(130, 70, View.animatedScale(value, 8, View.sized(40, 20, View.textColor(Color.rgb(0, 0, 0), View.text("HHHH")))))]))))])))
+    _ <- Ui.run(_ => View.theme(Theme.metrics(Theme.light(), 14, 6, 0, 0, 40), View.column([View.wrap([View.button("Normal", _ => Signal.set(value, 100)), View.button("Fraction", _ => Signal.set(value, 113)), View.button("Double", _ => Signal.set(value, 200)), View.button("Quad", _ => Signal.set(value, 400)), View.button("Huge", _ => Signal.set(value, 100000)), View.button("Maximum", _ => Signal.set(value, 9223372036854775807))]), View.semantics("Glyph scene", View.sized(300, 160, View.clip(View.stack([View.sized(300, 160, View.background(Color.rgb(255, 255, 255), View.text(""))), View.positioned(122, 70, View.animatedScale(value, 8, View.sized(56, 20, View.textColor(Color.rgb(0, 0, 0), View.text("HHHH")))))]))))])))
   } yield ()
 '''),
  ]

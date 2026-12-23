@@ -34,11 +34,17 @@ typedef struct {
 } SwRotClip;
 
 typedef struct {
+  double inv_a, inv_b, tx, ty, scale;
+  float x, y, w, h, radius;
+} SwRRectClip;
+
+typedef struct {
   int x0;
   int y0;
   int x1;
   int y1;
   int rclip_n;
+  int rrclip_n;
   uint8_t *pixels;
   SkGpuTarget *target;
   uint8_t alpha;
@@ -56,6 +62,9 @@ struct SkCanvas {
   SwRotClip *rclips;
   int rclip_n;
   int rclip_cap;
+  SwRRectClip *rrclips;
+  int rrclip_n;
+  int rrclip_cap;
   SwSave *saves; /* heap; grows on demand */
   int save_n;
   int save_cap;
@@ -136,6 +145,7 @@ void sk_surface_unref(SkSurface *surface) {
   if (surface->gpu)
     sk_gpu_target_free(surface->target);
   free(surface->canvas.rclips);
+  free(surface->canvas.rrclips);
   free(surface->canvas.saves);
   free(surface->pixels);
   free(surface);
@@ -179,14 +189,27 @@ static int sw_in_rclips(const SkCanvas *canvas, double px, double py) {
   return 1;
 }
 
+static float sw_rrect_sdf(float px, float py, float x, float y, float w, float h,
+                          float radius);
+static float sw_coverage_from_sdf(float sdf);
+static float sw_rrclip_coverage(const SkCanvas *canvas, double px, double py);
+
 static void put_pixel(SkSurface *s, int x, int y, SkColor color) {
   uint8_t *p;
+  float cov;
   if (!s || x < 0 || y < 0 || x >= s->width || y >= s->height)
     return;
   if (x < s->canvas.clip_x0 || y < s->canvas.clip_y0 || x >= s->canvas.clip_x1 ||
       y >= s->canvas.clip_y1)
     return;
   if (s->canvas.rclip_n > 0 && !sw_in_rclips(&s->canvas, x + .5, y + .5))
+    return;
+  cov = sw_rrclip_coverage(&s->canvas, x + .5, y + .5);
+  if (!(cov > 0.f))
+    return;
+  if (cov < 1.f)
+    color.a = (uint8_t)(color.a * cov + 0.5f);
+  if (color.a == 0)
     return;
   p = s->pixels + ((size_t)y * (size_t)s->width + (size_t)x) * 4;
   if (color.a == 255) {
@@ -356,7 +379,8 @@ static void sw_draw_rect(SkCanvas *canvas, double x, double y, double w, double 
   int sx1 = canvas->clip_x1 < canvas->surface->width ? canvas->clip_x1 : canvas->surface->width;
   int sy1 = canvas->clip_y1 < canvas->surface->height ? canvas->clip_y1 : canvas->surface->height;
   if (sx0 >= sx1 || sy0 >= sy1) return;
-  if ((canvas->a == 0.f || canvas->b == 0.f) && canvas->rclip_n == 0) {
+  if ((canvas->a == 0.f || canvas->b == 0.f) && canvas->rclip_n == 0 &&
+      canvas->rrclip_n == 0) {
     double min_x, min_y, max_x, max_y;
     sw_quad_bounds(canvas, x, y, w, h, &min_x, &min_y, &max_x, &max_y);
     x0 = sw_floor_int(min_x);
@@ -381,7 +405,7 @@ static void sw_draw_rect(SkCanvas *canvas, double x, double y, double w, double 
         put_pixel(canvas->surface, ix, iy, paint->color);
     return;
   }
-  if (canvas->surface->gpu) {
+  if (canvas->surface->gpu && canvas->rrclip_n == 0) {
     SwVert poly[64];
     double xy[64 * 2];
     int n = sw_clip_quad(canvas, x, y, w, h, sx0, sy0, sx1, sy1, poly);
@@ -403,7 +427,8 @@ static void sw_draw_rect(SkCanvas *canvas, double x, double y, double w, double 
   if (x1 > sx1) x1 = sx1;
   if (y1 > sy1) y1 = sy1;
   if (x0 >= x1 || y0 >= y1) return;
-  cpu_paint_ops++;
+  if (!canvas->surface->gpu)
+    cpu_paint_ops++;
   double inv_a = canvas->a / det, inv_b = canvas->b / det;
   for (iy = y0; iy < y1; iy++) {
     double uy = (iy + .5) - canvas->ty;
@@ -411,8 +436,22 @@ static void sw_draw_rect(SkCanvas *canvas, double x, double y, double w, double 
       double ux = (ix + .5) - canvas->tx;
       double lx = inv_a * ux + inv_b * uy;
       double ly = -inv_b * ux + inv_a * uy;
-      if (lx >= x && lx < x + w && ly >= y && ly < y + h)
-        put_pixel(canvas->surface, ix, iy, paint->color);
+      if (lx >= x && lx < x + w && ly >= y && ly < y + h) {
+        if (canvas->surface->gpu) {
+          SkColor color = paint->color;
+          float cov = sw_rrclip_coverage(canvas, ix + .5, iy + .5);
+          if (!(cov > 0.f))
+            continue;
+          if (cov < 1.f)
+            color.a = (uint8_t)(color.a * cov + 0.5f);
+          if (color.a)
+            sk_gpu_fill_rect(canvas->surface->target, ix, iy, ix + 1, iy + 1,
+                             canvas->clip_x0, canvas->clip_y0, canvas->clip_x1,
+                             canvas->clip_y1, color.r, color.g, color.b, color.a);
+        } else {
+          put_pixel(canvas->surface, ix, iy, paint->color);
+        }
+      }
     }
   }
 }
@@ -484,6 +523,7 @@ static int sw_save(SkCanvas *canvas) {
   SwSave *top = &canvas->saves[canvas->save_n++];
   *top = (SwSave){.x0 = canvas->clip_x0, .y0 = canvas->clip_y0,
     .x1 = canvas->clip_x1, .y1 = canvas->clip_y1, .rclip_n = canvas->rclip_n,
+    .rrclip_n = canvas->rrclip_n,
     .a = canvas->a, .b = canvas->b, .tx = canvas->tx, .ty = canvas->ty};
   return 1;
 }
@@ -517,6 +557,7 @@ void sk_canvas_restore(SkCanvas *canvas) {
   canvas->clip_x0 = top.x0; canvas->clip_y0 = top.y0;
   canvas->clip_x1 = top.x1; canvas->clip_y1 = top.y1;
   canvas->rclip_n = top.rclip_n;
+  canvas->rrclip_n = top.rrclip_n;
   canvas->a = top.a; canvas->b = top.b; canvas->tx = top.tx; canvas->ty = top.ty;
   if (!top.layer) return;
   SkSurface *s = canvas->surface;
@@ -586,6 +627,46 @@ void sk_canvas_clip_rect(SkCanvas *canvas, float x, float y, float w, float h) {
     canvas->clip_y1 = y1;
 }
 
+void sk_canvas_clip_rrect(SkCanvas *canvas, float x, float y, float w, float h,
+                          float radius) {
+  double det;
+  if (!canvas)
+    return;
+  det = sw_det(canvas);
+  if (!(w > 0.f) || !(h > 0.f) || !(det > 0.) || !isfinite(det)) {
+    canvas->clip_x1 = canvas->clip_x0;
+    canvas->clip_y1 = canvas->clip_y0;
+    return;
+  }
+  sk_canvas_clip_rect(canvas, x, y, w, h);
+  if (!(radius >= 0.5f) || !isfinite(radius))
+    return;
+  if (radius * 2.f > w)
+    radius = w * 0.5f;
+  if (radius * 2.f > h)
+    radius = h * 0.5f;
+  if (canvas->rrclip_n >= canvas->rrclip_cap) {
+    int cap = canvas->rrclip_cap ? canvas->rrclip_cap * 2 : 8;
+    SwRRectClip *grown = realloc(canvas->rrclips, (size_t)cap * sizeof *grown);
+    if (!grown)
+      return;
+    canvas->rrclips = grown;
+    canvas->rrclip_cap = cap;
+  }
+  canvas->rrclips[canvas->rrclip_n++] = (SwRRectClip){
+      .inv_a = canvas->a / det,
+      .inv_b = canvas->b / det,
+      .tx = canvas->tx,
+      .ty = canvas->ty,
+      .scale = sqrt(det),
+      .x = x,
+      .y = y,
+      .w = w,
+      .h = h,
+      .radius = radius,
+  };
+}
+
 #ifdef __EMSCRIPTEN__
 /* Use the same browser font for text measurement and rasterization. */
 EM_JS(int, web_text_direction, (const char *text, int bytes), {
@@ -623,10 +704,10 @@ EM_JS(float, web_text_width, (const char *text, int bytes, float size, int style
     const cp = point.codePointAt(0);
     return !(cp >= 0x202a && cp <= 0x202e || cp >= 0x2066 && cp <= 0x2069);
   }).join("");
-  /* CGJ keeps edge joiners in the browser shaping run under an override. */
+  /* Arabic letter mark keeps edge joiners in the browser shaping run under an override. */
   Module.scuzzShapingSource ||= (source, rtl, joins) => {
     const clean = Module.scuzzRunSource(source);
-    const fence = joins || clean.includes("\u200d") ? "\u034f" : "";
+    const fence = joins || clean.includes("\u200d") ? "\u061c" : "";
     const wrap = text => "\u202e" + fence + text + fence + "\u202c";
     if (rtl) return wrap(((joins & 1) ? "\u200d" : "") + clean + ((joins & 2) ? "\u200d" : ""));
     const segmenter = Module.scuzzSegmenter || (Module.scuzzSegmenter = new Intl.Segmenter('und', {granularity: 'grapheme'}));
@@ -647,10 +728,12 @@ EM_JS(float, web_text_width, (const char *text, int bytes, float size, int style
 
 EM_JS(void, web_text_pixels, (const char *text, float size, float ca, float cb, float ox, float oy, int style, int width, int height, float x, float y, uint8_t *pixels, int rtl, int force, int joins, int arabic), {
   const scale = Module.scuzzTextScale || 1;
-  const canvas = Module.scuzzTextCanvas;
+  /* Keep a default paint canvas. Measure creates scuzzTextCanvas with willReadFrequently.
+   * WebKit changes Arabic coverage when that flag is set. */
+  const canvas = Module.scuzzPaintCanvas || (Module.scuzzPaintCanvas = document.createElement('canvas'));
   canvas.width = width;
   canvas.height = height;
-  const context = canvas.getContext('2d', {willReadFrequently: true});
+  const context = canvas.getContext('2d');
   context.direction = rtl ? 'rtl' : 'ltr'; context.textAlign = 'left';
   context.font = ((style & 2) ? "italic " : "") + ((style & 1) ? "bold " : "") + size / scale + 'px ' + (arabic ? '"Arabic context"' : Module.scuzzFontStack);
   context.fillStyle = '#ffffff';
@@ -833,9 +916,17 @@ static void native_text_coverage(void *data, int x, int y, int count, const uint
     SkColor color = paint->color;
     color.a = (uint8_t)((unsigned)color.a * coverage[i] / 255);
     if (surface->gpu) {
+      float rcov = sw_rrclip_coverage(paint->canvas, x + i + .5, y + .5);
+      if (!(rcov > 0.f)) {
+        i++;
+        continue;
+      }
+      if (rcov < 1.f)
+        color.a = (uint8_t)(color.a * rcov + 0.5f);
       int end = i + 1;
       while (end < count && coverage[end] == coverage[i] &&
-             (paint->canvas->rclip_n == 0 || sw_in_rclips(paint->canvas, x + end + .5, y + .5)))
+             (paint->canvas->rclip_n == 0 || sw_in_rclips(paint->canvas, x + end + .5, y + .5)) &&
+             paint->canvas->rrclip_n == 0)
         end++;
       if (color.a) sk_gpu_fill_rect(surface->target, x + i, y, x + end, y + 1,
         paint->canvas->clip_x0, paint->canvas->clip_y0, paint->canvas->clip_x1, paint->canvas->clip_y1,
@@ -892,7 +983,8 @@ static void draw_styled_string(SkCanvas *canvas, const char *text, float x, floa
       if (!isfinite(render_size) || !isfinite(draw_x) || !isfinite(draw_y)) return;
       left = (int)fmaxf(canvas->clip_x0, fminf(canvas->clip_x1, floorf(draw_x - render_size)));
       right = (int)fmaxf(canvas->clip_x0, fminf(canvas->clip_x1, ceilf(draw_x + advance_width + render_size)));
-      float margin = fmaxf(1.f, factor);
+      /* Keep ink off the bitmap edge. WebKit clips fillText at the canvas edge. */
+      float margin = fmaxf(1.f, factor) + 1.f;
       top = (int)fmaxf(canvas->clip_y0, fminf(canvas->clip_y1, floorf(draw_y - ascent) - margin));
       bottom = (int)fmaxf(canvas->clip_y0, fminf(canvas->clip_y1, ceilf(draw_y + descent) + margin));
       draw_x -= left;
@@ -984,13 +1076,26 @@ EM_JS(void, web_text_positions, (const char *text, int bytes, float size, int st
     Object.assign(probe.style, {position: 'fixed', left: '0', top: '0', visibility: 'hidden', whiteSpace: 'pre', pointerEvents: 'none', unicodeBidi: 'bidi-override'});
     document.body.append(probe);
   }
-  probe.style.font = ((style & 2) ? "italic " : "") + ((style & 1) ? "bold " : "") + size / scale + 'px ' + (arabic ? '"Arabic context"' : Module.scuzzFontStack); probe.dir = rtl ? "rtl" : "ltr"; probe.textContent = ((joins & 1) ? "\u200d" : "") + Module.scuzzRunSource(source) + ((joins & 2) ? "\u200d" : "");
+  const font = ((style & 2) ? "italic " : "") + ((style & 1) ? "bold " : "") + size / scale + 'px ' + (arabic ? '"Arabic context"' : Module.scuzzFontStack);
+  const runText = ((joins & 1) ? "\u200d" : "") + Module.scuzzRunSource(source) + ((joins & 2) ? "\u200d" : "");
+  probe.style.font = font; probe.dir = rtl ? "rtl" : "ltr"; probe.textContent = runText;
   const bounds = probe.getBoundingClientRect(), origin = bounds.left;
-  const factor = bounds.width > 0 ? advance / bounds.width : 1;
   const range = document.createRange(), node = probe.firstChild;
+  /* WebKit Range carets snap to integers. Canvas measure keeps fractions.
+   * Arabic joining still needs Range so a prefix keeps the run context. */
+  const useMeasure = !arabic && !joins;
+  const measure = Module.scuzzTextCanvas || (Module.scuzzTextCanvas = document.createElement('canvas'));
+  const context = measure.getContext('2d');
+  context.font = font; context.direction = rtl ? 'rtl' : 'ltr';
+  const full = useMeasure ? context.measureText(runText).width : bounds.width;
+  const factor = full > 0 ? advance / full : 1;
   const caret = unit => {
     if (unit === ((joins & 1) ? 1 : 0)) return rtl ? advance : 0;
-    if (unit === node.length - ((joins & 2) ? 1 : 0)) return rtl ? 0 : advance;
+    if (unit === runText.length - ((joins & 2) ? 1 : 0)) return rtl ? 0 : advance;
+    if (useMeasure) {
+      const prefix = context.measureText(runText.slice(0, unit)).width;
+      return (rtl ? full - prefix : prefix) * factor;
+    }
     range.setStart(node, unit); range.collapse(true);
     return (range.getBoundingClientRect().left - origin) * factor;
   };
@@ -1000,7 +1105,7 @@ EM_JS(void, web_text_positions, (const char *text, int bytes, float size, int st
   for (const {segment} of segmenter.segment(source)) {
     const display = Module.scuzzRunSource(segment);
     let a = last, b = last;
-    if (node && display.length) {
+    if (runText && display.length) {
       a = caret(unit);
       unit += display.length;
       b = caret(unit);
@@ -1277,7 +1382,8 @@ void sk_canvas_draw_image(SkCanvas *canvas, const SkImage *image, float x,
   if (!(det > 0.) || !isfinite(det)) return;
   if (opacity > 1.f)
     opacity = 1.f;
-  if (canvas->b == 0.f && canvas->a > 0.f && canvas->rclip_n == 0) {
+  if (canvas->b == 0.f && canvas->a > 0.f && canvas->rclip_n == 0 &&
+      canvas->rrclip_n == 0) {
     double dx = (double)x * canvas->a + canvas->tx;
     double dy = (double)y * canvas->a + canvas->ty;
     double dw = (double)w * canvas->a, dh = (double)h * canvas->a;
@@ -1332,7 +1438,7 @@ void sk_canvas_draw_image(SkCanvas *canvas, const SkImage *image, float x,
   int sx1 = canvas->clip_x1 < surface->width ? canvas->clip_x1 : surface->width;
   int sy1 = canvas->clip_y1 < surface->height ? canvas->clip_y1 : surface->height;
   if (sx0 >= sx1 || sy0 >= sy1) return;
-  if (surface->gpu) {
+  if (surface->gpu && canvas->rrclip_n == 0) {
     SkImage *cached = (SkImage *)image;
     if (!cached->gpu_image)
       cached->gpu_image = sk_gpu_image_new(image->pixels, image->width, image->height);
@@ -1359,12 +1465,16 @@ void sk_canvas_draw_image(SkCanvas *canvas, const SkImage *image, float x,
   if (x1 > sx1) x1 = sx1;
   if (y1 > sy1) y1 = sy1;
   if (x0 >= x1 || y0 >= y1) return;
-  cpu_paint_ops++;
+  if (!surface->gpu)
+    cpu_paint_ops++;
   double inv_a = canvas->a / det, inv_b = canvas->b / det;
   for (int py = y0; py < y1; py++) {
     double uy = (py + .5) - canvas->ty;
     for (int px = x0; px < x1; px++) {
+      float rcov;
       if (canvas->rclip_n > 0 && !sw_in_rclips(canvas, px + .5, py + .5)) continue;
+      rcov = sw_rrclip_coverage(canvas, px + .5, py + .5);
+      if (!(rcov > 0.f)) continue;
       double ux = (px + .5) - canvas->tx;
       double lx = inv_a * ux + inv_b * uy;
       double ly = -inv_b * ux + inv_a * uy;
@@ -1384,10 +1494,642 @@ void sk_canvas_draw_image(SkCanvas *canvas, const SkImage *image, float x,
         float lower = c[channel] + (d[channel] - c[channel]) * fx;
         rgba[channel] = (uint8_t)((upper + (lower - upper) * fy) * opacity + 0.5f);
       }
+      if (rcov < 1.f)
+        rgba[3] = (uint8_t)(rgba[3] * rcov + 0.5f);
+      if (surface->gpu) {
+        if (rgba[3])
+          sk_gpu_fill_rect(surface->target, px, py, px + 1, py + 1, canvas->clip_x0,
+                           canvas->clip_y0, canvas->clip_x1, canvas->clip_y1,
+                           rgba[0], rgba[1], rgba[2], rgba[3]);
+        continue;
+      }
       uint8_t *pixel = surface->pixels + ((size_t)py * surface->width + px) * 4;
       unsigned inverse = 255u - rgba[3];
       for (int channel = 0; channel < 4; channel++)
         pixel[channel] = (uint8_t)(rgba[channel] + (pixel[channel] * inverse + 127u) / 255u);
     }
   }
+}
+
+static float sw_clamp_radius(float radius, float w, float h) {
+  if (!(radius > 0.f) || !isfinite(radius))
+    return 0.f;
+  if (radius * 2.f > w)
+    radius = w * 0.5f;
+  if (radius * 2.f > h)
+    radius = h * 0.5f;
+  return radius;
+}
+
+static float sw_rrect_sdf(float px, float py, float x, float y, float w, float h,
+                          float radius) {
+  float cx = x + w * 0.5f;
+  float cy = y + h * 0.5f;
+  float hw = w * 0.5f;
+  float hh = h * 0.5f;
+  float r = sw_clamp_radius(radius, w, h);
+  float qx = fabsf(px - cx) - (hw - r);
+  float qy = fabsf(py - cy) - (hh - r);
+  float ox = qx > 0.f ? qx : 0.f;
+  float oy = qy > 0.f ? qy : 0.f;
+  float inside = qx > qy ? qx : qy;
+  if (inside > 0.f)
+    inside = 0.f;
+  return inside + sqrtf(ox * ox + oy * oy) - r;
+}
+
+static float sw_coverage_from_sdf(float sdf) {
+  float cov = 0.5f - sdf;
+  if (cov <= 0.f)
+    return 0.f;
+  if (cov >= 1.f)
+    return 1.f;
+  return cov;
+}
+
+static float sw_rrclip_coverage(const SkCanvas *canvas, double px, double py) {
+  float cov = 1.f;
+  int i;
+  if (!canvas || canvas->rrclip_n <= 0)
+    return 1.f;
+  for (i = 0; i < canvas->rrclip_n; i++) {
+    const SwRRectClip *rc = &canvas->rrclips[i];
+    double ux = px - rc->tx;
+    double uy = py - rc->ty;
+    double lx = rc->inv_a * ux + rc->inv_b * uy;
+    double ly = -rc->inv_b * ux + rc->inv_a * uy;
+    float sdf = sw_rrect_sdf((float)lx, (float)ly, rc->x, rc->y, rc->w, rc->h,
+                             rc->radius);
+    cov *= sw_coverage_from_sdf((float)(sdf * rc->scale));
+    if (!(cov > 0.f))
+      return 0.f;
+  }
+  return cov;
+}
+
+static void sw_emit_cov(SkCanvas *canvas, int x, int y, SkColor color, float cov) {
+  if (!canvas || !canvas->surface || !(cov > 0.f) || color.a == 0)
+    return;
+  if (cov < 1.f)
+    color.a = (uint8_t)(color.a * cov + 0.5f);
+  if (color.a == 0)
+    return;
+  if (canvas->surface->gpu) {
+    float rcov = sw_rrclip_coverage(canvas, x + .5, y + .5);
+    if (!(rcov > 0.f))
+      return;
+    if (rcov < 1.f)
+      color.a = (uint8_t)(color.a * rcov + 0.5f);
+    if (color.a)
+      sk_gpu_fill_rect(canvas->surface->target, x, y, x + 1, y + 1,
+                       canvas->clip_x0, canvas->clip_y0, canvas->clip_x1,
+                       canvas->clip_y1, color.r, color.g, color.b, color.a);
+    return;
+  }
+  put_pixel(canvas->surface, x, y, color);
+}
+
+static int sw_geom_bounds(SkCanvas *canvas, float x, float y, float w, float h,
+                          float pad, int *x0, int *y0, int *x1, int *y1) {
+  double min_x, min_y, max_x, max_y, det;
+  int sx0, sy0, sx1, sy1;
+  if (!canvas || !canvas->surface)
+    return 0;
+  det = sw_det(canvas);
+  if (!(det > 0.) || !isfinite(det) || !(w > 0.f) || !(h > 0.f))
+    return 0;
+  sw_quad_bounds(canvas, x - pad, y - pad, w + 2.f * pad, h + 2.f * pad, &min_x,
+                 &min_y, &max_x, &max_y);
+  *x0 = sw_floor_int(min_x);
+  *y0 = sw_floor_int(min_y);
+  *x1 = sw_ceil_int(max_x);
+  *y1 = sw_ceil_int(max_y);
+  sx0 = canvas->clip_x0 > 0 ? canvas->clip_x0 : 0;
+  sy0 = canvas->clip_y0 > 0 ? canvas->clip_y0 : 0;
+  sx1 = canvas->clip_x1 < canvas->surface->width ? canvas->clip_x1
+                                                 : canvas->surface->width;
+  sy1 = canvas->clip_y1 < canvas->surface->height ? canvas->clip_y1
+                                                  : canvas->surface->height;
+  if (*x0 < sx0)
+    *x0 = sx0;
+  if (*y0 < sy0)
+    *y0 = sy0;
+  if (*x1 > sx1)
+    *x1 = sx1;
+  if (*y1 > sy1)
+    *y1 = sy1;
+  return *x0 < *x1 && *y0 < *y1;
+}
+
+static void sw_device_to_local(const SkCanvas *canvas, double px, double py,
+                               double *lx, double *ly) {
+  double det = sw_det(canvas);
+  double ux = px - canvas->tx;
+  double uy = py - canvas->ty;
+  *lx = (canvas->a * ux + canvas->b * uy) / det;
+  *ly = (-canvas->b * ux + canvas->a * uy) / det;
+}
+
+void sk_canvas_draw_rrect(SkCanvas *canvas, float x, float y, float w, float h,
+                          float radius, const SkPaint *paint) {
+  int x0, y0, x1, y1, ix, iy;
+  float scale;
+  if (!paint)
+    return;
+  if (!(radius >= 0.5f)) {
+    sk_canvas_draw_rect(canvas, x, y, w, h, paint);
+    return;
+  }
+  if (!sw_geom_bounds(canvas, x, y, w, h, 1.f, &x0, &y0, &x1, &y1))
+    return;
+  if (!canvas->surface->gpu)
+    cpu_paint_ops++;
+  scale = (float)sqrt(sw_det(canvas));
+  for (iy = y0; iy < y1; iy++) {
+    for (ix = x0; ix < x1; ix++) {
+      double lx, ly;
+      float sdf, cov;
+      sw_device_to_local(canvas, ix + .5, iy + .5, &lx, &ly);
+      sdf = sw_rrect_sdf((float)lx, (float)ly, x, y, w, h, radius);
+      cov = sw_coverage_from_sdf(sdf * scale);
+      sw_emit_cov(canvas, ix, iy, paint->color, cov);
+    }
+  }
+}
+
+void sk_canvas_stroke_rrect(SkCanvas *canvas, float x, float y, float w, float h,
+                            float radius, float stroke, const SkPaint *paint) {
+  int x0, y0, x1, y1, ix, iy;
+  float scale, inner_r;
+  if (!paint || !(stroke > 0.f) || !isfinite(stroke))
+    return;
+  if (stroke * 2.f >= w || stroke * 2.f >= h) {
+    sk_canvas_draw_rrect(canvas, x, y, w, h, radius, paint);
+    return;
+  }
+  if (!sw_geom_bounds(canvas, x, y, w, h, 1.f, &x0, &y0, &x1, &y1))
+    return;
+  if (!canvas->surface->gpu)
+    cpu_paint_ops++;
+  scale = (float)sqrt(sw_det(canvas));
+  inner_r = sw_clamp_radius(radius, w, h) - stroke;
+  if (inner_r < 0.f)
+    inner_r = 0.f;
+  for (iy = y0; iy < y1; iy++) {
+    for (ix = x0; ix < x1; ix++) {
+      double lx, ly;
+      float outer, inner, cov;
+      sw_device_to_local(canvas, ix + .5, iy + .5, &lx, &ly);
+      outer = sw_rrect_sdf((float)lx, (float)ly, x, y, w, h, radius);
+      inner = sw_rrect_sdf((float)lx, (float)ly, x + stroke, y + stroke,
+                           w - 2.f * stroke, h - 2.f * stroke, inner_r);
+      cov = sw_coverage_from_sdf(outer * scale) *
+            (1.f - sw_coverage_from_sdf(inner * scale));
+      sw_emit_cov(canvas, ix, iy, paint->color, cov);
+    }
+  }
+}
+
+void sk_canvas_draw_rrect_shadow(SkCanvas *canvas, float x, float y, float w,
+                                 float h, float radius, float dx, float dy,
+                                 float blur, SkColor color) {
+  int x0, y0, x1, y1, ix, iy, bw, bh, pass, rad;
+  float *mask, *tmp;
+  if (color.a == 0)
+    return;
+  if (!(blur > 0.f) || !isfinite(blur))
+    blur = 0.f;
+  rad = (int)(blur + 0.5f);
+  if (rad < 0)
+    rad = 0;
+  if (rad > 32)
+    rad = 32;
+  if (!sw_geom_bounds(canvas, x + dx, y + dy, w, h, (float)rad + 1.f, &x0, &y0,
+                      &x1, &y1))
+    return;
+  bw = x1 - x0;
+  bh = y1 - y0;
+  mask = (float *)calloc((size_t)bw * (size_t)bh, sizeof(float));
+  tmp = (float *)calloc((size_t)bw * (size_t)bh, sizeof(float));
+  if (!mask || !tmp) {
+    free(mask);
+    free(tmp);
+    return;
+  }
+  if (!canvas->surface->gpu)
+    cpu_paint_ops++;
+  {
+    float scale = (float)sqrt(sw_det(canvas));
+    for (iy = 0; iy < bh; iy++) {
+      for (ix = 0; ix < bw; ix++) {
+        double lx, ly;
+        float sdf;
+        sw_device_to_local(canvas, x0 + ix + .5, y0 + iy + .5, &lx, &ly);
+        sdf = sw_rrect_sdf((float)lx - dx, (float)ly - dy, x, y, w, h, radius);
+        mask[iy * bw + ix] = sw_coverage_from_sdf(sdf * scale);
+      }
+    }
+  }
+  for (pass = 0; pass < 3 && rad > 0; pass++) {
+    for (iy = 0; iy < bh; iy++) {
+      for (ix = 0; ix < bw; ix++) {
+        float sum = 0.f;
+        int n = 0, k;
+        for (k = -rad; k <= rad; k++) {
+          int sx = ix + k;
+          if (sx < 0 || sx >= bw)
+            continue;
+          sum += mask[iy * bw + sx];
+          n++;
+        }
+        tmp[iy * bw + ix] = n ? sum / (float)n : 0.f;
+      }
+    }
+    for (iy = 0; iy < bh; iy++) {
+      for (ix = 0; ix < bw; ix++) {
+        float sum = 0.f;
+        int n = 0, k;
+        for (k = -rad; k <= rad; k++) {
+          int sy = iy + k;
+          if (sy < 0 || sy >= bh)
+            continue;
+          sum += tmp[sy * bw + ix];
+          n++;
+        }
+        mask[iy * bw + ix] = n ? sum / (float)n : 0.f;
+      }
+    }
+  }
+  for (iy = 0; iy < bh; iy++) {
+    for (ix = 0; ix < bw; ix++)
+      sw_emit_cov(canvas, x0 + ix, y0 + iy, color, mask[iy * bw + ix]);
+  }
+  free(mask);
+  free(tmp);
+}
+
+static uint8_t sw_lerp_u8(uint8_t a, uint8_t b, float t) {
+  return (uint8_t)(a + (b - a) * t + 0.5f);
+}
+
+void sk_canvas_draw_rrect_linear(SkCanvas *canvas, float x, float y, float w,
+                                 float h, float radius, float x0, float y0,
+                                 float x1, float y1, SkColor c0, SkColor c1) {
+  int ix0, iy0, ix1, iy1, ix, iy;
+  float scale, ax, ay, alen2;
+  if (!sw_geom_bounds(canvas, x, y, w, h, 1.f, &ix0, &iy0, &ix1, &iy1))
+    return;
+  if (!canvas->surface->gpu)
+    cpu_paint_ops++;
+  scale = (float)sqrt(sw_det(canvas));
+  ax = x1 - x0;
+  ay = y1 - y0;
+  alen2 = ax * ax + ay * ay;
+  for (iy = iy0; iy < iy1; iy++) {
+    for (ix = ix0; ix < ix1; ix++) {
+      double lx, ly;
+      float sdf, cov, t;
+      SkColor color;
+      sw_device_to_local(canvas, ix + .5, iy + .5, &lx, &ly);
+      sdf = sw_rrect_sdf((float)lx, (float)ly, x, y, w, h, radius);
+      cov = radius >= 0.5f ? sw_coverage_from_sdf(sdf * scale)
+                           : (((float)lx >= x && (float)lx < x + w &&
+                               (float)ly >= y && (float)ly < y + h)
+                                  ? 1.f
+                                  : 0.f);
+      if (!(cov > 0.f))
+        continue;
+      if (alen2 > 0.f)
+        t = (((float)lx - x0) * ax + ((float)ly - y0) * ay) / alen2;
+      else
+        t = 1.f;
+      if (t < 0.f)
+        t = 0.f;
+      if (t > 1.f)
+        t = 1.f;
+      color.r = sw_lerp_u8(c0.r, c1.r, t);
+      color.g = sw_lerp_u8(c0.g, c1.g, t);
+      color.b = sw_lerp_u8(c0.b, c1.b, t);
+      color.a = sw_lerp_u8(c0.a, c1.a, t);
+      sw_emit_cov(canvas, ix, iy, color, cov);
+    }
+  }
+}
+
+enum { SW_PATH_MOVE = 1, SW_PATH_LINE, SW_PATH_QUAD, SW_PATH_CUBIC, SW_PATH_CLOSE };
+
+typedef struct {
+  int verb;
+  float x, y, cx, cy, c2x, c2y;
+} SwPathVerb;
+
+struct SkPath {
+  SwPathVerb *verbs;
+  int n;
+  int cap;
+  float cx, cy;
+  int has;
+};
+
+static int sw_path_push(SkPath *path, SwPathVerb verb) {
+  if (!path)
+    return 0;
+  if (path->n >= path->cap) {
+    int cap = path->cap ? path->cap * 2 : 16;
+    SwPathVerb *grown = realloc(path->verbs, (size_t)cap * sizeof *grown);
+    if (!grown)
+      return 0;
+    path->verbs = grown;
+    path->cap = cap;
+  }
+  path->verbs[path->n++] = verb;
+  return 1;
+}
+
+SkPath *sk_path_new(void) { return (SkPath *)calloc(1, sizeof(SkPath)); }
+
+void sk_path_delete(SkPath *path) {
+  if (!path)
+    return;
+  free(path->verbs);
+  free(path);
+}
+
+void sk_path_move_to(SkPath *path, float x, float y) {
+  if (!path)
+    return;
+  sw_path_push(path, (SwPathVerb){.verb = SW_PATH_MOVE, .x = x, .y = y});
+  path->cx = x;
+  path->cy = y;
+  path->has = 1;
+}
+
+void sk_path_line_to(SkPath *path, float x, float y) {
+  if (!path)
+    return;
+  if (!path->has)
+    sk_path_move_to(path, 0.f, 0.f);
+  sw_path_push(path, (SwPathVerb){.verb = SW_PATH_LINE, .x = x, .y = y});
+  path->cx = x;
+  path->cy = y;
+}
+
+void sk_path_quad_to(SkPath *path, float cx, float cy, float x, float y) {
+  if (!path)
+    return;
+  if (!path->has)
+    sk_path_move_to(path, 0.f, 0.f);
+  sw_path_push(path,
+               (SwPathVerb){.verb = SW_PATH_QUAD, .cx = cx, .cy = cy, .x = x, .y = y});
+  path->cx = x;
+  path->cy = y;
+}
+
+void sk_path_cubic_to(SkPath *path, float c1x, float c1y, float c2x, float c2y,
+                      float x, float y) {
+  if (!path)
+    return;
+  if (!path->has)
+    sk_path_move_to(path, 0.f, 0.f);
+  sw_path_push(path, (SwPathVerb){.verb = SW_PATH_CUBIC,
+                                  .cx = c1x,
+                                  .cy = c1y,
+                                  .c2x = c2x,
+                                  .c2y = c2y,
+                                  .x = x,
+                                  .y = y});
+  path->cx = x;
+  path->cy = y;
+}
+
+void sk_path_close(SkPath *path) {
+  if (!path)
+    return;
+  sw_path_push(path, (SwPathVerb){.verb = SW_PATH_CLOSE});
+}
+
+typedef struct {
+  float *xy;
+  int n;
+  int cap;
+} SwPoly;
+
+static int sw_poly_add(SwPoly *poly, float x, float y) {
+  if (poly->n >= poly->cap) {
+    int cap = poly->cap ? poly->cap * 2 : 32;
+    float *grown = realloc(poly->xy, (size_t)cap * 2u * sizeof(float));
+    if (!grown)
+      return 0;
+    poly->xy = grown;
+    poly->cap = cap;
+  }
+  poly->xy[poly->n * 2] = x;
+  poly->xy[poly->n * 2 + 1] = y;
+  poly->n++;
+  return 1;
+}
+
+static void sw_flatten_quad(SwPoly *poly, float x0, float y0, float cx, float cy,
+                            float x1, float y1, int depth) {
+  float mx = (x0 + 2.f * cx + x1) * 0.25f;
+  float my = (y0 + 2.f * cy + y1) * 0.25f;
+  float dx = x1 - x0, dy = y1 - y0;
+  float d = fabsf((cx - x1) * dy - (cy - y1) * dx) +
+            fabsf((cx - x0) * dy - (cy - y0) * dx);
+  if (depth >= 6 || d <= 0.25f * (fabsf(dx) + fabsf(dy) + 1.f)) {
+    sw_poly_add(poly, x1, y1);
+    return;
+  }
+  sw_flatten_quad(poly, x0, y0, (x0 + cx) * 0.5f, (y0 + cy) * 0.5f, mx, my,
+                  depth + 1);
+  sw_flatten_quad(poly, mx, my, (cx + x1) * 0.5f, (cy + y1) * 0.5f, x1, y1,
+                  depth + 1);
+}
+
+static void sw_flatten_cubic(SwPoly *poly, float x0, float y0, float c1x,
+                             float c1y, float c2x, float c2y, float x1, float y1,
+                             int depth) {
+  float x01 = (x0 + c1x) * 0.5f, y01 = (y0 + c1y) * 0.5f;
+  float x12 = (c1x + c2x) * 0.5f, y12 = (c1y + c2y) * 0.5f;
+  float x23 = (c2x + x1) * 0.5f, y23 = (c2y + y1) * 0.5f;
+  float x012 = (x01 + x12) * 0.5f, y012 = (y01 + y12) * 0.5f;
+  float x123 = (x12 + x23) * 0.5f, y123 = (y12 + y23) * 0.5f;
+  float mx = (x012 + x123) * 0.5f, my = (y012 + y123) * 0.5f;
+  if (depth >= 6) {
+    sw_poly_add(poly, x1, y1);
+    return;
+  }
+  sw_flatten_cubic(poly, x0, y0, x01, y01, x012, y012, mx, my, depth + 1);
+  sw_flatten_cubic(poly, mx, my, x123, y123, x23, y23, x1, y1, depth + 1);
+}
+
+static int sw_flatten_path(const SkPath *path, SwPoly *poly, float *minx,
+                           float *miny, float *maxx, float *maxy) {
+  int i;
+  float cx = 0.f, cy = 0.f, sx = 0.f, sy = 0.f;
+  int has = 0;
+  if (!path || path->n <= 0)
+    return 0;
+  for (i = 0; i < path->n; i++) {
+    const SwPathVerb *v = &path->verbs[i];
+    if (v->verb == SW_PATH_MOVE) {
+      cx = sx = v->x;
+      cy = sy = v->y;
+      sw_poly_add(poly, cx, cy);
+      has = 1;
+    } else if (v->verb == SW_PATH_LINE) {
+      if (!has) {
+        cx = sx = 0.f;
+        cy = sy = 0.f;
+        sw_poly_add(poly, cx, cy);
+        has = 1;
+      }
+      sw_poly_add(poly, v->x, v->y);
+      cx = v->x;
+      cy = v->y;
+    } else if (v->verb == SW_PATH_QUAD) {
+      sw_flatten_quad(poly, cx, cy, v->cx, v->cy, v->x, v->y, 0);
+      cx = v->x;
+      cy = v->y;
+    } else if (v->verb == SW_PATH_CUBIC) {
+      sw_flatten_cubic(poly, cx, cy, v->cx, v->cy, v->c2x, v->c2y, v->x, v->y, 0);
+      cx = v->x;
+      cy = v->y;
+    } else if (v->verb == SW_PATH_CLOSE) {
+      sw_poly_add(poly, sx, sy);
+      cx = sx;
+      cy = sy;
+    }
+  }
+  if (poly->n < 2)
+    return 0;
+  *minx = *maxx = poly->xy[0];
+  *miny = *maxy = poly->xy[1];
+  for (i = 1; i < poly->n; i++) {
+    float px = poly->xy[i * 2], py = poly->xy[i * 2 + 1];
+    if (px < *minx)
+      *minx = px;
+    if (py < *miny)
+      *miny = py;
+    if (px > *maxx)
+      *maxx = px;
+    if (py > *maxy)
+      *maxy = py;
+  }
+  return 1;
+}
+
+static int sw_point_in_poly(const SwPoly *poly, float x, float y) {
+  int i, wn = 0;
+  for (i = 0; i < poly->n - 1; i++) {
+    float x0 = poly->xy[i * 2], y0 = poly->xy[i * 2 + 1];
+    float x1 = poly->xy[i * 2 + 2], y1 = poly->xy[i * 2 + 3];
+    if (y0 <= y) {
+      if (y1 > y && (x1 - x0) * (y - y0) - (x - x0) * (y1 - y0) > 0.f)
+        wn++;
+    } else if (y1 <= y && (x1 - x0) * (y - y0) - (x - x0) * (y1 - y0) < 0.f) {
+      wn--;
+    }
+  }
+  return wn != 0;
+}
+
+static float sw_dist_seg(float px, float py, float x0, float y0, float x1,
+                         float y1) {
+  float dx = x1 - x0, dy = y1 - y0;
+  float len2 = dx * dx + dy * dy;
+  float t, qx, qy;
+  if (!(len2 > 0.f)) {
+    dx = px - x0;
+    dy = py - y0;
+    return sqrtf(dx * dx + dy * dy);
+  }
+  t = ((px - x0) * dx + (py - y0) * dy) / len2;
+  if (t < 0.f)
+    t = 0.f;
+  if (t > 1.f)
+    t = 1.f;
+  qx = x0 + t * dx;
+  qy = y0 + t * dy;
+  dx = px - qx;
+  dy = py - qy;
+  return sqrtf(dx * dx + dy * dy);
+}
+
+void sk_canvas_draw_path(SkCanvas *canvas, const SkPath *path,
+                         const SkPaint *paint) {
+  SwPoly poly = {0};
+  float minx, miny, maxx, maxy, scale;
+  int x0, y0, x1, y1, ix, iy, sx, sy;
+  if (!canvas || !paint)
+    return;
+  if (!sw_flatten_path(path, &poly, &minx, &miny, &maxx, &maxy)) {
+    free(poly.xy);
+    return;
+  }
+  if (!sw_geom_bounds(canvas, minx, miny, maxx - minx, maxy - miny, 1.f, &x0, &y0,
+                      &x1, &y1)) {
+    free(poly.xy);
+    return;
+  }
+  if (!canvas->surface->gpu)
+    cpu_paint_ops++;
+  scale = (float)sqrt(sw_det(canvas));
+  for (iy = y0; iy < y1; iy++) {
+    for (ix = x0; ix < x1; ix++) {
+      int hits = 0;
+      for (sy = 0; sy < 4; sy++) {
+        for (sx = 0; sx < 4; sx++) {
+          double lx, ly;
+          sw_device_to_local(canvas, ix + (sx + 0.5) / 4.0, iy + (sy + 0.5) / 4.0,
+                             &lx, &ly);
+          if (sw_point_in_poly(&poly, (float)lx, (float)ly))
+            hits++;
+        }
+      }
+      sw_emit_cov(canvas, ix, iy, paint->color, hits / 16.f);
+    }
+  }
+  (void)scale;
+  free(poly.xy);
+}
+
+void sk_canvas_stroke_path(SkCanvas *canvas, const SkPath *path, float stroke,
+                           const SkPaint *paint) {
+  SwPoly poly = {0};
+  float minx, miny, maxx, maxy, scale, half;
+  int x0, y0, x1, y1, ix, iy, i;
+  if (!canvas || !paint || !(stroke > 0.f))
+    return;
+  if (!sw_flatten_path(path, &poly, &minx, &miny, &maxx, &maxy)) {
+    free(poly.xy);
+    return;
+  }
+  half = stroke * 0.5f;
+  if (!sw_geom_bounds(canvas, minx, miny, maxx - minx, maxy - miny, half + 1.f,
+                      &x0, &y0, &x1, &y1)) {
+    free(poly.xy);
+    return;
+  }
+  if (!canvas->surface->gpu)
+    cpu_paint_ops++;
+  scale = (float)sqrt(sw_det(canvas));
+  for (iy = y0; iy < y1; iy++) {
+    for (ix = x0; ix < x1; ix++) {
+      double lx, ly;
+      float best = 1e9f, sdf, cov;
+      sw_device_to_local(canvas, ix + .5, iy + .5, &lx, &ly);
+      for (i = 0; i < poly.n - 1; i++) {
+        float d = sw_dist_seg((float)lx, (float)ly, poly.xy[i * 2],
+                              poly.xy[i * 2 + 1], poly.xy[i * 2 + 2],
+                              poly.xy[i * 2 + 3]);
+        if (d < best)
+          best = d;
+      }
+      sdf = best - half;
+      cov = sw_coverage_from_sdf(sdf * scale);
+      sw_emit_cov(canvas, ix, iy, paint->color, cov);
+    }
+  }
+  free(poly.xy);
 }

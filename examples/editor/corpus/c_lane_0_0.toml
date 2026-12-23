@@ -1,2 +1,0 @@
-[fuzz]
-events = ["drive laneFlow 0 -1"]

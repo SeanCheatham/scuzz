@@ -1,3 +1,0 @@
-[fuzz]
-schedule_seed = "0"
-events = ["drive queueFlow 6"]

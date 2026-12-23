@@ -92,6 +92,22 @@ SzView *sz_lang_view_text_button(SzString *label, SzViewTapFn tap, void *env) {
   return view;
 }
 
+SzView *sz_lang_view_danger_button(SzString *label, SzViewTapFn tap, void *env) {
+  SzView *view = sz_view_danger_button(label ? sz_string_cstr(label) : "", tap, env);
+  sz_view_set_graph_n(view, "View.dangerButton", 0, 2, sz_view_graph_string(label),
+                      sz_view_graph_handle());
+  return view;
+}
+
+SzView *sz_lang_view_icon_leading_button(int64_t glyph, SzString *label,
+                                        SzViewTapFn tap, void *env) {
+  SzView *view = sz_view_icon_leading_button((int)glyph, label ? sz_string_cstr(label) : "",
+                                            tap, env);
+  sz_view_set_graph_n(view, "View.iconLeadingButton", 0, 3, sz_view_graph_i64(glyph),
+                      sz_view_graph_string(label), sz_view_graph_handle());
+  return view;
+}
+
 SzView *sz_lang_view_action_text(const SzText *text, SzViewTapFn tap, void *env) {
   SzView *view = sz_view_action_text(text, tap, env);
   sz_view_set_graph_n(view, "View.actionText", 0, 2, sz_view_graph_handle(),
@@ -584,7 +600,7 @@ SzView *sz_lang_view_overlay(SzSignalInt *open, SzString *label, SzView *child) 
 }
 
 SzView *sz_lang_view_icon(int64_t glyph, int64_t argb) {
-  SzView *view = sz_view_icon((char)glyph, (uint32_t)argb);
+  SzView *view = sz_view_icon((int)glyph, (uint32_t)argb);
   sz_view_set_graph_n(view, "View.icon", 0, 2, sz_view_graph_i64(glyph),
                       sz_view_graph_i64(argb));
   return view;
@@ -606,7 +622,7 @@ SzView *sz_lang_view_link(SzString *label, SzString *route) {
 }
 
 SzView *sz_lang_view_nav_tile(int64_t glyph, SzString *title, SzString *route) {
-  SzView *view = sz_view_nav_tile((char)glyph, title ? sz_string_cstr(title) : "",
+  SzView *view = sz_view_nav_tile((int)glyph, title ? sz_string_cstr(title) : "",
                                   route ? sz_string_cstr(route) : "");
   sz_view_set_graph_n(view, "View.navTile", 0, 3, sz_view_graph_i64(glyph),
                       sz_view_graph_string(title), sz_view_graph_string(route));

@@ -37,6 +37,31 @@ void sk_canvas_draw_rect(SkCanvas *canvas, float x, float y, float w, float h,
   scuzz_skia_canvas_draw_rect(canvas, x, y, w, h, paint);
 }
 
+void sk_canvas_draw_rrect(SkCanvas *canvas, float x, float y, float w, float h,
+                          float radius, const SkPaint *paint) {
+  scuzz_skia_canvas_draw_rrect(canvas, x, y, w, h, radius, paint);
+}
+
+void sk_canvas_stroke_rrect(SkCanvas *canvas, float x, float y, float w, float h,
+                            float radius, float stroke, const SkPaint *paint) {
+  scuzz_skia_canvas_stroke_rrect(canvas, x, y, w, h, radius, stroke, paint);
+}
+
+void sk_canvas_draw_rrect_shadow(SkCanvas *canvas, float x, float y, float w,
+                                 float h, float radius, float dx, float dy,
+                                 float blur, SkColor color) {
+  scuzz_skia_canvas_draw_rrect_shadow(canvas, x, y, w, h, radius, dx, dy, blur,
+                                      color.r, color.g, color.b, color.a);
+}
+
+void sk_canvas_draw_rrect_linear(SkCanvas *canvas, float x, float y, float w,
+                                 float h, float radius, float x0, float y0,
+                                 float x1, float y1, SkColor c0, SkColor c1) {
+  scuzz_skia_canvas_draw_rrect_linear(canvas, x, y, w, h, radius, x0, y0, x1, y1,
+                                      c0.r, c0.g, c0.b, c0.a, c1.r, c1.g, c1.b,
+                                      c1.a);
+}
+
 void sk_canvas_draw_string(SkCanvas *canvas, const char *text, float x, float y,
                            const SkPaint *paint) {
   scuzz_skia_canvas_draw_string(canvas, text, x, y, paint);
@@ -60,6 +85,44 @@ int sk_canvas_rotate(SkCanvas *canvas, float degrees, float pivot_x, float pivot
 
 void sk_canvas_clip_rect(SkCanvas *canvas, float x, float y, float w, float h) {
   scuzz_skia_canvas_clip_rect(canvas, x, y, w, h);
+}
+
+void sk_canvas_clip_rrect(SkCanvas *canvas, float x, float y, float w, float h,
+                          float radius) {
+  scuzz_skia_canvas_clip_rrect(canvas, x, y, w, h, radius);
+}
+
+SkPath *sk_path_new(void) { return (SkPath *)scuzz_skia_path_new(); }
+
+void sk_path_delete(SkPath *path) { scuzz_skia_path_delete(path); }
+
+void sk_path_move_to(SkPath *path, float x, float y) {
+  scuzz_skia_path_move_to(path, x, y);
+}
+
+void sk_path_line_to(SkPath *path, float x, float y) {
+  scuzz_skia_path_line_to(path, x, y);
+}
+
+void sk_path_quad_to(SkPath *path, float cx, float cy, float x, float y) {
+  scuzz_skia_path_quad_to(path, cx, cy, x, y);
+}
+
+void sk_path_cubic_to(SkPath *path, float c1x, float c1y, float c2x, float c2y,
+                      float x, float y) {
+  scuzz_skia_path_cubic_to(path, c1x, c1y, c2x, c2y, x, y);
+}
+
+void sk_path_close(SkPath *path) { scuzz_skia_path_close(path); }
+
+void sk_canvas_draw_path(SkCanvas *canvas, const SkPath *path,
+                         const SkPaint *paint) {
+  scuzz_skia_canvas_draw_path(canvas, path, paint);
+}
+
+void sk_canvas_stroke_path(SkCanvas *canvas, const SkPath *path, float stroke,
+                           const SkPaint *paint) {
+  scuzz_skia_canvas_stroke_path(canvas, path, stroke, paint);
 }
 
 SkPaint *sk_paint_new(void) { return (SkPaint *)scuzz_skia_paint_new(); }

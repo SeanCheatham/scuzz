@@ -1,0 +1,4 @@
+[package]
+name = "generation"
+version = "0.1.0"
+description = "Pinned local model catalog, cache, and owned inference"

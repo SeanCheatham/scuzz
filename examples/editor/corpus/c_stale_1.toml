@@ -1,2 +1,0 @@
-[fuzz]
-events = ["drive staleFlow 1"]

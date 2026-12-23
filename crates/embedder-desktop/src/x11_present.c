@@ -974,6 +974,8 @@ static void a11y_role_info(int is_root, const SzA11yNode *node,
   case SZ_A11Y_FAB:
   case SZ_A11Y_OUTLINED:
   case SZ_A11Y_TEXT_BUTTON:
+  case SZ_A11Y_DANGER:
+  case SZ_A11Y_ICON_LEADING:
   case SZ_A11Y_ACTION_CHIP:
   case SZ_A11Y_INK_WELL:
   case SZ_A11Y_EXPANSION:

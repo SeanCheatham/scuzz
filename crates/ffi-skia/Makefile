@@ -226,7 +226,8 @@ lib-skia: build/fonts.o build/sheenbidi.o build/image.o build/image_dec.o build/
 	    && [ ! build/sk_capi_skia_bridge.o -nt build/libsk_capi.a ]; then \
 	  if nm build/libsk_capi.a | grep -E ' T _?sk_canvas_clip_rect' >/dev/null && \
 	     nm build/libsk_capi.a | grep -E ' T _?sk_canvas_save' >/dev/null && \
-	     nm build/libsk_capi.a | grep -E ' T _?sk_canvas_restore' >/dev/null; then \
+	     nm build/libsk_capi.a | grep -E ' T _?sk_canvas_restore' >/dev/null && \
+	     nm build/libsk_capi.a | grep -E ' T _?sk_canvas_draw_rrect' >/dev/null; then \
 	    exit 0; \
 	  fi; \
 	fi; \
@@ -244,6 +245,10 @@ lib-skia: build/fonts.o build/sheenbidi.o build/image.o build/image_dec.o build/
 	fi; \
 	if ! nm build/libsk_capi.a | grep -E ' T _?sk_canvas_restore' >/dev/null; then \
 	  echo "ffi-skia: linked archive lacks sk_canvas_restore" >&2; \
+	  exit 1; \
+	fi; \
+	if ! nm build/libsk_capi.a | grep -E ' T _?sk_canvas_draw_rrect' >/dev/null; then \
+	  echo "ffi-skia: linked archive lacks sk_canvas_draw_rrect" >&2; \
 	  exit 1; \
 	fi; \
 	echo skia > build/sk_capi_backend

@@ -1,0 +1,138 @@
+record Process(job: Fiber[Unit], exited: Ref[Bool], url: String, key: String, dir: String, device: String)
+
+import Models.Model
+import Models.gpuAvailable
+
+def progress(message: String): IO[Unit] =
+  Sys.spawn(Str.concat("printf '%s\\n' ", Str.concat(Models.quote(message), " >&2"))).flatMap(pid => IO.ensure(progressDone(pid), Sys.childClose(pid)))
+
+def progressDone(pid: Int): IO[Unit] =
+  Sys.alive(pid).flatMap(alive => if (alive == 0) IO.pure(()) else IO.sleep(10).flatMap(_ => progressDone(pid)))
+
+def resources(m: Model): IO[(Int, Bool)] =
+  for {
+    os <- Models.run("uname -s")
+    ram <- if (os == "Linux") Models.run("awk '/MemAvailable:/ {print $2 * 1024}' /proc/meminfo") else Models.run("vm_stat | awk 'NR==1 {for(i=1;i<=NF;i++) if($i==\"of\") p=$(i+1)} /Pages free:|Pages inactive:/ {gsub(/\\./,\"\",$NF); n+=$NF} END {printf \"%.0f\\n\",n*p}'")
+    _ <- if (Str.toInt(ram, 0) >= m.memory + 2147483648) IO.pure(()) else progress("Warning: available host memory is below the model budget plus 2 GiB. The operation continues.")
+    _ <- Models.need(m.bytes + 536870912 <= m.memory, "model and context estimate exceeds its memory budget")
+    cpus <- Models.run("getconf _NPROCESSORS_ONLN")
+    threads = Str.toInt(cpus, 1)
+  } yield (if (threads < 1) 1 else if (threads > 4) 4 else threads, os == "Linux")
+
+def start(exe: String, weights: String, m: Model): IO[Process] =
+  for {
+    profile <- resources(m)
+    device <- gpuAvailable(exe)
+    nonce <- Uuid.v4()
+    port <- Random.nextInt(30000)
+    cache <- Models.userCache()
+    dir = Fs.join(Fs.join(cache, "scuzz/requests"), nonce)
+    _ <- Fs.mkdirs(dir)
+    exited <- Ref.of(false)
+    limit = if (profile._2) Str.concat("ulimit -v ", Str.concat(Str.fromInt(m.memory / 1024), " || exit 1; ")) else ""
+    prefix = Str.concat(limit, Str.concat("printf '%s' \"$$\" > ", Str.concat(Models.quote(Fs.join(dir, "pid")), "; export MALLOC_ARENA_MAX=2; exec ")))
+    deviceArgs = if (device != "") Str.concat(" --device ", Str.concat(Models.quote(device), " --n-gpu-layers auto --fit on")) else " --device none --n-gpu-layers 0 --no-op-offload --fit off"
+    args = List.foldLeft([Models.quote(exe), " -m ", Models.quote(weights), " --host 127.0.0.1 --port ", Str.fromInt(port + 30000), " --api-key ", Models.quote(nonce), " --alias ", Models.quote(nonce), deviceArgs, " --ctx-size 4096 --n-predict 1024 --parallel 1 --cache-ram 0 --no-context-shift --jinja --reasoning off --reasoning-budget 256 --no-webui --threads ", Str.fromInt(profile._1), " --threads-batch ", Str.fromInt(profile._1)], "", p => Str.concat(p._1, p._2))
+    logs = Str.concat(" > ", Str.concat(Models.quote(Fs.join(dir, "server.log")), " 2>&1"))
+    job <- Fiber.fork(IO.ensure(Sys.exec(Str.concat(prefix, Str.concat(args, logs))).map(_ => ()), Ref.set(exited, true)))
+    _ <- progress(Str.concat(if (device != "") "GPU device selected. " else "CPU inference selected. ", Str.concat(if (profile._2) "Loading model; inference virtual memory limit is enforced; log: " else "Loading model; this host cannot enforce an inference virtual memory limit; log: ", Fs.join(dir, "server.log"))))
+  } yield Process(job, exited, Str.concat("http://127.0.0.1:", Str.fromInt(port + 30000)), nonce, dir, if (device != "") device else "cpu")
+
+def stop(p: Process): IO[Unit] =
+  Fiber.interrupt(p.job).flatMap(_ => Fs.delete(p.dir).handleErrorWith(_ => IO.pure(())))
+
+def headers(p: Process): Map[String, String] =
+  Map.set(Map.set(Map.set(Map.empty(), "Authorization", Str.concat("Bearer ", p.key)), "Content-Type", "application/json"), "Prefer", "wait=900")
+
+def parse(raw: String, max: Int): IO[Json] =
+  if (Str.byteLen(raw) > max) IO.fail("serialized input exceeds its byte limit") else Json.parse(raw) match {
+  case Result.Ok(j) => IO.pure(j)
+  case Result.Err(e) => IO.fail(Str.concat("invalid JSON: ", e))
+}
+
+def ready(p: Process): IO[Unit] =
+  for {
+    dead <- Ref.get(p.exited)
+    diagnostic <- if (dead) Fs.read(Fs.join(p.dir, "server.log")).map(s => Str.takeRight(s, 4096)).handleErrorWith(_ => IO.pure("no startup log")) else IO.pure("")
+    _ <- Models.need(!dead, Str.concat("owned inference process exited; retry explicitly: ", diagnostic))
+    response <- IO.attempt(IO.timeout(1000, Net.httpGet(Str.concat(p.url, "/v1/models"), headers(p))))
+    _ <- response match {
+  case Result.Ok(r) => if (r._1 == 200) parse(r._3, 131072).flatMap(j => Models.need(List.exists(Json.arr(Models.field(j, "data")), model => Json.getStr(model, "id", "") == p.key), "inference readiness identity does not match")) else if (r._1 == 503) IO.sleep(100).flatMap(_ => ready(p)) else IO.fail("inference port is occupied or readiness failed")
+  case Result.Err(_) => IO.sleep(100).flatMap(_ => ready(p))
+}
+  } yield ()
+
+def post(p: Process, route: String, body: Json): IO[Json] =
+  for {
+    dead <- Ref.get(p.exited)
+    _ <- Models.need(!dead, "owned inference process exited")
+    result <- Net.httpPost(Str.concat(p.url, route), headers(p), Models.text(body))
+    _ <- Models.need(result._1 == 200, Str.concat("local inference HTTP status ", Str.fromInt(result._1)))
+    j <- parse(result._3, 131072)
+  } yield j
+
+def checkContext(p: Process, messages: Json, output: Int): IO[Int] =
+  for {
+    template <- post(p, "/apply-template", Json.Obj([("messages", messages)]))
+    prompt = Json.getStr(template, "prompt", "")
+    _ <- Models.need(prompt != "", "model chat template returned no prompt")
+    tokenized <- post(p, "/tokenize", Json.Obj([("content", Json.Str(prompt)), ("add_special", Json.Bool(true)), ("parse_special", Json.Bool(true))]))
+    count = List.len(Json.arr(Models.field(tokenized, "tokens")))
+    _ <- Models.need(count > 0 && count + output <= 4096, "request exceeds the model context; reduce the tool request or source scope")
+  } yield count
+
+def chatSlot(): IO[Ref[List[Process]]] =
+  Ref.of([]: List[Process])
+
+private def chatMessages(history: List[(String, String)]): Json =
+  Json.Arr(List.concat([Json.Obj([("role", Json.Str("system")), ("content", Json.Str("Reply to the user. Use short sentences. The chat session creates checked Scuzz tools."))])], List.map(List.takeRight(history, 16), item => Json.Obj([("role", Json.Str(if (item._1 == "you") "user" else "assistant")), ("content", Json.Str(item._2))]))))
+
+private def chatBody(p: Process, history: List[(String, String)]): Json =
+  Json.Obj([("model", Json.Str(p.key)), ("messages", chatMessages(history)), ("stream", Json.Bool(false)), ("max_tokens", Json.Int(1024)), ("temperature", Json.Float(0.7)), ("top_p", Json.Float(0.8)), ("top_k", Json.Int(20)), ("min_p", Json.Float(0.0)), ("cache_prompt", Json.Bool(true)), ("reasoning_effort", Json.Str("none"))])
+
+private def bootChat(slot: Ref[List[Process]], exe: String, weights: String, m: Model, note: String => Unit): IO[Process] =
+  for {
+    _ = note("Loading the local model.")
+    p <- start(exe, weights, m)
+    readyResult <- IO.attempt(IO.timeout(300000, ready(p)))
+    out <- readyResult match {
+  case Result.Ok(_) => Ref.set(slot, [p]).map(_ => p)
+  case Result.Err(e) => stop(p).handleErrorWith(_ => IO.pure(())).flatMap(_ => IO.fail(e))
+}
+  } yield out
+
+private def holdChat(slot: Ref[List[Process]], exe: String, weights: String, m: Model, note: String => Unit): IO[Process] =
+  Ref.get(slot).flatMap(xs => if (List.isEmpty(xs)) bootChat(slot, exe, weights, m, note) else for {
+  current = List.at(xs, 0)
+  dead <- Ref.get(current.exited)
+  p <- if (!dead) IO.pure(current) else stop(current).handleErrorWith(_ => IO.pure(())).flatMap(_ => Ref.set(slot, []: List[Process])).flatMap(_ => bootChat(slot, exe, weights, m, note))
+} yield p)
+
+private def askChat(slot: Ref[List[Process]], p: Process, history: List[(String, String)], note: String => Unit): IO[String] =
+  for {
+    _ = note("The local model is replying.")
+    result <- post(p, "/v1/chat/completions", chatBody(p, history)).handleErrorWith(e => Ref.get(p.exited).flatMap(dead => (if (dead) Ref.set(slot, []: List[Process]) else IO.pure(())).flatMap(_ => IO.fail(e))))
+    choices = Json.arr(Models.field(result, "choices"))
+    _ <- Models.need(List.len(choices) == 1, "inference did not return one complete choice")
+    content = Str.trim(Json.getStr(Models.field(List.at(choices, 0), "message"), "content", ""))
+    _ <- Models.need(Str.len(content) > 0 && !Str.contains(content, "<think>"), "inference returned no reply")
+  } yield content
+
+def process(slot: Ref[List[Process]], note: String => Unit): IO[Process] =
+  for {
+    _ = note("Loading the local model.")
+    m <- Models.select(Models.modelId())
+    _ <- Models.hostBackend()
+    cache <- Models.cacheRoot()
+    hit <- Models.cached(cache, m)
+    _ <- Models.need(hit, "selected model is unavailable; use explicit Download or --download")
+    exe <- Models.setupBackend(true)
+    p <- holdChat(slot, exe, Models.snapshot(cache, m), m, note)
+  } yield p
+
+def chatReply(slot: Ref[List[Process]], history: List[(String, String)], note: String => Unit): IO[String] =
+  for {
+    p <- process(slot, note)
+    text <- askChat(slot, p, history, note)
+  } yield text
+

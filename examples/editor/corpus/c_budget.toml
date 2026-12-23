@@ -1,3 +1,0 @@
-[fuzz]
-schedule_seed = "2"
-events = ["drive incompleteFlow 1"]

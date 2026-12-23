@@ -1,11 +1,11 @@
 record Turn(role: String, text: String)
 
-record Chat(turns: Signal[List[Turn]], draft: Signal[String], count: Signal[Int], blank: Signal[Int], status: Signal[String], gate: Ref[Int], slot: Ref[List[Process]], page: Signal[Int], provider: Signal[Int], providers: Signal[List[String]], apiKey: Kimi.Secret, tool: Tool.Session)
+record Chat(turns: Signal[List[Turn]], draft: Signal[String], count: Signal[Int], blank: Signal[Int], status: Signal[String], gate: Ref[Int], slot: Ref[List[Process]], page: Signal[Int], provider: Signal[Int], providers: Signal[List[String]], apiKey: Kimi.Secret, tool: Tool.Session, fraction: Signal[Int])
 
 import Generate.Process
 
 def prompt(): String =
-  "Send a message. Select Local or Kimi in Settings. Open Tools to create one checked Scuzz tool."
+  "Send a message. Select Local or Kimi in Settings. Describe a tool in this field and create it in the same session."
 
 def history(xs: List[Turn]): List[(String, String)] =
   List.map(xs, t => (t.role, t.text))
@@ -57,37 +57,41 @@ def send(c: Chat): IO[Unit] =
   } yield ()
 
 def bubble(turn: Turn): View =
-  if (turn.role == "you") View.align(2, 0, View.maxSize(480, 0, View.card(View.padding(8, View.column([View.text("You"), View.text(turn.text)]))))) else View.align(0, 0, View.maxSize(480, 0, View.card(View.padding(8, View.column([View.text("Scuzz"), View.text(turn.text)])))))
+  if (turn.role == "you") View.align(2, 0, View.maxSize(520, 0, View.card(View.padding(12, View.gap(4, View.column([View.textColor(Theme.muted(), View.text("You")), View.text(turn.text)])))))) else View.align(0, 0, View.maxSize(520, 0, View.card(View.padding(12, View.gap(4, View.column([View.textColor(Theme.accent(), View.text("Scuzz")), View.text(turn.text)]))))))
 
-def transcript(c: Chat, empty: Signal[Int]): View =
-  View.expanded(1, View.scroll(View.padding(16, View.gap(8, View.column([View.showWhen(empty, 1, View.padding(24, View.column([View.heading(2, View.text("Scuzz")), View.text(prompt())]))), View.each(c.turns, turn => bubble(turn))])))))
+def emptyState(): View =
+  View.center(View.maxSize(440, 0, View.card(View.padding(24, View.gap(12, View.column([View.icon(Icon.book(), Theme.accent()), View.heading(2, View.text("Scuzz")), View.textColor(Theme.muted(), View.text(prompt()))]))))))
+
+def transcript(c: Chat, empty: Signal[Int], filled: Signal[Int]): View =
+  View.expanded(1, View.column([View.showWhen(empty, 1, View.expanded(1, emptyState())), View.showWhen(filled, 1, View.expanded(1, View.scroll(View.padding(20, View.gap(12, View.each(c.turns, turn => bubble(turn)))))))]))
 
 def composer(c: Chat): View =
-  View.padding(12, View.wrap([View.maxSize(720, 0, View.onSubmit(View.textField(c.draft, "Message"), _ => send(c))), View.button("Send", _ => send(c))]))
+  View.padding(16, View.card(View.padding(12, View.row([View.maxSize(720, 0, View.onSubmit(View.textField(c.draft, "Message"), _ => send(c))), View.iconLeadingButton(Icon.send(), "Send", _ => send(c))]))))
 
-def chatScreen(c: Chat, empty: Signal[Int]): View =
-  View.column([transcript(c, empty), composer(c)])
+def workspace(c: Chat, empty: Signal[Int], filled: Signal[Int]): View =
+  View.expanded(1, View.split(c.fraction, "Chat and tools", Tool.pane(c.tool, c.draft), transcript(c, empty, filled)))
+
+def openChat(c: Chat): Unit =
+  Signal.set(c.page, 0)
 
 def openSettings(c: Chat): Unit =
   for {
     _ = Property.sometimes("openedSettings")
   } yield Signal.set(c.page, 1)
 
-def openTools(c: Chat): Unit =
-  for {
-    _ = Property.sometimes("openedTools")
-  } yield Signal.set(c.page, 2)
-
 def kimiSettings(c: Chat): View =
   for {
     _ = Property.sometimes("kimiSettings")
-  } yield View.column([View.text("Kimi uses the Anthropic Messages API at api.kimi.ai. Settings overrides KIMI_API_KEY. Scuzz does not save the key."), Kimi.secretField(c.apiKey, "API key")])
+  } yield View.gap(8, View.column([View.text("Kimi uses the Anthropic Messages API at api.kimi.ai. Settings overrides KIMI_API_KEY. Scuzz does not save the key."), Kimi.secretField(c.apiKey, "API key")]))
 
 def settingsScreen(c: Chat): View =
-  View.padding(24, View.maxSize(560, 0, View.column([View.heading(2, View.text("Settings")), View.select(c.provider, "Provider", c.providers), View.showWhen(c.provider, 1, kimiSettings(c)), View.button("Back", _ => Signal.set(c.page, 0))])))
+  View.scroll(View.padding(24, View.align(1, 0, View.maxSize(560, 0, View.card(View.padding(24, View.gap(16, View.column([View.row([View.icon(Icon.settings(), Theme.accent()), View.heading(2, View.text("Settings"))]), View.textColor(Theme.muted(), View.text("Choose the chat provider for this session.")), View.select(c.provider, "Provider", c.providers), View.showWhen(c.provider, 1, kimiSettings(c)), View.outlinedButton("Back", _ => openChat(c))]))))))))
 
-def session(c: Chat, empty: Signal[Int], providerLabel: Signal[String]): View =
-  View.appShell(View.appBar(View.text("Scuzz"), View.wrap([View.bindText(providerLabel), View.bindText(c.status), View.button("Tools", _ => openTools(c)), View.button("Settings", _ => openSettings(c))])), View.indexBook(c.page, View.column([View.section("chat", "Chat", chatScreen(c, empty)), View.section("settings", "Settings", settingsScreen(c)), View.section("tools", "Tools", Tool.screen(c.tool, c.draft))])))
+def barActions(c: Chat, away: Signal[Int], hasStatus: Signal[Int], providerLabel: Signal[String]): View =
+  View.wrap([View.textColor(Theme.muted(), View.bindText(providerLabel)), View.showWhen(hasStatus, 1, View.bindText(c.status)), View.showWhen(away, 1, View.textButton("Chat", _ => openChat(c))), View.outlinedButton("Settings", _ => openSettings(c))])
+
+def session(c: Chat, empty: Signal[Int], filled: Signal[Int], away: Signal[Int], hasStatus: Signal[Int], providerLabel: Signal[String]): View =
+  View.appShell(View.appBar(View.text("Scuzz"), barActions(c, away, hasStatus, providerLabel)), View.column([View.showWhen(c.page, 0, workspace(c, empty, filled)), View.showWhen(c.page, 0, composer(c)), View.showWhen(c.page, 1, View.expanded(1, settingsScreen(c)))]))
 
 def stopSlot(slot: Ref[List[Process]]): IO[Unit] =
   Ref.get(slot).flatMap(xs => if (List.isEmpty(xs)) IO.pure(()) else Generate.stop(List.at(xs, 0)).handleErrorWith(_ => IO.pure(())))
@@ -104,13 +108,17 @@ def chat(): IO[Unit] =
     provider = Signal.make(0)
     providers = Signal.make(["Local", "Kimi"])
     apiKey = Kimi.secret()
+    fraction = Signal.make(38)
     providerLabel = Signal.map(provider, n => if (n == 0) "Local" else "Kimi")
     empty = Signal.map(count, n => if (n == 0) 1 else 0)
+    filled = Signal.map(count, n => if (n == 0) 0 else 1)
+    away = Signal.map(page, n => if (n == 0) 0 else 1)
+    hasStatus = Signal.map(status, s => if (s == "") 0 else 1)
     gate <- Ref.of(0)
     slot <- Generate.chatSlot()
     tool <- Tool.make(slot)
-    chat = Chat(turns, draft, count, blank, status, gate, slot, page, provider, providers, apiKey, tool)
-    _ <- IO.ensure(Ui.run(_ => session(chat, empty, providerLabel)).require(Signal.get(count) >= 0).require(Signal.get(count) <= List.len(Signal.get(turns))).require(Signal.get(blank) == 0 || Signal.get(blank) == 1).require(Str.len(Signal.get(draft)) >= 0), Tool.close(tool).flatMap(_ => stopSlot(slot)))
+    chat = Chat(turns, draft, count, blank, status, gate, slot, page, provider, providers, apiKey, tool, fraction)
+    _ <- IO.ensure(Ui.run(_ => session(chat, empty, filled, away, hasStatus, providerLabel)).require(Signal.get(count) >= 0).require(Signal.get(count) <= List.len(Signal.get(turns))).require(Signal.get(blank) == 0 || Signal.get(blank) == 1).require(Str.len(Signal.get(draft)) >= 0), Tool.close(tool).flatMap(_ => stopSlot(slot)))
   } yield ()
 
 @main def main: IO[Unit] =

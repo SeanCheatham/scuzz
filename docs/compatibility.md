@@ -5,18 +5,21 @@ Supported features and exclusions. Product decisions and language direction: [`p
 Scuzz is one language and one OS application.
 This file records language, runtime, and platform support.
 The OS chat window keeps messages on Headless and Desktop.
+Chat and tools share one workspace.
 Enter sends the current message.
+The same field supplies a tool request.
 The pinned local model is the default provider.
 Settings can select Kimi with a session API key.
 When the Settings key is empty, Kimi reads `KIMI_API_KEY` from the process environment.
 Kimi uses the Anthropic Messages API at `api.kimi.ai`.
 The session does not download model weights by itself.
-The Tools screen creates one single-file UI tool with the pinned local model.
+The chat session creates single-file UI tools with the pinned local model.
 Scuzz checks and runs each candidate on Headless before Open becomes available.
-The user can open, accept, reject, or revise the tool.
-A live session restores the accepted tool from `.scuzz/os/tool`.
+The user can open, accept, reject, or revise a tool.
+A live session restores every accepted tool from `.scuzz/os/tools.json`.
+Each tool keeps its files under `.scuzz/os/tools/<id>/`.
 A live tool run uses the tool directory as the working directory.
-Store keeps tool data in `.scuzz/store.json`.
+Store keeps tool data in that directory at `.scuzz/store.json`.
 Host-command detection and the peer network are not current support.
 See [`philosophy.md`](philosophy.md#os).
 
@@ -50,9 +53,8 @@ See [`philosophy.md`](philosophy.md#os).
 | UI | `View`, `Ui`, and the Skia C interface | Swing, JavaFX, Compose Multiplatform, Flutter widgets, SwiftUI, UIKit widgets, WinUI wrappers, and platform channels |
 | Watch | Source rebuilds; restart for IO apps; View reload for UI apps | Flutter DevTools and VM patching |
 | Diagnostics | `scuzz check`, JSON diagnostics, and `scuzz lsp` | A second checker, a separate `lint` command, and generated `*.g.scuzz` sources |
-| IDE | One bundled UI app with shared compiler modules and evaluator probes | A separate `scuzz-ide` binary, Desktop-only editor behavior, and a second evaluator |
-| Generation | Pinned local llama.cpp, a fixed GGUF catalog, explicit limits, complete external proposal directories, and direct Kimi chat with a Settings key or `KIMI_API_KEY` | Provider SDKs, a Scuzz-operated remote model service, arbitrary models, conversion, telemetry, and training. Host-command detection stays later |
-| OS application | The language toolchain, the current Headless, Desktop, and Mobile runtimes, Local and Kimi chat, and one checked local tool session in `examples/os` | Multiple tools, tool data migration, host-command detection, peer-to-peer sync, and hosted relays |
+| Generation | Pinned local llama.cpp, a fixed GGUF catalog, explicit limits, and direct Kimi chat with a Settings key or `KIMI_API_KEY` | Provider SDKs, a Scuzz-operated remote model service, arbitrary models, conversion, telemetry, and training. Host-command detection stays later |
+| OS application | The language toolchain, the current Headless, Desktop, and Mobile runtimes, Local and Kimi chat, and checked local tools in one `examples/os` workspace | Tool data migration, host-command detection, peer-to-peer sync, and hosted relays |
 | Self-hosting | One Scuzz product CLI; newest GitHub `v*` release for bootstrap; product version in `VERSION` | A second shipped toolchain or cargo as the product compiler |
 | Packaging | macOS app bundles, Android debug APKs, iOS simulator apps, and WebAssembly GUI apps | Gradle or CocoaPods as Scuzz APIs |
 
@@ -63,15 +65,15 @@ Verification uses one scenario world, `*.scuzz_verify`, and assertions in live b
 A `Property.sometimes` label must occur at least once in a campaign.
 Commands and file formats: run `scuzz docs verify`.
 
-The IDE keeps Headless as a peer runtime.
-Its UI host supplies native editor effects. The IO compiler does not link a UI renderer.
+Headless stays a peer runtime.
+The IO compiler does not link a UI renderer.
 macOS links use LLVM `ld64.lld` for stable executable identities.
-Local generation and external import use the same validation and review path.
-Model management and finite CLI generation use the same catalog and cache as the IDE.
-IDE behavior, generation limits, and exclusions are defined in
-[`philosophy.md`](philosophy.md#proposal-review).
+Model management uses the same catalog and cache as the OS.
+Local generation limits and exclusions are defined in
+[`philosophy.md`](philosophy.md#local-generation).
+Device-sync ideas stay later in
+[`philosophy.md`](philosophy.md#device-sync).
 Current proof limits live in [`gaps.md`](gaps.md).
-Run `scuzz docs ide` for controls and commands.
 Run `scuzz docs packages`, `scuzz docs android`, or `scuzz docs ios` for app packaging.
 
 ## Platforms (Headless first)

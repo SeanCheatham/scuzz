@@ -87,7 +87,8 @@ try:
                     '    _ = Signal.set(count, Signal.get(count) + 1)\n'
                     '    _ = Signal.set(status, "Done")\n  } yield ()\n\n' + original)
         original = original.replace('    label =', '    status = Signal.make("Ready")\n    release = Signal.make(false)\n    label =').replace(
-            'View.text(Text.value())', 'View.text(Text.value()), View.bindText(status), View.button("Wait", _ => slow(count, status, release)), View.button("Release", _ => Signal.set(release, true))')
+            'View.heading(2, View.text(Text.value())), View.bindText(label)',
+            'View.heading(2, View.text(Text.value())), View.bindText(label), View.bindText(status), View.button("Wait", _ => slow(count, status, release)), View.button("Release", _ => Signal.set(release, true))')
         source.write_text(original)
         proc, lines, thread = start(app)
         def sessionUp():
@@ -106,7 +107,7 @@ try:
             return debug.exists() and text in debug.read_text()
         wait_for(lambda: shows("ios-loop-v1"), "live debug")
         working = app_pid()
-        (app / "output path" / "inject.json").write_text(json.dumps({"v": 1, "kind": "inject", "events": [{"op": "tap", "id": "button:+1"}]}))
+        (app / "output path" / "inject.json").write_text(json.dumps({"v": 1, "kind": "inject", "events": [{"op": "tap", "id": "iconleading:+1"}]}))
         wait_for(lambda: shows("count = 1"), "live input")
         value.write_text('def value(): String =\n  "ios-loop-v2"\n')
         wait_for(lambda: shows("ios-loop-v2"), "dependency reload")

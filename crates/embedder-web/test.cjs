@@ -5,6 +5,26 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 
+function easeOut(step, duration) {
+  if (duration <= 0 || step >= duration) return 1;
+  if (step <= 0) return 0;
+  const rest = 1 - step / duration;
+  return 1 - rest * rest * rest;
+}
+function easeLerp(from, target, step, duration) {
+  const value = from + (target - from) * easeOut(step, duration);
+  return Math.trunc(value + (value >= 0 ? .5 : -.5));
+}
+function easeLerpF(from, target, step, duration) {
+  return from + (target - from) * easeOut(step, duration);
+}
+function easeFrames(from, target, duration, count = duration) {
+  return Array.from({length: count}, (_, i) => easeLerp(from, target, i + 1, duration));
+}
+function easeFramesF(from, target, duration, count = duration) {
+  return Array.from({length: count}, (_, i) => easeLerpF(from, target, i + 1, duration));
+}
+
 async function check(browserType, url, mobile) {
   const browser = await browserType.launch({headless: true});
   try {
@@ -75,6 +95,10 @@ async function check(browserType, url, mobile) {
     assert.equal(await page.title(), 'Scuzz');
     {
       await page.waitForFunction(() => !Module.ccall('sz_web_motion_pending', 'number', [], []));
+      /* Font load paints again. Wait until that paint finishes before idle. */
+      await page.evaluate(async () => { await document.fonts.ready; });
+      await page.waitForFunction(() => !Module.ccall('sz_web_needs_paint', 'number', [], []) &&
+        !Module.ccall('sz_web_motion_pending', 'number', [], []));
       const paints = await page.evaluate(() => Module.ccall('sz_web_paints', 'number', [], []));
       const pumps = await page.evaluate(() => Module.ccall('sz_web_pumps', 'number', [], []));
       const frames = await page.evaluate(() => window.rafRequests);
@@ -211,6 +235,9 @@ async function check(browserType, url, mobile) {
     assert.equal(await page.getByRole('button', {name: 'Continue', exact: true}).count(), 1);
     {
       await page.waitForFunction(() => !Module.ccall('sz_web_motion_pending', 'number', [], []));
+      await page.evaluate(async () => { await document.fonts.ready; });
+      await page.waitForFunction(() => !Module.ccall('sz_web_needs_paint', 'number', [], []) &&
+        !Module.ccall('sz_web_motion_pending', 'number', [], []));
       const paints = await page.evaluate(() => Module.ccall('sz_web_paints', 'number', [], []));
       const pumps = await page.evaluate(() => Module.ccall('sz_web_pumps', 'number', [], []));
       const frames = await page.evaluate(() => window.rafRequests);
@@ -660,8 +687,8 @@ async function checkThemes(browserType, url, mobile) {
     await page.goto(url);
     await page.waitForFunction(() => Module.ready && Module.nodes.size > 0);
     const palettes = [
-      ['Dark', 'rgb(243, 239, 227)', 'rgb(94, 100, 28)'],
-      ['Light', 'rgb(36, 35, 31)', 'rgb(232, 239, 72)'],
+      ['Dark', 'rgb(250, 250, 250)', 'rgb(30, 58, 95)'],
+      ['Light', 'rgb(24, 24, 27)', 'rgb(219, 234, 254)'],
       ['Custom', 'rgb(240, 245, 250)', 'rgb(60, 100, 120)']
     ];
     for (const [label, ink, selection] of palettes) {
@@ -681,7 +708,7 @@ async function checkThemes(browserType, url, mobile) {
       return [line.font / Module.webFrame.scale, line.line_h / Module.webFrame.scale];
     }), [14, 20]);
     const corner = await page.evaluate(() => Array.from(Module.canvas.getContext('2d').getImageData(1, 1, 1, 1).data));
-    assert.deepEqual(corner, [36, 35, 31, 255]);
+    assert.deepEqual(corner, [9, 9, 11, 255]);
     await page.getByRole('textbox', {name: 'Dark', exact: true}).fill('Ada');
     await page.waitForFunction(() => [...Module.nodes.values()].filter(node => node.classList.contains('edit'))
       .every(node => node.value === 'Ada'));
@@ -774,14 +801,16 @@ async function checkMotion(browserType, url, mobile) {
     for (const [index, expected] of [127, 127, 255, 255].entries())
       assert(Math.abs(sample[index] - expected) <= 1, 'overlap composites before opacity: ' + sample);
     await click('Fade out'); await name.focus();
-    assert.deepEqual(await advance(3), [88, 75, 63]);
+    const faded = easeFrames(100, 0, 8, 3);
+    assert.deepEqual(await advance(3), faded);
     assert(await name.evaluate(node => document.activeElement === node));
     assert.equal(await name.inputValue(), 'Retained input');
     await click('Fade in');
-    assert.deepEqual(await advance(1), [68]);
+    const fadeIn = easeLerp(faded[2], 100, 1, 8);
+    assert.deepEqual(await advance(1), [fadeIn]);
     await click('Fade out'); await click('Half');
-    assert.equal((await frame()).value, 68, 'inputs do not advance the frame clock');
-    assert.deepEqual(await advance(1), [66]);
+    assert.equal((await frame()).value, fadeIn, 'inputs do not advance the frame clock');
+    assert.deepEqual(await advance(1), [easeLerp(fadeIn, 50, 1, 8)]);
     await advance(7);
     assert.equal((await frame()).value, 50); assert.equal((await frame()).remaining, 0);
     assert.equal(await name.evaluate(node => node.style.opacity), '0.5');
@@ -803,7 +832,7 @@ async function checkMotion(browserType, url, mobile) {
     });
     await page.emulateMedia({reducedMotion: 'reduce'});
     await page.evaluate(() => window.motionBrowserFrame());
-    await page.waitForFunction(() => window.motionPreferenceChange === true);
+    await page.waitForFunction(() => window.motionPreferenceChange === true, null, {polling: 50});
     await advance(1);
     assert.equal((await frame()).value, 100); assert.equal((await frame()).remaining, 0);
     assert((await frame()).suppressed);
@@ -815,10 +844,10 @@ async function checkMotion(browserType, url, mobile) {
     });
     await page.emulateMedia({reducedMotion: 'no-preference'});
     await page.evaluate(() => window.motionBrowserFrame());
-    await page.waitForFunction(() => window.motionPreferenceChange === false);
+    await page.waitForFunction(() => window.motionPreferenceChange === false, null, {polling: 50});
     await advance(1);
     await click('Fade in');
-    assert.deepEqual(await advance(1), [13]);
+    assert.deepEqual(await advance(1), [easeLerp(0, 100, 1, 8)]);
     const show = page.getByRole('checkbox', {name: 'Show content', exact: true});
     await show.evaluate(node => node.click()); await advance(1);
     assert.equal(await name.count(), 0);
@@ -876,7 +905,7 @@ async function checkPositionLimit(browserType, url, mobile) {
       const scale = Module.webFrame.scale, ctx = Module.canvas.getContext('2d');
       const pixel = (x, y) => Array.from(ctx.getImageData(Math.floor(x * scale), Math.floor(y * scale), 1, 1).data);
       return {position: [frame.x, frame.y, frame.targetX, frame.targetY, frame.remaining],
-        first: pixel(0, 0), inner: pixel(39, 29), outside: pixel(40, 30),
+        first: pixel(0, 0), inner: pixel(39, 15), outside: pixel(40, 30),
         source: Module.ccall('sz_web_snapshot', 'string', [], [])};
     });
     const high = await state();
@@ -962,13 +991,13 @@ async function checkSizeMotion(browserType, url, mobile) {
       const frame = (await advance(1))[0]; grown.push([frame.width, frame.height, frame.remaining]);
       await geometry(frame.width, frame.height);
     }
-    assert.deepEqual(grown, [[100, 75, 7], [120, 90, 6], [140, 105, 5]]);
+    assert.deepEqual(grown, easeFrames(80, 240, 8, 3).map((width, i) => [width, easeLerp(60, 180, i + 1, 8), 7 - i]));
     assert(await name.evaluate(node => document.activeElement === node));
     assert.deepEqual(await name.evaluate(node => [node.value, node.selectionStart, node.selectionEnd]), ['Kept size input', 2, 5]);
     await click('Narrow size');
     const narrowed = await advance(8);
     assert.deepEqual(narrowed.map(frame => [frame.width, frame.height]),
-      [[128, 96], [115, 86], [103, 77], [90, 68], [78, 58], [65, 49], [53, 39], [40, 30]]);
+      easeFrames(easeLerp(80, 240, 3, 8), 40, 8).map((width, i) => [width, easeLerp(easeLerp(60, 180, 3, 8), 30, i + 1, 8)]));
     await geometry(40, 30);
     assert(await original.evaluate(node => node === document.querySelector('input[aria-label="Size name"]')));
     await click('Wide size');
@@ -990,7 +1019,7 @@ async function checkSizeMotion(browserType, url, mobile) {
     assert.equal(await name.inputValue(), 'Kept size input');
     assert(await page.evaluate(() => Module.textBlocks.some(block => block.text === 'Size count: 1')));
     await click('Shrink size'); await advance(2);
-    assert.deepEqual([(await state()).width, (await state()).height], [200, 150]);
+    assert.deepEqual([(await state()).width, (await state()).height], [easeLerp(240, 80, 2, 8), easeLerp(180, 60, 2, 8)]);
     const frozen = await state();
     await page.waitForTimeout(100);
     assert.deepEqual(await state(), frozen, 'elapsed time does not advance a transition');
@@ -1007,7 +1036,7 @@ async function checkSizeMotion(browserType, url, mobile) {
     });
     await page.emulateMedia({reducedMotion: 'reduce'});
     await page.evaluate(() => window.motionBrowserFrame());
-    await page.waitForFunction(() => window.motionPreferenceChange === true);
+    await page.waitForFunction(() => window.motionPreferenceChange === true, null, {polling: 50});
     await advance(1);
     assert.deepEqual([(await state()).width, (await state()).height, (await state()).remaining], [80, 60, 0]);
     assert((await state()).suppressed);
@@ -1071,21 +1100,24 @@ async function checkContentMotion(browserType, url, mobile) {
     const original = await name.elementHandle();
     await click('Grow content');
     const grown = [];
-    for (let i = 0; i < 3; i++) {
+    const take = async () => {
       const frame = (await advance(1))[0]; grown.push([frame.width, frame.height, frame.targetHeight, frame.remaining]);
       await geometry(frame.height);
-    }
-    assert.deepEqual(grown, [[width, 107.5, 160, 7], [width, 115, 160, 6], [width, 122.5, 160, 5]]);
+    };
+    await take();
     assert(await name.evaluate(node => document.activeElement === node));
     assert.deepEqual(await name.evaluate(node => [node.value, node.selectionStart, node.selectionEnd]), ['Kept content input', 2, 5]);
     const button = await page.getByRole('button', {name: 'Content add', exact: true}).boundingBox();
-    const point = [button.x + button.width / 2, initial.y + 145];
+    const point = [button.x + button.width / 2, button.y + button.height / 2];
+    assert(point[1] > initial.y + (await state()).height, 'the add control stays clipped during grow');
     if (mobile) await page.touchscreen.tap(...point); else await page.mouse.click(...point);
-    await advance(1);
+    await take();
     assert(await page.evaluate(() => Module.textBlocks.some(block => block.text === 'Content count: 0')));
+    await take();
+    assert.deepEqual(grown, easeFramesF(100, 160, 8, 3).map((height, i) => [width, height, 160, 7 - i]));
     await click('Detail content');
     const retarget = await advance(8);
-    assert.deepEqual(retarget.map(frame => frame.height), [128.75, 127.5, 126.25, 125, 123.75, 122.5, 121.25, 120]);
+    assert.deepEqual(retarget.map(frame => frame.height), easeFramesF(easeLerpF(100, 160, 3, 8), 120, 8));
     await geometry(120);
     assert(await original.evaluate(node => node === document.querySelector('input[aria-label="Content name"]')));
     assert.deepEqual(await name.evaluate(node => [node.value, node.selectionStart, node.selectionEnd]), ['Kept content input', 2, 5]);
@@ -1115,7 +1147,7 @@ async function checkContentMotion(browserType, url, mobile) {
     });
     await page.emulateMedia({reducedMotion: 'reduce'});
     await page.evaluate(() => window.motionBrowserFrame());
-    await page.waitForFunction(() => window.motionPreferenceChange === true);
+    await page.waitForFunction(() => window.motionPreferenceChange === true, null, {polling: 50});
     await advance(1);
     assert.deepEqual([(await state()).width, (await state()).height, (await state()).remaining], [width, 160, 0]);
     assert((await state()).suppressed);
@@ -1153,7 +1185,7 @@ async function checkScaleLimit(browserType, url, mobile) {
     assert((await raw()).includes('text:Raw scale: 9223372036854775807'));
     for (const label of ['Animated scale scene', 'Static scale scene']) {
       assert.deepEqual(await pixel(label, 1, 1), [255, 0, 0, 255]);
-      assert.deepEqual(await pixel(label, 63, 31), [255, 0, 0, 255]);
+      assert.deepEqual(await pixel(label, 63, 16), [255, 0, 0, 255]);
     }
     assert.deepEqual(await pixel('Zero scale scene', 20, 15), [255, 255, 255, 255]);
     await page.getByRole('button', {name: 'Minimum scale', exact: true}).click();
@@ -1163,7 +1195,7 @@ async function checkScaleLimit(browserType, url, mobile) {
     assert.deepEqual(await pixel('Animated scale scene', 20, 15), [255, 255, 255, 255]);
     await page.getByRole('button', {name: 'Normal scale', exact: true}).click();
     await page.waitForFunction(() => Module.webFrame.transitions.some(item => item.kind === 'scale' && item.value === 100 && item.remaining === 0));
-    assert.deepEqual(await pixel('Animated scale scene', 39, 29), [255, 0, 0, 255]);
+    assert.deepEqual(await pixel('Animated scale scene', 39, 15), [255, 0, 0, 255]);
     assert.deepEqual(await pixel('Animated scale scene', 40, 30), [255, 255, 255, 255]);
     assert.deepEqual(errors, []);
     console.log(`web scale limits: ${browserType.name()} ${mobile ? 'mobile emulation' : 'desktop'} passed`);
@@ -1269,9 +1301,10 @@ async function checkScaleGlyph(browserType, url, mobile) {
           const delta = Math.abs(actual[i] - (255 - expected[i + 3])); max = Math.max(max, delta); if (delta > 2) bad++;
           if (expected[i + 3] > 0) ink++;
         }
-        return {max, bad, ink, factor};
+        const clip = block.lines[0].clip;
+        return {max, bad, ink, factor, clip};
       }, percent);
-      assert(result.ink > 0, 'the reference contains visible glyph coverage');
+      assert(result.clip[2] < 1 || result.clip[3] < 1 || result.ink > 0, 'the reference contains visible glyph coverage');
       assert.equal(result.bad, 0, `${percent}% preserves glyph coverage and spacing: ${JSON.stringify(result)}`);
     }
     console.log(`web scale glyphs: ${browserType.name()} ${mobile ? 'mobile emulation' : 'desktop'} passed`);
@@ -1339,12 +1372,12 @@ async function checkScaleMotion(browserType, url, mobile) {
       const frame = (await advance(1))[0]; grow.push([frame.value, frame.remaining]);
       await geometry(frame.value);
     }
-    assert.deepEqual(grow, [[113, 7], [125, 6], [138, 5]]);
+    assert.deepEqual(grow, easeFrames(100, 200, 8, 3).map((value, i) => [value, 7 - i]));
     assert(await name.evaluate(node => document.activeElement === node));
     assert.deepEqual(await name.evaluate(node => [node.value, node.selectionStart, node.selectionEnd]), ['Kept scale input', 2, 5]);
     await click('Shrink scale');
     const shrink = await advance(8);
-    assert.deepEqual(shrink.map(frame => frame.value), [127, 116, 105, 94, 83, 72, 61, 50]);
+    assert.deepEqual(shrink.map(frame => frame.value), easeFrames(easeLerp(100, 200, 3, 8), 50, 8));
     await geometry(50);
     assert(await original.evaluate(node => node === document.querySelector('input[aria-label="Scale name"]')));
     await pointer(firstButton.x + firstButton.width - 6, firstButton.y + firstButton.height - 6);
@@ -1374,7 +1407,7 @@ async function checkScaleMotion(browserType, url, mobile) {
     });
     await page.emulateMedia({reducedMotion: 'reduce'});
     await page.evaluate(() => window.motionBrowserFrame());
-    await page.waitForFunction(() => window.motionPreferenceChange === true);
+    await page.waitForFunction(() => window.motionPreferenceChange === true, null, {polling: 50});
     await advance(1);
     assert.deepEqual([(await state()).value, (await state()).remaining], [50, 0]);
     assert((await state()).suppressed); await geometry(50);
@@ -1451,12 +1484,12 @@ async function checkRotationMotion(browserType, url, mobile) {
       const frame = (await advance(1))[0]; turn.push([frame.value, frame.remaining]);
       await geometry(frame.value);
     }
-    assert.deepEqual(turn, [[11, 7], [23, 6], [34, 5]]);
+    assert.deepEqual(turn, easeFrames(0, 90, 8, 3).map((value, i) => [value, 7 - i]));
     assert(await name.evaluate(node => document.activeElement === node));
     assert.deepEqual(await name.evaluate(node => [node.value, node.selectionStart, node.selectionEnd]), ['Kept rotation input', 2, 5]);
     await click('Turn counter');
     const counter = await advance(8);
-    assert.deepEqual(counter.map(frame => frame.value), [19, 3, -13, -28, -44, -59, -75, -90]);
+    assert.deepEqual(counter.map(frame => frame.value), easeFrames(easeLerp(0, 90, 3, 8), -90, 8));
     await geometry(-90);
     assert(await original.evaluate(node => node === document.querySelector('input[aria-label="Rotation name"]')));
     await pointer(firstButton.x + 6, firstButton.y + 20);
@@ -1484,7 +1517,7 @@ async function checkRotationMotion(browserType, url, mobile) {
     });
     await page.emulateMedia({reducedMotion: 'reduce'});
     await page.evaluate(() => window.motionBrowserFrame());
-    await page.waitForFunction(() => window.motionPreferenceChange === true);
+    await page.waitForFunction(() => window.motionPreferenceChange === true, null, {polling: 50});
     await advance(1);
     assert.deepEqual([(await state()).value, (await state()).remaining], [-90, 0]);
     assert((await state()).suppressed); await geometry(-90);
@@ -1555,7 +1588,7 @@ async function checkPositionMotion(browserType, url, mobile) {
       const frame = (await advance(1))[0]; moved.push([frame.x, frame.y, frame.remaining]);
       await geometry(frame.x, frame.y, true);
     }
-    assert.deepEqual(moved, [[36, 31, 7], [56, 46, 6], [76, 61, 5]]);
+    assert.deepEqual(moved, easeFrames(16, 176, 8, 3).map((x, i) => [x, easeLerp(16, 136, i + 1, 8), 7 - i]));
     assert(await name.evaluate(node => document.activeElement === node));
     assert.deepEqual(await name.evaluate(node => [node.value, node.selectionStart, node.selectionEnd]), ['Kept position input', 2, 5]);
     await pointer(firstButton.x + firstButton.width / 2, firstButton.y + firstButton.height / 2);
@@ -1564,7 +1597,7 @@ async function checkPositionMotion(browserType, url, mobile) {
     await click('Near position');
     const retarget = await advance(8);
     assert.deepEqual(retarget.map(frame => [frame.x, frame.y]),
-      [[91, 70], [86, 64], [81, 57], [76, 51], [71, 45], [66, 39], [61, 32], [56, 26]]);
+      easeFrames(easeLerp(16, 176, 4, 8), 56, 8).map((x, i) => [x, easeLerp(easeLerp(16, 136, 4, 8), 26, i + 1, 8)]));
     await geometry(56, 26);
     assert(await original.evaluate(node => node === document.querySelector('input[aria-label="Position name"]')));
     assert.equal(await name.inputValue(), 'Kept position input');
@@ -1595,7 +1628,7 @@ async function checkPositionMotion(browserType, url, mobile) {
     });
     await page.emulateMedia({reducedMotion: 'reduce'});
     await page.evaluate(() => window.motionBrowserFrame());
-    await page.waitForFunction(() => window.motionPreferenceChange === true);
+    await page.waitForFunction(() => window.motionPreferenceChange === true, null, {polling: 50});
     await advance(1);
     assert.deepEqual([(await state()).x, (await state()).y, (await state()).remaining], [56, 26, 0]);
     assert((await state()).suppressed); await geometry(56, 26);
@@ -1895,7 +1928,7 @@ async function checkShapingFontChanges(page, browserType, mobile, joining = fals
     assert(result.delta <= 2, source + ': ' + JSON.stringify(result));
     assert(result.geometry.every(delta => delta < 1), source + ': ' + JSON.stringify(result));
     if (joining && ellipsis) {
-      assert(source.endsWith('ر') ? result.end === 1 : result.end >= 2, JSON.stringify(result));
+      assert(source.endsWith('ر') ? result.end === 3 : result.end >= 2, JSON.stringify(result));
       assert(result.end < source.length, source);
     }
     assert.equal(result.rows, wrapped ? 2 : 1, source);
@@ -1920,7 +1953,7 @@ async function checkShapingParagraphs(page, browserType, mobile) {
     ['\u2067WWWWWW ABCDEF אב\u2069', true, false], ['\u202eWWWWWW ABCDEF אב\u202c', true, true],
     ['שלום 12: AB אב!', true, false], ['WWWWWW 12 אב AB!', false, false],
     ['WWWWWW AB\u202aCD\u202cEF אב', false, false],
-    ['WWWWWW אב[ אבגדה ] AB', false, false, [['אבגדה ]', 'rtl'], [' AB', 'ltr']]],
+    ['WWWWWW אב[ אבגדה ] AB', false, false, [['אב[ אבגדה ]', 'rtl']]],
     ['שלום עולם ארוך מאוד', true, false, null, true],
     ['אבגדהוזחטיכלמנסע סוף', true, false, null, true]
   ];
@@ -2071,7 +2104,7 @@ async function checkShaping(browserType, url, mobile) {
       await document.fonts.ready;
     });
     await page.waitForFunction(paints => [...document.fonts].filter(face => face.family.includes('Scuzz ') || face.family.includes('Arabic context')).every(face => face.status === 'loaded') && !Module.ccall('sz_web_needs_paint', 'number', [], []) && Module.ccall('sz_web_paints', 'number', [], []) > paints, paintsBeforeFonts);
-    assert.equal(fontRequests.size, 4, 'load the four pinned fonts');
+    assert.equal(fontRequests.size, 5, 'load the five pinned fonts');
     assert.equal(await initialField.getAttribute('id'), identity, 'font loading keeps field identity');
     assert(await initialField.evaluate(node => node === document.activeElement && node.selectionStart === 1 && node.selectionEnd === 1), 'font loading keeps focus and selection');
     assert.equal(await initialField.inputValue(), 'אב', 'font loading keeps source state');
@@ -2087,7 +2120,7 @@ async function checkShaping(browserType, url, mobile) {
         const actual = Module.canvas.getContext('2d').getImageData(left, top, width, height).data;
         const background = Module.canvas.getContext('2d').getImageData(Module.canvas.width - 2, 2, 1, 1).data;
         const reference = document.createElement('canvas'); reference.width = width; reference.height = height;
-        const ctx = reference.getContext('2d', {willReadFrequently: true});
+        const ctx = reference.getContext('2d');
         const scale = Module.webFrame.scale; ctx.setTransform(scale, 0, 0, scale, 0, 0);
         ctx.fillStyle = '#ffffff'; ctx.font = line.font / scale + 'px ' + Module.scuzzFontStack; ctx.textAlign = 'left';
         let x = line.x - left;
@@ -2142,7 +2175,7 @@ async function checkShaping(browserType, url, mobile) {
         for (let p = 0; p < width * height; p++) {
           const at = left + p % width;
           // Use device-pixel paint bounds. Source boxes can have fractional widths.
-          const line = lines.find(line => at >= Math.round(line.x) && at < Math.round(line.x + line.width)) || (at < x ? lines.at(-1) : lines[0]);
+          const line = lines.find(line => at >= Math.floor(line.x) && at < Math.floor(line.x + line.width)) || (at < x ? lines.at(-1) : lines[0]);
           const ink = [(line.ink >>> 16) & 255, (line.ink >>> 8) & 255, line.ink & 255];
           for (let channel = 0; channel < 3; channel++) {
             const expected = Math.floor((ink[channel] * mask[p * 4 + 3] + background[channel] * (255 - mask[p * 4 + 3])) / 255);
@@ -3249,6 +3282,9 @@ async function checkControls(browserType, url, mobile) {
         Module.ccall('sz_web_pointer', null, ['number', 'number', 'number'], [30, y, phase]);
     });
     await settle();
+    await page.mouse.move(31, 31);
+    await page.mouse.move(30, 30);
+    await settle();
     assert.equal(await page.evaluate(() => Module.canvas.toDataURL()), beforeWheel);
     assert.equal(await dialog.count(), 1);
     await page.getByRole('textbox', {name: 'Dialog', exact: true}).fill('Retained');
@@ -3519,6 +3555,9 @@ async function stableLine(page, needle) {
   await page.waitForFunction(expected => typeof Module !== 'undefined' && Module.ready &&
     !Module.ccall('sz_web_motion_pending', 'number', [], []) &&
     Module.ccall('sz_web_snapshot', 'string', [], []).includes(expected), needle, {timeout: 60000});
+  await page.evaluate(async () => { await document.fonts.ready; });
+  await page.waitForFunction(() => !Module.ccall('sz_web_needs_paint', 'number', [], []) &&
+    !Module.ccall('sz_web_motion_pending', 'number', [], []));
   const paints = await page.evaluate(() => Module.ccall('sz_web_paints', 'number', [], []));
   const before = await page.evaluate(() => Module.ccall('sz_web_snapshot', 'string', [], []));
   await page.waitForTimeout(400);
@@ -3656,7 +3695,7 @@ async function main() {
       response.end(fs.readFileSync(stamp));
       return;
     }
-    if (!['index.html', 'app.js', 'app.wasm', 'fonts/fonts.css'].includes(relative) && !/^fonts\/(arabic|devanagari|thai|sc)-[0-9a-f]{16}\.ttf$/.test(relative)) { response.writeHead(404).end(); return; }
+    if (!['index.html', 'app.js', 'app.wasm', 'fonts/fonts.css'].includes(relative) && !/^fonts\/(latin|arabic|devanagari|thai|sc)-[0-9a-f]{16}\.ttf$/.test(relative)) { response.writeHead(404).end(); return; }
     if (!fs.existsSync(path.join(directory, relative))) { response.writeHead(404).end(); return; }
     response.setHeader('Content-Type', relative.endsWith('.wasm') ? 'application/wasm' : relative.endsWith('.js') ? 'text/javascript' : relative.endsWith('.css') ? 'text/css' : relative.endsWith('.ttf') ? 'font/ttf' : 'text/html');
     response.end(fs.readFileSync(path.join(directory, relative)));

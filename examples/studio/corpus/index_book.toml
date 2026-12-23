@@ -1,2 +1,2 @@
 [fuzz]
-events = ["tap button:+1", "tap tab:Status", "key Home", "key Enter", "tap choicechip:Preferences", "tap choicechip:Tasks", "tap choicechip:Home", "tap outlined:Reset counter"]
+events = ["tap iconleading:+1", "tap tab:Status", "key Home", "key Enter", "tap choicechip:Preferences", "tap choicechip:Tasks", "tap choicechip:Home", "tap outlined:Reset counter"]

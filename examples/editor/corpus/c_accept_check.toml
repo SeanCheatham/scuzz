@@ -1,3 +1,0 @@
-[fuzz]
-schedule_seed = "2"
-events = ["tap choicechip:Review", "tap choicechip:Review", "tap choicechip:More evidence", "tap outlined:Proposals", "drive settle", "tap button:Choose right", "tap choicechip:Code", "tap choicechip:Verify", "tap outlined:Check", "tap choicechip:Develop", "tap choicechip:Review"]

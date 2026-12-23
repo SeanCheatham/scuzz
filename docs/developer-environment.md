@@ -88,7 +88,7 @@ Same slices as GitHub. List them, then run the required PR path:
 ```
 
 `pr` runs macos-smoke, oracles, kernel, ui, fuzz, and delta.
-The `ui` slice checks `examples/repair` and `examples/os`, runs the OS chat on Headless, and replays the OS corpus.
+The `ui` slice checks `examples/repair` and `examples/os`, runs the OS chat on Headless, proves tool restore, and replays the OS corpus.
 Open the OS chat with `./examples/cli/build/cli run examples/os`.
 The window keeps each message.
 Use the green button to enter full screen.
@@ -120,6 +120,7 @@ Apt install and artifact upload stay in `.github/workflows/ci.yml`.
 `crates/runtime` supplies the C runtime, IO scheduler, simulation, and UI sessions.
 Its public interfaces are `include/scuzz_rt.h` and `include/scuzz_ui.h`.
 `crates/ffi-skia/include/sk_capi.h` defines the paint interface.
+The interface draws rects, rounded rects, paths, and text.
 Callers do not need Skia headers.
 The Desktop and Mobile interfaces are in their crate `include/` directories.
 Headless remains a peer runtime.
@@ -174,7 +175,8 @@ The paint build also fetches pinned SheenBidi source.
 The build verifies each source archive before it extracts files.
 The build keeps these sources under `crates/ffi-skia/build/`.
 `scripts/fetch_fonts.py` fetches the Noto fallback fonts from Google Fonts.
-It also fetches fixed DejaVu files for native Latin and monospace text.
+It fetches Inter Variable for proportional UI text.
+It fetches a fixed DejaVu file for monospace text.
 It verifies these files before use. The native build does not select host fonts.
 `third_party/fonts/PIN` supplies each revision and SHA-256 value.
 Native Skia embeds these files. Web packages supply them as font assets.
@@ -308,66 +310,3 @@ Campaigns use temporary packages.
 A failure keeps the packages and logs.
 
 The separate `tyck-replay` and `codegen-replay` slices preserve compiler corpus replay. Set `SCUZZ_COMPILER_FUZZ=1` to add the larger proof packages to the search campaign on source copies. These extra campaigns are slower. The bounded checks are finite. They do not prove correctness for every program.
-
-## Formal verification experiment
-
-`examples/proof` checks the optional methods in
-[`vision.md`](vision.md#formal-verification-methods).
-The default application check remains `scuzz fuzz`.
-Run required project checks separately with `./scripts/ci.sh pr`.
-Proof scope, measurements, and open limits live in
-[`gaps.md`](gaps.md#formal-verification).
-
-The pure expression check needs an optional Z3 executable.
-The script does not install a solver. For an isolated installation, run:
-
-```bash
-python3 -m venv /tmp/scuzz-proof-solver
-/tmp/scuzz-proof-solver/bin/pip install z3-solver==4.15.4.0
-python3 scripts/proof-experiment.py --solver /tmp/scuzz-proof-solver/bin/z3
-```
-
-Set `SCUZZ_SOLVER` or pass `--solver` to select the solver.
-Set `SCUZZ` or pass `--cli` to select the product compiler.
-Run the script from any directory. It uses the checkout root.
-The report is `examples/proof/build/experiment/summary.json`.
-Each run replaces the previous result before checks start.
-
-### Application recovery comparison
-
-The recovery check needs no solver. Run:
-
-```bash
-python3 scripts/proof-experiment.py --recovery
-```
-
-The report is `examples/proof/build/recovery/summary.json`.
-Each run uses a new scratch directory and retains logs and replay workloads.
-The fixture is `examples/proof/recovery.scuzz`.
-The script compiles selected production editor functions and their helpers.
-It exports their evaluator graph through the shared compiler modules.
-Source selection remains a trusted step. The check does not run the complete IDE.
-
-Each source graph uses one evaluator server at a time.
-Requests run in isolated children. The script stops its servers on exit.
-A closed request stays incomplete. A replacement server keeps earlier evidence
-and uses a separate log. It does not change an incomplete scope to complete.
-
-Both reports record source and tool identities, bounds, trust, and command costs.
-They retain scheduler choices, timelines, claims, and author rule execution.
-Repeated paths reuse comparisons only when their complete observations agree.
-Replay rejects missing, additional, or unavailable choices.
-Setup does not consume file fault bounds.
-A recorded file fault uses `fs:fail:N`, `fs:partial:N`, or `fs:after:N`.
-N is an integer from 1 through 2147483647.
-
-The commands return these statuses:
-
-| Status | Meaning |
-| --- | --- |
-| 0 | All required checks complete and pass |
-| 1 | A required check fails in the correct program |
-| 2 | No correct scope fails, but required evidence is incomplete |
-
-Missing solver support, unknown solver results, and deadlines remain incomplete.
-Expected rejection of a deliberate defect does not fail the correct program.

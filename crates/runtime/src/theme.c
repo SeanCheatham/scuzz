@@ -1,20 +1,47 @@
 #include "scuzz_ui.h"
 
 static const SzTheme k_default_theme = {
-    .background = 0xFFF3EFE3u,
-    .surface = 0xFFFFFCF4u,
-    .foreground = 0xFF24231Fu,
-    .primary = 0xFFE8EF48u,
-    .on_primary = 0xFF24231Fu,
-    .border = 0xFF24231Fu,
-    .muted = 0xFF656157u,
-    .accent = 0xFF923D24u,
-    .selection = 0xFFE8EF48u,
+    .background = 0xFFF4F4F5u,
+    .surface = 0xFFFFFFFFu,
+    .subtle = 0xFFF4F4F5u,
+    .elevated = 0xFFFFFFFFu,
+    .danger = 0xFFB91C1Cu,
+    .on_danger = 0xFFFAFAFAu,
+    .foreground = 0xFF18181Bu,
+    .primary = 0xFF18181Bu,
+    .on_primary = 0xFFFAFAFAu,
+    .border = 0x1A18181Bu,
+    .muted = 0xFF52525Bu,
+    .accent = 0xFF1D4ED8u,
+    .selection = 0xFFDBEAFEu,
     .pad = 12.f,
     .gap = 8.f,
     .control_h = 40.f,
     .font_px = 14.f,
     .line_gap = 6.f,
+    .radius = 8.f,
+};
+
+static const SzTheme k_dark_theme = {
+    .background = 0xFF09090Bu,
+    .surface = 0xFF18181Bu,
+    .subtle = 0xFF27272Au,
+    .elevated = 0xFF27272Au,
+    .danger = 0xFFF87171u,
+    .on_danger = 0xFF18181Bu,
+    .foreground = 0xFFFAFAFAu,
+    .primary = 0xFFFAFAFAu,
+    .on_primary = 0xFF18181Bu,
+    .border = 0x1AFAFAFAu,
+    .muted = 0xFFA1A1AAu,
+    .accent = 0xFF60A5FAu,
+    .selection = 0xFF1E3A5Fu,
+    .pad = 12.f,
+    .gap = 8.f,
+    .control_h = 40.f,
+    .font_px = 14.f,
+    .line_gap = 6.f,
+    .radius = 8.f,
 };
 
 const SzTheme *sz_theme_default(void) { return &k_default_theme; }
@@ -26,6 +53,14 @@ int64_t sz_icon_link(void) { return (int64_t)'~'; }
 int64_t sz_icon_web(void) { return (int64_t)'W'; }
 int64_t sz_icon_gui(void) { return (int64_t)'['; }
 int64_t sz_icon_install(void) { return (int64_t)'i'; }
+int64_t sz_icon_send(void) { return 0x100; }
+int64_t sz_icon_settings(void) { return 0x101; }
+int64_t sz_icon_plus(void) { return 0x102; }
+int64_t sz_icon_check(void) { return 0x103; }
+int64_t sz_icon_chevron_down(void) { return 0x104; }
+int64_t sz_icon_chevron_right(void) { return 0x105; }
+int64_t sz_icon_chevron_left(void) { return 0x106; }
+int64_t sz_icon_close(void) { return 0x107; }
 int64_t sz_theme_primary(void) { return (int64_t)(uint32_t)k_default_theme.primary; }
 int64_t sz_theme_muted(void) { return (int64_t)(uint32_t)k_default_theme.muted; }
 int64_t sz_theme_foreground(void) {
@@ -65,15 +100,15 @@ SzTheme *sz_theme_colors(int64_t background, int64_t surface, int64_t foreground
 }
 
 SzTheme *sz_theme_light(void) {
-  const SzTheme *t = sz_theme_default();
-  return sz_theme_colors(t->background, t->surface, t->foreground, t->primary,
-                         t->on_primary, t->border, t->muted, t->accent, t->selection);
+  SzTheme *theme = sz_rc_alloc(sizeof *theme, SZ_RC_RAW);
+  *theme = k_default_theme;
+  return theme;
 }
 
 SzTheme *sz_theme_dark(void) {
-  return sz_theme_colors(0xFF24231Fu, 0xFF302E28u, 0xFFF3EFE3u, 0xFFE8EF48u,
-                         0xFF24231Fu, 0xFFC6C0B1u, 0xFFBDB6A5u, 0xFFFFB49Bu,
-                         0xFF5E641Cu);
+  SzTheme *theme = sz_rc_alloc(sizeof *theme, SZ_RC_RAW);
+  *theme = k_dark_theme;
+  return theme;
 }
 
 SzTheme *sz_theme_metrics(const SzTheme *source, int64_t font_size, int64_t line_gap,

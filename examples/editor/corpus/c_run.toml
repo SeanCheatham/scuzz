@@ -1,3 +1,0 @@
-[fuzz]
-schedule_seed = "12"
-events = ["tap choicechip:Run", "tap button:Run locally"]

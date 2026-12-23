@@ -1,3 +1,0 @@
-[fuzz]
-schedule_seed = "4"
-events = ["drive ownershipFlow 3"]

@@ -1,3 +1,0 @@
-[fuzz]
-schedule_seed = "8"
-events = ["drive generationFlow 0 0", "drive laneFlow 0 0", "drive outputFlow 0"]
