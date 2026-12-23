@@ -75,6 +75,10 @@ async function check(browserType, url, mobile) {
     assert.equal(await page.title(), 'Scuzz');
     {
       await page.waitForFunction(() => !Module.ccall('sz_web_motion_pending', 'number', [], []));
+      /* Font load paints again. Wait until that paint finishes before idle. */
+      await page.evaluate(async () => { await document.fonts.ready; });
+      await page.waitForFunction(() => !Module.ccall('sz_web_needs_paint', 'number', [], []) &&
+        !Module.ccall('sz_web_motion_pending', 'number', [], []));
       const paints = await page.evaluate(() => Module.ccall('sz_web_paints', 'number', [], []));
       const pumps = await page.evaluate(() => Module.ccall('sz_web_pumps', 'number', [], []));
       const frames = await page.evaluate(() => window.rafRequests);
@@ -211,6 +215,9 @@ async function check(browserType, url, mobile) {
     assert.equal(await page.getByRole('button', {name: 'Continue', exact: true}).count(), 1);
     {
       await page.waitForFunction(() => !Module.ccall('sz_web_motion_pending', 'number', [], []));
+      await page.evaluate(async () => { await document.fonts.ready; });
+      await page.waitForFunction(() => !Module.ccall('sz_web_needs_paint', 'number', [], []) &&
+        !Module.ccall('sz_web_motion_pending', 'number', [], []));
       const paints = await page.evaluate(() => Module.ccall('sz_web_paints', 'number', [], []));
       const pumps = await page.evaluate(() => Module.ccall('sz_web_pumps', 'number', [], []));
       const frames = await page.evaluate(() => window.rafRequests);
@@ -3522,6 +3529,9 @@ async function stableLine(page, needle) {
   await page.waitForFunction(expected => typeof Module !== 'undefined' && Module.ready &&
     !Module.ccall('sz_web_motion_pending', 'number', [], []) &&
     Module.ccall('sz_web_snapshot', 'string', [], []).includes(expected), needle, {timeout: 60000});
+  await page.evaluate(async () => { await document.fonts.ready; });
+  await page.waitForFunction(() => !Module.ccall('sz_web_needs_paint', 'number', [], []) &&
+    !Module.ccall('sz_web_motion_pending', 'number', [], []));
   const paints = await page.evaluate(() => Module.ccall('sz_web_paints', 'number', [], []));
   const before = await page.evaluate(() => Module.ccall('sz_web_snapshot', 'string', [], []));
   await page.waitForTimeout(400);
