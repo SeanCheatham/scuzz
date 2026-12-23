@@ -983,7 +983,8 @@ static void draw_styled_string(SkCanvas *canvas, const char *text, float x, floa
       if (!isfinite(render_size) || !isfinite(draw_x) || !isfinite(draw_y)) return;
       left = (int)fmaxf(canvas->clip_x0, fminf(canvas->clip_x1, floorf(draw_x - render_size)));
       right = (int)fmaxf(canvas->clip_x0, fminf(canvas->clip_x1, ceilf(draw_x + advance_width + render_size)));
-      float margin = fmaxf(1.f, factor);
+      /* Keep ink off the bitmap edge. WebKit clips fillText at the canvas edge. */
+      float margin = fmaxf(1.f, factor) + 1.f;
       top = (int)fmaxf(canvas->clip_y0, fminf(canvas->clip_y1, floorf(draw_y - ascent) - margin));
       bottom = (int)fmaxf(canvas->clip_y0, fminf(canvas->clip_y1, ceilf(draw_y + descent) + margin));
       draw_x -= left;
