@@ -209,7 +209,7 @@ def hostBackend(): IO[Backend] =
   case Option.Some(b) => IO.pure(b)
   case Option.None => List.head(available) match {
   case Option.Some(b) => IO.pure(b)
-  case Option.None => IO.fail("local models are unavailable on this host; use External proposals")
+  case Option.None => IO.fail("local models are unavailable on this host")
 }
 }
   } yield found

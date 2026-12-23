@@ -1,29 +1,32 @@
 # Next slice
 
-Clean dead repository paths.
+Apply the layered UI language on the shared paint path.
 Keep `scuzz lsp`, `scuzz fuzz`, `scuzz diff`, Headless, and hot reload.
 
 ## Goal
 
-Remove dead `crates/cli`, dead `crates/compiler`, empty `src/`, and leftover doc sprawl.
-Keep the product compiler in `examples/compiler` and the product CLI in `examples/cli`.
+Paint Scuzz Style as the default UI language.
+Start with `sk_capi` primitives.
+Then apply theme, fonts, and icons.
+Then apply widgets.
+Then refresh the OS and Studio.
 
 ## Work
 
-1. Delete dead `crates/cli`, dead `crates/compiler`, and empty `src/`.
-2. Remove leftover doc sprawl that does not match the tree.
-3. Update remaining docs so they match the tree.
+1. Add the shared `sk_capi` primitives for rounded controls, hairline borders, shadows, hover, and gradients.
+2. Apply theme, fonts, and vector icons on that paint path.
+3. Apply the widgets to the same paint path.
+4. Refresh `examples/os` and `examples/studio` after the widgets paint.
 
 ## Proof
 
 Rebuild the product CLI with `./scripts/bootstrap.sh`.
-Run `./scripts/ci.sh pr`.
-Confirm that the product compiler and CLI still check.
+Run Headless checks for the changed paint path.
+Confirm that `examples/os` still runs on Headless.
 
 ## Later slices
 
-1. Apply the layered UI language on the shared paint path.
-2. Unify OS chat and tools. Keep more than one saved tool.
+1. Unify OS chat and tools. Keep more than one saved tool.
 
 Host-command detection stays later.
 Device sync stays later.
