@@ -35,6 +35,8 @@ static void paint_scene(SkSurface *s) {
   sk_canvas_draw_string(c, "A", 18, 20, p);
   sk_paint_set_color(p, sk_color_rgba(200, 100, 50, 128));
   sk_canvas_draw_rect(c, 0, 18, 8, 6, p);
+  sk_paint_set_color(p, sk_color_rgba(20, 180, 40, 255));
+  sk_canvas_draw_rrect(c, 18, 2, 12, 12, 4, p);
   sk_canvas_save(c);
   sk_canvas_clip_rect(c, 28, 22, 12, 10);
   assert(sk_canvas_scale(c, 1.5f, 28, 22));

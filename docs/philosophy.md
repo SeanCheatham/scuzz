@@ -312,6 +312,7 @@ The default UI backend is the pinned Skia CPU prebuilt.
 `SCUZZ_SKIA=sk_sw` is the explicit opt-out.
 `SCUZZ_SKIA=gpu` composites on OpenGL.
 Shared native code shapes text and computes glyph coverage.
+`sk_capi` draws anti-aliased rounded rects, strokes, clips, shadows, linear gradients, and paths.
 Structural dumps stay the same.
 The channel delta against `sk_sw` stays within 2.
 Impeller stays deferred.
@@ -517,9 +518,9 @@ Do not add pixel-preview infrastructure unless a required check already needs it
 Color ratios do not prove full accessibility conformance.
 
 The layered UI language is not yet the painted default.
-Apply it on the shared paint path.
-Start with `sk_capi` primitives.
-Then apply theme, fonts, and icons.
+`sk_capi` supplies rounded-rect, shadow, gradient, and path primitives.
+`View.radius`, FAB, and Avatar use the rounded-rect path.
+Apply theme, fonts, and icons next.
 Then apply widgets.
 Then refresh the OS and Studio.
 

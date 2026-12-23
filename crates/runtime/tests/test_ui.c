@@ -7629,6 +7629,40 @@ static void test_radius_hit_test_reaches_child(void) {
   sz_view_free(wrap);
 }
 
+static void test_radius_corner_has_partial_coverage(void) {
+  SzView *root;
+  SkSurface *surf;
+  SkCanvas *canvas;
+  const uint8_t *px;
+  size_t n = 0;
+  const SzTheme *theme = sz_theme_default();
+  int saw_partial = 0;
+  int x, y;
+
+  root = radius_green_box(12);
+  surf = sk_surface_make_raster_n32_premul(80, 80);
+  assert(surf);
+  canvas = sk_surface_get_canvas(surf);
+  assert(canvas);
+  assert(sz_view_paint(root, canvas, 80, 80, theme));
+  px = sk_surface_peek_pixels(surf, &n);
+  assert(px && n == 80 * 80 * 4);
+  for (y = 0; y < 12; y++) {
+    for (x = 0; x < 12; x++) {
+      const uint8_t *p = px + ((size_t)y * 80u + (size_t)x) * 4u;
+      int green = p[1] > 20 && p[1] < 160;
+      int bg = p[0] > 200 && p[1] > 200;
+      if (!green && !bg && p[1] > 20)
+        saw_partial = 1;
+      if (p[1] > 40 && p[1] < 160 && p[0] > 20)
+        saw_partial = 1;
+    }
+  }
+  assert(saw_partial);
+  sk_surface_unref(surf);
+  sz_view_free(root);
+}
+
 static void test_radius_does_not_grow_button(void) {
   SzView *wrap, *b;
   const SzTheme *theme = sz_theme_default();
@@ -9685,6 +9719,20 @@ static void test_avatar_paint_disc(void) {
   /* Disc fill is primary. Square corner stays the canvas background. */
   assert(px_rgb(px, 80, mx, my, 0xE8, 0xEF, 0x48));
   assert(px_rgb(px, 80, cx, cy, 0xF3, 0xEF, 0xE3));
+  {
+    int saw_partial = 0;
+    int x, y;
+    int x0 = (int)f.x;
+    int y0 = (int)f.y;
+    for (y = y0; y < y0 + 12; y++) {
+      for (x = x0; x < x0 + 12; x++) {
+        const uint8_t *p = px + ((size_t)y * 80u + (size_t)x) * 4u;
+        if (p[0] > 0xE8 && p[0] < 0xF3)
+          saw_partial = 1;
+      }
+    }
+    assert(saw_partial);
+  }
   sk_surface_unref(surf);
   sz_view_free(root);
 }
@@ -10398,6 +10446,7 @@ static void test_fab_paint(void) {
   assert(px && n == 80 * 80 * 4);
   /* Disc fill is primary, not surface. */
   assert(px_rgb(px, 80, (int)(f.x + 8.f), (int)(f.y + 4.f), 0xE8, 0xEF, 0x48));
+  assert(px_rgb(px, 80, (int)f.x, (int)f.y, 0xF3, 0xEF, 0xE3));
   sk_surface_unref(surf);
   sz_view_free(root);
   sz_signal_int_free(sig);
@@ -23619,6 +23668,7 @@ int main(int argc, char **argv) {
   test_radius_clips_corners();
   test_nested_radius_inner_wins();
   test_radius_clips_border_corners();
+  test_radius_corner_has_partial_coverage();
   test_radius_hit_test_reaches_child();
   test_radius_does_not_grow_button();
   test_control_tap_dumps();

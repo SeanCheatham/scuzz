@@ -66,8 +66,8 @@ Select work from these application needs:
    Add iOS and Desktop screen-reader bridges.
 2. Add wider font coverage and other contextual scripts across font changes.
 3. Apply the layered UI language in [`philosophy.md`](philosophy.md#ui-design-language).
-   Use `sk_capi` primitives first.
-   Then apply theme, fonts, and icons.
+   `sk_capi` primitives are on the shared paint path.
+   Apply theme, fonts, and icons next.
    Then apply widgets.
    Then refresh the OS and Studio.
 
@@ -114,8 +114,7 @@ The next implementation slice is in [`plans.md`](plans.md).
 Run the remaining slices in this order:
 
 1. Apply the layered UI language.
-   Start with `sk_capi` primitives.
-   Then apply theme, fonts, and icons.
+   Apply theme, fonts, and icons next.
    Then apply widgets.
    Then refresh the OS and Studio.
 2. Unify OS chat and tools. Keep more than one saved tool.

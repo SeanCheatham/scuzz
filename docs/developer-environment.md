@@ -120,6 +120,7 @@ Apt install and artifact upload stay in `.github/workflows/ci.yml`.
 `crates/runtime` supplies the C runtime, IO scheduler, simulation, and UI sessions.
 Its public interfaces are `include/scuzz_rt.h` and `include/scuzz_ui.h`.
 `crates/ffi-skia/include/sk_capi.h` defines the paint interface.
+The interface draws rects, rounded rects, paths, and text.
 Callers do not need Skia headers.
 The Desktop and Mobile interfaces are in their crate `include/` directories.
 Headless remains a peer runtime.

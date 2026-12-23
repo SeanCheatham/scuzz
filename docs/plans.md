@@ -1,22 +1,22 @@
 # Next slice
 
-Apply the layered UI language on the shared paint path.
+Apply theme, variable font, vector icons, and optical centering.
 Keep `scuzz lsp`, `scuzz fuzz`, `scuzz diff`, Headless, and hot reload.
 
 ## Goal
 
-Paint Scuzz Style as the default UI language.
-Start with `sk_capi` primitives.
-Then apply theme, fonts, and icons.
+Paint Scuzz Style on the shared path.
+Use the `sk_capi` rounded-rect primitives.
+Apply theme, fonts, and icons next.
 Then apply widgets.
 Then refresh the OS and Studio.
 
 ## Work
 
-1. Add the shared `sk_capi` primitives for rounded controls, hairline borders, shadows, hover, and gradients.
-2. Apply theme, fonts, and vector icons on that paint path.
-3. Apply the widgets to the same paint path.
-4. Refresh `examples/os` and `examples/studio` after the widgets paint.
+1. Apply the layered theme on the shared paint path.
+2. Use a variable font with real weights.
+3. Draw vector icons on the path primitives.
+4. Center icons and labels on the optical center.
 
 ## Proof
 
@@ -26,7 +26,9 @@ Confirm that `examples/os` still runs on Headless.
 
 ## Later slices
 
-1. Unify OS chat and tools. Keep more than one saved tool.
+1. Apply the widgets to the same paint path.
+2. Refresh `examples/os` and `examples/studio` after the widgets paint.
+3. Unify OS chat and tools. Keep more than one saved tool.
 
 Host-command detection stays later.
 Device sync stays later.

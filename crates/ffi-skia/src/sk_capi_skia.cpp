@@ -16,6 +16,10 @@
 #include "include/core/SkTypeface.h"
 #include "include/core/SkFontMetrics.h"
 #include "include/core/SkFontArguments.h"
+#include "include/core/SkRRect.h"
+#include "include/core/SkPath.h"
+#include "include/core/SkMaskFilter.h"
+#include "include/core/SkBlurTypes.h"
 #include <array>
 #include <algorithm>
 #include "include/encode/SkPngEncoder.h"
@@ -275,6 +279,116 @@ void scuzz_skia_canvas_draw_rect(void *canvas, float x, float y, float w,
   c->raw->drawRect(SkRect::MakeXYWH(x, y, w, h), p->paint);
 }
 
+static float cap_clamp_radius(float radius, float w, float h) {
+  if (!(radius > 0.f) || !std::isfinite(radius))
+    return 0.f;
+  if (radius * 2.f > w)
+    radius = w * 0.5f;
+  if (radius * 2.f > h)
+    radius = h * 0.5f;
+  return radius;
+}
+
+static SkRRect cap_rrect(float x, float y, float w, float h, float radius) {
+  SkRRect rr;
+  float r = cap_clamp_radius(radius, w, h);
+  rr.setRectXY(SkRect::MakeXYWH(x, y, w, h), r, r);
+  return rr;
+}
+
+void scuzz_skia_canvas_draw_rrect(void *canvas, float x, float y, float w,
+                                  float h, float radius, const void *paint) {
+  auto *c = static_cast<CapCanvas *>(canvas);
+  auto *p = static_cast<const CapPaint *>(paint);
+  if (!c || !c->raw || !p || !(w > 0.f) || !(h > 0.f))
+    return;
+  if (!(radius >= 0.5f)) {
+    c->raw->drawRect(SkRect::MakeXYWH(x, y, w, h), p->paint);
+    return;
+  }
+  c->raw->drawRRect(cap_rrect(x, y, w, h, radius), p->paint);
+}
+
+void scuzz_skia_canvas_stroke_rrect(void *canvas, float x, float y, float w,
+                                    float h, float radius, float stroke,
+                                    const void *paint) {
+  auto *c = static_cast<CapCanvas *>(canvas);
+  auto *p = static_cast<const CapPaint *>(paint);
+  if (!c || !c->raw || !p || !(w > 0.f) || !(h > 0.f) || !(stroke > 0.f))
+    return;
+  if (stroke * 2.f >= w || stroke * 2.f >= h) {
+    scuzz_skia_canvas_draw_rrect(canvas, x, y, w, h, radius, paint);
+    return;
+  }
+  SkPaint stroke_paint = p->paint;
+  stroke_paint.setStroke(true);
+  stroke_paint.setStrokeWidth(stroke);
+  float inset = stroke * 0.5f;
+  float inner_r = cap_clamp_radius(radius, w, h) - inset;
+  if (inner_r < 0.f)
+    inner_r = 0.f;
+  c->raw->drawRRect(cap_rrect(x + inset, y + inset, w - stroke, h - stroke, inner_r),
+                    stroke_paint);
+}
+
+void scuzz_skia_canvas_draw_rrect_shadow(void *canvas, float x, float y, float w,
+                                         float h, float radius, float dx,
+                                         float dy, float blur, uint8_t r,
+                                         uint8_t g, uint8_t b, uint8_t a) {
+  auto *c = static_cast<CapCanvas *>(canvas);
+  if (!c || !c->raw || !(w > 0.f) || !(h > 0.f) || a == 0)
+    return;
+  SkPaint paint;
+  paint.setAntiAlias(true);
+  paint.setColor4f(SkColor4f{r / 255.f, g / 255.f, b / 255.f, a / 255.f}, nullptr);
+  if (blur > 0.f && std::isfinite(blur))
+    paint.setMaskFilter(SkMaskFilter::MakeBlur(kNormal_SkBlurStyle, blur * 0.5f, false));
+  c->raw->save();
+  c->raw->translate(dx, dy);
+  c->raw->drawRRect(cap_rrect(x, y, w, h, radius), paint);
+  c->raw->restore();
+}
+
+void scuzz_skia_canvas_draw_rrect_linear(void *canvas, float x, float y, float w,
+                                         float h, float radius, float x0,
+                                         float y0, float x1, float y1,
+                                         uint8_t r0, uint8_t g0, uint8_t b0,
+                                         uint8_t a0, uint8_t r1, uint8_t g1,
+                                         uint8_t b1, uint8_t a1) {
+  auto *c = static_cast<CapCanvas *>(canvas);
+  if (!c || !c->raw || !(w > 0.f) || !(h > 0.f))
+    return;
+  /* The pin include tree has no skcms headers, so paint the gradient as
+   * clipped strips. Later theme work can replace this with a shader. */
+  float ax = x1 - x0;
+  float ay = y1 - y0;
+  float alen2 = ax * ax + ay * ay;
+  int steps = 32;
+  int i;
+  c->raw->save();
+  c->raw->clipRRect(cap_rrect(x, y, w, h, radius), SkClipOp::kIntersect, true);
+  for (i = 0; i < steps; i++) {
+    float t0 = (float)i / (float)steps;
+    float t1 = (float)(i + 1) / (float)steps;
+    float tm = (t0 + t1) * 0.5f;
+    SkPaint paint;
+    paint.setAntiAlias(false);
+    paint.setColor4f(SkColor4f{(r0 + (r1 - r0) * tm) / 255.f,
+                               (g0 + (g1 - g0) * tm) / 255.f,
+                               (b0 + (b1 - b0) * tm) / 255.f,
+                               (a0 + (a1 - a0) * tm) / 255.f},
+                     nullptr);
+    if (fabsf(ax) >= fabsf(ay) || !(alen2 > 0.f)) {
+      float sx = x + w * t0;
+      c->raw->drawRect(SkRect::MakeXYWH(sx, y, w * (t1 - t0) + 0.5f, h), paint);
+    } else {
+      float sy = y + h * t0;
+      c->raw->drawRect(SkRect::MakeXYWH(x, sy, w, h * (t1 - t0) + 0.5f), paint);
+    }
+  }
+  c->raw->restore();
+}
+
 void scuzz_skia_canvas_draw_string(void *canvas, const char *text, float x,
                                    float y, const void *paint) {
   auto *c = static_cast<CapCanvas *>(canvas);
@@ -353,6 +467,80 @@ void scuzz_skia_canvas_clip_rect(void *canvas, float x, float y, float w,
     return;
   }
   c->raw->clipRect(SkRect::MakeXYWH(x, y, w, h), true);
+}
+
+void scuzz_skia_canvas_clip_rrect(void *canvas, float x, float y, float w,
+                                  float h, float radius) {
+  auto *c = static_cast<CapCanvas *>(canvas);
+  if (!c || !c->raw)
+    return;
+  if (!(w > 0.f) || !(h > 0.f)) {
+    c->raw->clipRect(SkRect::MakeXYWH(0, 0, 0, 0), true);
+    return;
+  }
+  if (!(radius >= 0.5f)) {
+    c->raw->clipRect(SkRect::MakeXYWH(x, y, w, h), true);
+    return;
+  }
+  c->raw->clipRRect(cap_rrect(x, y, w, h, radius), SkClipOp::kIntersect, true);
+}
+
+void *scuzz_skia_path_new(void) { return new SkPath(); }
+
+void scuzz_skia_path_delete(void *path) { delete static_cast<SkPath *>(path); }
+
+void scuzz_skia_path_move_to(void *path, float x, float y) {
+  auto *p = static_cast<SkPath *>(path);
+  if (p)
+    p->moveTo(x, y);
+}
+
+void scuzz_skia_path_line_to(void *path, float x, float y) {
+  auto *p = static_cast<SkPath *>(path);
+  if (p)
+    p->lineTo(x, y);
+}
+
+void scuzz_skia_path_quad_to(void *path, float cx, float cy, float x, float y) {
+  auto *p = static_cast<SkPath *>(path);
+  if (p)
+    p->quadTo(cx, cy, x, y);
+}
+
+void scuzz_skia_path_cubic_to(void *path, float c1x, float c1y, float c2x,
+                              float c2y, float x, float y) {
+  auto *p = static_cast<SkPath *>(path);
+  if (p)
+    p->cubicTo(c1x, c1y, c2x, c2y, x, y);
+}
+
+void scuzz_skia_path_close(void *path) {
+  auto *p = static_cast<SkPath *>(path);
+  if (p)
+    p->close();
+}
+
+void scuzz_skia_canvas_draw_path(void *canvas, const void *path,
+                                 const void *paint) {
+  auto *c = static_cast<CapCanvas *>(canvas);
+  auto *p = static_cast<const SkPath *>(path);
+  auto *paint_in = static_cast<const CapPaint *>(paint);
+  if (!c || !c->raw || !p || !paint_in)
+    return;
+  c->raw->drawPath(*p, paint_in->paint);
+}
+
+void scuzz_skia_canvas_stroke_path(void *canvas, const void *path, float stroke,
+                                   const void *paint) {
+  auto *c = static_cast<CapCanvas *>(canvas);
+  auto *p = static_cast<const SkPath *>(path);
+  auto *paint_in = static_cast<const CapPaint *>(paint);
+  if (!c || !c->raw || !p || !paint_in || !(stroke > 0.f))
+    return;
+  SkPaint stroke_paint = paint_in->paint;
+  stroke_paint.setStroke(true);
+  stroke_paint.setStrokeWidth(stroke);
+  c->raw->drawPath(*p, stroke_paint);
 }
 
 void *scuzz_skia_paint_new(void) {

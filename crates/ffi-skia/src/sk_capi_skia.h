@@ -30,6 +30,21 @@ void scuzz_skia_canvas_clear(void *canvas, uint8_t r, uint8_t g, uint8_t b,
                              uint8_t a);
 void scuzz_skia_canvas_draw_rect(void *canvas, float x, float y, float w,
                                  float h, const void *paint);
+void scuzz_skia_canvas_draw_rrect(void *canvas, float x, float y, float w,
+                                  float h, float radius, const void *paint);
+void scuzz_skia_canvas_stroke_rrect(void *canvas, float x, float y, float w,
+                                    float h, float radius, float stroke,
+                                    const void *paint);
+void scuzz_skia_canvas_draw_rrect_shadow(void *canvas, float x, float y, float w,
+                                         float h, float radius, float dx,
+                                         float dy, float blur, uint8_t r,
+                                         uint8_t g, uint8_t b, uint8_t a);
+void scuzz_skia_canvas_draw_rrect_linear(void *canvas, float x, float y, float w,
+                                         float h, float radius, float x0,
+                                         float y0, float x1, float y1,
+                                         uint8_t r0, uint8_t g0, uint8_t b0,
+                                         uint8_t a0, uint8_t r1, uint8_t g1,
+                                         uint8_t b1, uint8_t a1);
 void scuzz_skia_canvas_draw_string(void *canvas, const char *text, float x,
                                    float y, const void *paint);
 void scuzz_skia_canvas_draw_string_mono(void *canvas, const char *text, float x,
@@ -41,6 +56,20 @@ int scuzz_skia_canvas_scale(void *canvas, float factor, float pivot_x, float piv
 int scuzz_skia_canvas_rotate(void *canvas, float degrees, float pivot_x, float pivot_y);
 void scuzz_skia_canvas_clip_rect(void *canvas, float x, float y, float w,
                                  float h);
+void scuzz_skia_canvas_clip_rrect(void *canvas, float x, float y, float w,
+                                  float h, float radius);
+void *scuzz_skia_path_new(void);
+void scuzz_skia_path_delete(void *path);
+void scuzz_skia_path_move_to(void *path, float x, float y);
+void scuzz_skia_path_line_to(void *path, float x, float y);
+void scuzz_skia_path_quad_to(void *path, float cx, float cy, float x, float y);
+void scuzz_skia_path_cubic_to(void *path, float c1x, float c1y, float c2x,
+                              float c2y, float x, float y);
+void scuzz_skia_path_close(void *path);
+void scuzz_skia_canvas_draw_path(void *canvas, const void *path,
+                                 const void *paint);
+void scuzz_skia_canvas_stroke_path(void *canvas, const void *path, float stroke,
+                                   const void *paint);
 void *scuzz_skia_paint_new(void);
 void scuzz_skia_paint_delete(void *paint);
 void scuzz_skia_paint_set_color(void *paint, uint8_t r, uint8_t g, uint8_t b,

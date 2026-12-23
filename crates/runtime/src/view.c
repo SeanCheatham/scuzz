@@ -6541,46 +6541,28 @@ static int rects_intersect(SzRect a, SzRect b, SzRect *out) {
   return 1;
 }
 
-static float clamp_radius(float r, float w, float h) {
-  if (r < 0.f)
-    r = 0.f;
-  if (r * 2.f > w)
-    r = w * 0.5f;
-  if (r * 2.f > h)
-    r = h * 0.5f;
-  return r;
+static int radius_covers_frame(SzRect f) {
+  return g_radius_on && g_radius >= 0.5f && fabsf(f.x - g_radius_rect.x) < 0.01f &&
+         fabsf(f.y - g_radius_rect.y) < 0.01f &&
+         fabsf(f.w - g_radius_rect.w) < 0.01f &&
+         fabsf(f.h - g_radius_rect.h) < 0.01f;
 }
 
-/* Horizontal span of the radius clip at row `y`. */
-static int rrect_x_span(SzRect r, float radius, float y, float *x0, float *x1) {
-  float rr, dy, dx, inside, cy;
-  if (y < r.y || y >= r.y + r.h)
-    return 0;
-  rr = clamp_radius(radius, r.w, r.h);
-  *x0 = r.x;
-  *x1 = r.x + r.w;
-  if (rr < 0.5f)
-    return 1;
-  if (y + 1.f <= r.y + rr) {
-    cy = r.y + rr;
-    dy = cy - (y + 0.5f);
-    inside = rr * rr - dy * dy;
-    if (inside < 0.f)
-      inside = 0.f;
-    dx = sqrtf(inside);
-    *x0 = r.x + rr - dx;
-    *x1 = r.x + r.w - rr + dx;
-  } else if (y >= r.y + r.h - rr) {
-    cy = r.y + r.h - rr;
-    dy = (y + 0.5f) - cy;
-    inside = rr * rr - dy * dy;
-    if (inside < 0.f)
-      inside = 0.f;
-    dx = sqrtf(inside);
-    *x0 = r.x + rr - dx;
-    *x1 = r.x + r.w - rr + dx;
-  }
-  return 1;
+static void paint_rrect(SkCanvas *c, float x, float y, float w, float h,
+                        float radius, uint32_t argb) {
+  SkPaint *p;
+  if (w <= 0.f || h <= 0.f)
+    return;
+  p = sk_paint_new();
+  if (!p)
+    return;
+  sk_paint_set_color(p, sk_color_argb(apply_paint_alpha(argb)));
+  sk_canvas_save(c);
+  if (g_clip_on)
+    sk_canvas_clip_rect(c, g_clip.x, g_clip.y, g_clip.w, g_clip.h);
+  sk_canvas_draw_rrect(c, x, y, w, h, radius, p);
+  sk_canvas_restore(c);
+  sk_paint_delete(p);
 }
 
 static void paint_rect(SkCanvas *c, float x, float y, float w, float h,
@@ -6600,29 +6582,19 @@ static void paint_rect(SkCanvas *c, float x, float y, float w, float h,
     y = cut.y;
     w = cut.w;
     h = cut.h;
-  } else {
-    cut = req;
   }
   p = sk_paint_new();
   if (!p)
     return;
   sk_paint_set_color(p, sk_color_argb(apply_paint_alpha(argb)));
   if (g_radius_on && g_radius >= 0.5f) {
-    float row = cut.y;
-    float y1 = cut.y + cut.h;
-    while (row < y1) {
-      float row_h = 1.f;
-      float rx0, rx1, sx, sw;
-      if (row + row_h > y1)
-        row_h = y1 - row;
-      if (rrect_x_span(g_radius_rect, g_radius, row, &rx0, &rx1)) {
-        sx = cut.x > rx0 ? cut.x : rx0;
-        sw = (cut.x + cut.w < rx1 ? cut.x + cut.w : rx1) - sx;
-        if (sw > 0.f)
-          sk_canvas_draw_rect(c, sx, row, sw, row_h, p);
-      }
-      row += row_h;
-    }
+    sk_canvas_save(c);
+    if (g_clip_on)
+      sk_canvas_clip_rect(c, g_clip.x, g_clip.y, g_clip.w, g_clip.h);
+    sk_canvas_clip_rrect(c, g_radius_rect.x, g_radius_rect.y, g_radius_rect.w,
+                         g_radius_rect.h, g_radius);
+    sk_canvas_draw_rect(c, x, y, w, h, p);
+    sk_canvas_restore(c);
   } else {
     sk_canvas_draw_rect(c, x, y, w, h, p);
   }
@@ -6632,6 +6604,7 @@ static void paint_rect(SkCanvas *c, float x, float y, float w, float h,
 /* Stroke stays inside the frame so Headless pixels do not overflow. */
 static void paint_border(SkCanvas *c, SzRect f, int width, uint32_t argb) {
   float t;
+  SkPaint *p;
   if (width <= 0 || f.w <= 0.f || f.h <= 0.f)
     return;
   t = (float)width;
@@ -6639,6 +6612,22 @@ static void paint_border(SkCanvas *c, SzRect f, int width, uint32_t argb) {
     t = f.w;
   if (t > f.h)
     t = f.h;
+  if (radius_covers_frame(f)) {
+    p = sk_paint_new();
+    if (!p)
+      return;
+    sk_paint_set_color(p, sk_color_argb(apply_paint_alpha(argb)));
+    sk_canvas_save(c);
+    if (g_clip_on)
+      sk_canvas_clip_rect(c, g_clip.x, g_clip.y, g_clip.w, g_clip.h);
+    if (t * 2.f >= f.w || t * 2.f >= f.h)
+      sk_canvas_draw_rrect(c, f.x, f.y, f.w, f.h, g_radius, p);
+    else
+      sk_canvas_stroke_rrect(c, f.x, f.y, f.w, f.h, g_radius, t, p);
+    sk_canvas_restore(c);
+    sk_paint_delete(p);
+    return;
+  }
   if (t * 2.f >= f.w || t * 2.f >= f.h) {
     paint_rect(c, f.x, f.y, f.w, f.h, argb);
     return;
@@ -7562,7 +7551,7 @@ static void paint_node(SzView *v, SkCanvas *c, const SzTheme *theme) {
     g_radius_on = 1;
     g_radius = r;
     g_radius_rect = v->frame;
-    paint_rect(c, v->frame.x, v->frame.y, v->frame.w, v->frame.h, theme->primary);
+    paint_rrect(c, v->frame.x, v->frame.y, v->frame.w, v->frame.h, r, theme->primary);
     g_radius_on = prev_on;
     g_radius = prev_r;
     g_radius_rect = prev_rect;
@@ -7992,7 +7981,7 @@ static void paint_node(SzView *v, SkCanvas *c, const SzTheme *theme) {
     g_radius_on = 1;
     g_radius = r;
     g_radius_rect = v->frame;
-    paint_rect(c, v->frame.x, v->frame.y, v->frame.w, v->frame.h, theme->primary);
+    paint_rrect(c, v->frame.x, v->frame.y, v->frame.w, v->frame.h, r, theme->primary);
     g_radius_on = prev_on;
     g_radius = prev_r;
     g_radius_rect = prev_rect;
@@ -8241,21 +8230,10 @@ static void paint_node(SzView *v, SkCanvas *c, const SzTheme *theme) {
     sk_canvas_save(c);
     if (g_clip_on)
       sk_canvas_clip_rect(c, g_clip.x, g_clip.y, g_clip.w, g_clip.h);
-    if (g_radius_on && g_radius >= 0.5f) {
-      float top = fmaxf(y, g_radius_rect.y);
-      float bottom = fminf(y + height, g_radius_rect.y + g_radius_rect.h);
-      for (float row = floorf(top); row < bottom; row += 1.f) {
-        float left, right;
-        if (!rrect_x_span(g_radius_rect, g_radius, row + 0.5f, &left, &right))
-          continue;
-        sk_canvas_save(c);
-        sk_canvas_clip_rect(c, left, row, right - left, 1.f);
-        sk_canvas_draw_image(c, (SkImage *)atomic_load(&v->image->bitmap), x, y, width, height, opacity);
-        sk_canvas_restore(c);
-      }
-    } else {
-      sk_canvas_draw_image(c, (SkImage *)atomic_load(&v->image->bitmap), x, y, width, height, opacity);
-    }
+    if (g_radius_on && g_radius >= 0.5f)
+      sk_canvas_clip_rrect(c, g_radius_rect.x, g_radius_rect.y, g_radius_rect.w,
+                           g_radius_rect.h, g_radius);
+    sk_canvas_draw_image(c, (SkImage *)atomic_load(&v->image->bitmap), x, y, width, height, opacity);
     sk_canvas_restore(c);
     break;
   }

@@ -430,7 +430,104 @@ static void test_opacity_layers(int gpu) {
   sk_surface_unref(surface);
 }
 
+static const uint8_t *pixel_at(const uint8_t *px, int w, int x, int y) {
+  return px + ((size_t)y * (size_t)w + (size_t)x) * 4;
+}
+
+static void test_rrect_primitives(int gpu) {
+  SkSurface *surf = gpu ? sk_surface_make_gpu_n32_premul(32, 32)
+                        : sk_surface_make_raster_n32_premul(32, 32);
+  SkCanvas *canvas;
+  SkPaint *paint;
+  SkPath *path;
+  const uint8_t *px;
+  const uint8_t *p;
+  size_t n = 0;
+  int saw_partial = 0;
+  int x, y;
+
+  assert(surf);
+  canvas = sk_surface_get_canvas(surf);
+  paint = sk_paint_new();
+  assert(canvas && paint);
+  sk_canvas_clear(canvas, sk_color_rgba(0, 0, 0, 255));
+  sk_paint_set_color(paint, sk_color_rgba(0, 200, 0, 255));
+  sk_canvas_draw_rrect(canvas, 4, 4, 24, 24, 8, paint);
+  px = sk_surface_peek_pixels(surf, &n);
+  assert(px && n == 32 * 32 * 4);
+  p = pixel_at(px, 32, 16, 16);
+  assert(p[1] > 180);
+  p = pixel_at(px, 32, 4, 4);
+  assert(p[1] < 40);
+  for (y = 4; y < 12; y++) {
+    for (x = 4; x < 12; x++) {
+      p = pixel_at(px, 32, x, y);
+      if (p[1] > 20 && p[1] < 180)
+        saw_partial = 1;
+    }
+  }
+  assert(saw_partial);
+
+  sk_canvas_clear(canvas, sk_color_rgba(0, 0, 0, 255));
+  sk_paint_set_color(paint, sk_color_rgba(220, 0, 0, 255));
+  sk_canvas_stroke_rrect(canvas, 4, 4, 24, 24, 8, 2, paint);
+  px = sk_surface_peek_pixels(surf, &n);
+  p = pixel_at(px, 32, 16, 5);
+  assert(p[0] > 150);
+  p = pixel_at(px, 32, 16, 16);
+  assert(p[0] < 40);
+
+  sk_canvas_clear(canvas, sk_color_rgba(0, 0, 0, 255));
+  sk_canvas_save(canvas);
+  sk_canvas_clip_rrect(canvas, 8, 8, 16, 16, 6);
+  sk_paint_set_color(paint, sk_color_rgba(0, 0, 220, 255));
+  sk_canvas_draw_rect(canvas, 0, 0, 32, 32, paint);
+  sk_canvas_restore(canvas);
+  px = sk_surface_peek_pixels(surf, &n);
+  p = pixel_at(px, 32, 16, 16);
+  assert(p[2] > 180);
+  p = pixel_at(px, 32, 8, 8);
+  assert(p[2] < 40);
+
+  sk_canvas_clear(canvas, sk_color_rgba(255, 255, 255, 255));
+  sk_canvas_draw_rrect_shadow(canvas, 10, 8, 12, 12, 4, 0, 2, 3,
+                              sk_color_rgba(0, 0, 0, 160));
+  px = sk_surface_peek_pixels(surf, &n);
+  p = pixel_at(px, 32, 16, 22);
+  assert(p[0] < 250);
+
+  sk_canvas_clear(canvas, sk_color_rgba(0, 0, 0, 255));
+  sk_canvas_draw_rrect_linear(canvas, 4, 4, 24, 8, 2, 4, 8, 28, 8,
+                              sk_color_rgba(255, 0, 0, 255),
+                              sk_color_rgba(0, 0, 255, 255));
+  px = sk_surface_peek_pixels(surf, &n);
+  p = pixel_at(px, 32, 6, 8);
+  assert(p[0] > p[2]);
+  p = pixel_at(px, 32, 25, 8);
+  assert(p[2] > p[0]);
+
+  path = sk_path_new();
+  assert(path);
+  sk_path_move_to(path, 8, 24);
+  sk_path_line_to(path, 16, 8);
+  sk_path_line_to(path, 24, 24);
+  sk_path_close(path);
+  sk_canvas_clear(canvas, sk_color_rgba(0, 0, 0, 255));
+  sk_paint_set_color(paint, sk_color_rgba(240, 240, 0, 255));
+  sk_canvas_draw_path(canvas, path, paint);
+  px = sk_surface_peek_pixels(surf, &n);
+  p = pixel_at(px, 32, 16, 18);
+  assert(p[0] > 180 && p[1] > 180);
+  p = pixel_at(px, 32, 8, 8);
+  assert(p[0] < 40);
+  sk_path_delete(path);
+  sk_paint_delete(paint);
+  sk_surface_unref(surf);
+}
+
 int main(void) {
+  test_rrect_primitives(0);
+  if (sk_gpu_available()) test_rrect_primitives(1);
   test_opacity_layers(0);
   if (sk_gpu_available()) test_opacity_layers(1);
   test_shaped_text();
