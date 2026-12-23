@@ -40,7 +40,7 @@ Headless mode, hot reload, and debugging tools support agents.
 Compile programs through LLVM to native binaries.
 GUI programs can also target WebAssembly.
 Scuzz Docs is the first browser application.
-One evaluator supports verification, `scuzz eval`, the browser playground, and IDE review.
+One evaluator supports verification, `scuzz eval`, and the browser playground.
 Deployment uses compiled programs.
 
 Use one UI design language and Skia through the `Ui` effect.
@@ -48,8 +48,6 @@ Headless, Desktop, and Mobile are peer runtimes.
 Examples in `examples/` check language behavior.
 The compiler and CLI are Scuzz source.
 
-The current development loop uses proposal review.
-Proposal review checks generated language changes.
 The OS chat window is `examples/os`.
 That session keeps messages.
 The pinned local model is the default provider.
@@ -60,13 +58,7 @@ A finite Headless run must paint the candidate before Open becomes available.
 The user can open, accept, reject, or revise the candidate.
 A revision starts from the accepted source.
 A failed revision preserves the accepted tool.
-A developer sets an objective.
-The laptop runs unattended local generation and checks observable effects.
-It buffers verified proposal cards and serves a local HTTP sync API.
-The IDE or a native mobile client reviews the cards.
-The developer accepts a change, rejects a change, skips a card, or sends a steer prompt.
-Each choice and steer prompt guides the next generation round.
-See [Proposal review](#proposal-review) for the design and `vision.md` for remaining gates.
+See [OS](#os) and `vision.md` for remaining gates.
 
 ## Defaults
 
@@ -139,7 +131,7 @@ The owned process bounds thinking to 256 tokens and output to 1024 tokens.
 
 A local model is the default for every generation task.
 Install the OS on a machine that can run a local model.
-The current generator stays the pinned local catalog in [Proposal review](#proposal-review).
+The current generator stays the pinned local catalog in [Local generation](#local-generation).
 The OS can also detect an installed host command.
 The first commands are `claude`, `codex`, `kimi`, `grok`, and `agy`.
 A similar installed command can join that set.
@@ -160,8 +152,9 @@ Other uses are chat between users, sharing Scuzz programs, and sharing selected 
 A share names its data.
 Do not sync every local file by default.
 
-The current review loop stays [Proposal review](#proposal-review).
+Keep `scuzz lsp`, `scuzz fuzz`, `scuzz diff`, Headless, and hot reload.
 Order and open limits stay in [`vision.md`](vision.md) and [`gaps.md`](gaps.md).
+Device sync stays later. See [Device sync](#device-sync).
 
 ### Tooling
 
@@ -170,11 +163,11 @@ A replay report covers one recorded input. Its verdict agrees with the command r
 One CLI. One typer. One formatter. One linter. One compiler. One evaluator. One testing strategy. No second analyze frontend. No `*.g.scuzz` codegen. No `src/test` runner. No bolted-on mutation/fuzz/property ecosystems.
 
 - **Watch** rebuilds when sources or `scuzz.toml` change. `[ui]` `run --watch` is hot reload. It stops when the inject document contains a quit op. See `scuzz docs gui`. IO-only `run --watch` kills and reruns.
-- **Static hygiene** is `scuzz check` (the linter). An expression that ends before its required body or operand is a parse error. The message names one expected token when the parser has one. The message is `unexpected token` when the parser has no single expected token. A reported parser error cannot pass the shared project check. CLI and IDE checks use this rejection. `scuzz fmt` preserves a file with a parser error. Language server formatting returns no edits for that source. No `lint` subcommand.
+- **Static hygiene** is `scuzz check` (the linter). An expression that ends before its required body or operand is a parse error. The message names one expected token when the parser has one. The message is `unexpected token` when the parser has no single expected token. A reported parser error cannot pass the shared project check. CLI and language-server checks use this rejection. `scuzz fmt` preserves a file with a parser error. Language server formatting returns no edits for that source. No `lint` subcommand.
 - **Verification** is built into `scuzz` and the language. The terminal and JSON summary use the same coverage and reachability results. They report reached functions, branch arms, sometimes labels, and triggers. Write `oracle name` for a drive oracle. An oracle returns Bool. `check` rejects an oracle that does not. A public `def` that returns Bool is not an oracle. `private oracle` is a parse error. Boolean drive oracles assert the value of the complete expression. A `for` with only `=` bindings keeps the result type of its body. An equality oracle can report both operands when it fails. A search failure fails `scuzz fuzz`. A mutation survivor does not. The driver registry grows with the package. Drive names must be unique. Catalog: run `scuzz docs verify`.
-- **JSON diagnostics** (`scuzz check --message-format=json`) are the editor protocol. `scuzz lsp` wraps `check`. Panic, goto-def, find-references, signature help, and rename must use Scuzz source spans. Find-references and signature help read the same project modules and binding data as rename. Signature help shows the parameter list of the active call and the active parameter. Do not grow a second typer or schema.
-- **Project IDE.** `scuzz ide` launches a Scuzz `[ui]` package. Headless stays a peer. Editor landmarks stay unnumbered. The Docs walkthrough does not use Index Book. Index Book stays a kit. The IDE depends on `examples/compiler` by path, as Docs does. The SDK ships `compiler/`, `syntax/`, and `ui-host/` next to `ide/`. These paths supply the compiler modules and the UI review host. The installed IDE uses `SCUZZ_HOME/bin/scuzz` for compiler identity. Check and source tools call compiler modules in-process. Review uses the shared compiler review path. The Check button calls `Check.checkFilesOwn` on the package and its path dependencies. Info, Go to def, and Rename call `Lsp` module functions in-process. Native builds, `git`, and evaluator probe servers use subprocesses. Model downloads use the native Net client. Local inference uses an owned subprocess. External producers publish proposal files independently. The compiler modules are the only typer. The IDE does not add a second one. Do not add Desktop-only editor behavior. Do not ship a second `scuzz-ide` binary.
-- **`scuzz.toml` is data** - package, path deps, `[ui]`, optional `[fuzz].score_floor`. No plugin DSL. Unknown keys rejected. `run --target` and `ide --target` take an explicit platform (`linux` / `macos` / `headless` / `android` / `ios`) and override `[ui].default_runtime`. A package without `[ui]` accepts only the host platform. No `scuzz add`. No git or registry deps. No library publishing. A hosted registry may never ship.
+- **JSON diagnostics** (`scuzz check --message-format=json`) are the language-server protocol. `scuzz lsp` wraps `check`. Panic, goto-def, find-references, signature help, and rename must use Scuzz source spans. Find-references and signature help read the same project modules and binding data as rename. Signature help shows the parameter list of the active call and the active parameter. Do not grow a second typer or schema.
+- **Language server.** `scuzz lsp` is the editor protocol. It uses the same checker as `scuzz check`. Headless stays a peer for UI packages. The compiler modules are the only typer. Do not ship a second language-server binary.
+- **`scuzz.toml` is data** - package, path deps, `[ui]`, optional `[fuzz].score_floor`. No plugin DSL. Unknown keys rejected. `run --target` takes an explicit platform (`linux` / `macos` / `headless` / `android` / `ios`) and overrides `[ui].default_runtime`. A package without `[ui]` accepts only the host platform. No `scuzz add`. No git or registry deps. No library publishing. A hosted registry may never ship.
 - **Docs.** `scuzz docs` prints the technical manual from `examples/manual`. Kit rows come from `examples/compiler/src/Kits.scuzz`. App instructions stay in the manual. Do not add `guide.md`. `examples/docs` supplies the [Counter walkthrough](#counter-walkthrough). It uses live code and verification artifacts.
 - **Fingerprint** (incremental): miss -> rebuild. The compiler reads source modules in name order within each package. This order keeps seeded mutation sites stable across filesystems. Cache keys include the SHA-256 of the executing compiler. A compiler change invalidates live and verification artifacts. Each output directory owns its live and verification cache stamps. The runtime supplies this identity through the reserved SCUZZ_EXECUTABLE_SHA256 key in Sys.getenv. A host environment value cannot replace it. Simulation reads this key from its fake environment only. Native make stays quiet on success. Fail on the first missing tool with one install line.
 - **Build.** `scuzz build` emits LLVM IR and links the native executable. A fingerprint hit keeps the existing LLVM IR. `--full` forces emission and linking.
@@ -219,69 +212,20 @@ The technical manual and the walkthrough use separate presentation code.
 Docs and the native evaluator host share `examples/ui-host/mount`.
 This package converts evaluator View values into native Views.
 
-### Proposal review
+### Local generation
 
-These are the target design locks. Missing behavior stays in [`gaps.md`](gaps.md). Implementation order and completion gates stay in [`vision.md`](vision.md). Keep an active slice in `plans.md` while that slice is in progress.
-
-- **One objective.** A session has one short objective, a set of allowed source paths, and explicit work limits. The objective stays above the card. An objective change invalidates pending work. The developer can pause generation and end the session. The stream continues only within its work limits. Show request count, deadlines, and queue status.
-
-  Count limits do not guarantee a monetary spend limit for an external provider.
-
-- **One change against the working tree.** A behavior proposal adds or replaces at most three `src/*.scuzz` files in the selected package. It does not delete files or change the manifest, dependencies, scenarios, or verification files. Every path must resolve inside the allowed source set. Reject path traversal, duplicate module stems, and symbolic links that leave that set. The editor checks a relative path in a live Result constructor. It keeps the canonical path check. Broader edits stay later.
-
-- **One compiler and evaluator.** Review calls the compiler review modules. Target probes use the existing evaluator server and its forked children. Review does not need `git` or a native build of each proposal. Do not add a second checker, evaluator, scheduler, or probe protocol. Native replay is an explicit parity check outside card navigation.
-
-- **Frozen inputs.** A card owns the exact baseline, proposed files, and evidence that the developer sees. Its identity includes the objective, compiler identity, manifest, dependencies, scenario, verification sources, workloads, seeds, and review limits. Hash canonical path-and-content records. A changed input invalidates the card and its cached evidence.
-
-- **Choose a lane.** The card randomizes left and right once. Both behavior and source use that order. Choose left and Choose right select the displayed state. Choosing the proposal accepts it. Choosing the baseline rejects it. Reveal the mapping after the choice. Do not show candidate names, generator explanations, or side-specific verdict labels that reveal the mapping before the choice.
-
-- **Abstention.** Can't decide is an abstention. It skips the card without a preference label or a source write. Optional reasons are No visible difference, Need another scenario, and Outside my goal. A reason can guide the next request. It does not weaken a claim or count as rejection. Randomize changes the selected card, not the lane order of a displayed card.
-
-- **Decision identity.** A decision names the displayed card and selected lane. Disable choices until its evidence is ready. Ignore duplicate or late actions for that card. Do not queue a choice against the next card. A failed review clears the previous evidence and disables its choices.
-
-- **Safe acceptance.** Before a write, check that the full reviewed input set and proposal still match the card. Refuse acceptance if a touched file has a dirty buffer. Never substitute another pending proposal for the displayed card. Write only its frozen bytes. Serialize acceptance, undo, and recovery. Pause source-changing editor actions during this operation. Recheck each touched file before its replacement.
-
-  An external writer can still race this check; detect unexpected bytes during recovery and preserve them. Do not promise a transaction across independent writers.
-
-- **Recovery and undo.** Store source snapshots and an operation journal before the first source write. A failed or interrupted multi-file operation remains recoverable. `Fs.write` is atomic for one file, not for a file set. Recovery runs before a new review. If recovery finds unrelated edits, preserve them and show the conflict.
-
-  Undo reverses the last accepted change only when the affected files still match its result. Undo is a new recorded operation. It invalidates pending work. Recovery and Undo validate operation identity, decision, paths, and write fields in live code. Recovery rejects a journal that fails these checks before it changes source or Undo state.
-
-- **Durable local records.** Store review records, snapshots, and recovery data under `.scuzz/ide/`. They survive deletion of `build/`. Records include card and proposal identities, both hashes, lane mapping, choice or abstention, objective, region, generator identity, witness, review limits, evidence status, and timing. Durable evidence includes the witness script and both recorded timelines.
-
-  A proposal without its frozen request archive leaves the queue as a stale publication. Preparation continues with other proposals. Do not reconstruct the missing request. A build-path reference alone is insufficient. Keep records local. Build reports and caches stay under `build/ide/`. Do not keep a second decision log or a migration reader.
-
-- **Claims gate preference.** A candidate must pass static checks and every assertion, oracle, and claim executed by the required review workloads. Compare absolute candidate verdicts, not only regression counts. A shared failure on both sides still blocks the candidate. An incomplete check, crash, timeout, or replay drift cannot count as a pass.
-
-  A broken baseline can produce a repair card only when the candidate passes. Existing claims and scenarios stay fixed for behavior proposals.
-
-- **Evidence has a limit.** Required workloads include idle, all seeds, and the package corpus. Replay them on the shared evaluator. Use bounded differential search to find more differences. Shrink a witness without losing its difference. Show completed and planned workloads, claim results, reached claim triggers, search budget, and any evaluator parity limit. Zero registered claims means `unguarded: no claims`.
-
-  A verify file alone is not evidence of protection. Finite review does not prove all executions correct.
-
-- **One observable question.** A behavior card needs a recorded difference. A new card opens the compact question view. Open the shortest available witness at its first useful difference, paused. Show the trigger and changed signals, accessibility entries, effects, or files. Keep other workloads, the timeline rail, and the source available on expansion. Play is optional. A workload or step tap does no IO.
-
-  Source-only changes with no observed difference leave the behavior deck with a recorded No observed difference result. Do not label them equivalent.
-
-- **Honest presentation.** The app bar contains Develop, Verify, and Run. Develop shows one objective and two comparison lanes. Each lane shows its check result and changed rows with the recorded structure. Each lane has its choice button below it. Code tools stay in Code. Session setup stays in Session. Model metadata stays out of the comparison.
-
-  Other review controls and full evidence stay in More evidence. Recorded accessibility tiles describe structure. They are not pixel previews. Use the existing Headless paint and input path. Keep index-based timeline alignment. State when added or removed steps can affect the comparison. Do not build a new renderer or alignment engine for a card.
-
-- **A bounded ready queue.** Prepare cards before navigation. Cache baseline work and evidence by their full input identity. Keep the displayed card and at most one ready successor. Run at most one generation request and one review job. Local generation waits for review of the previous generated candidate. A changed baseline cancels stale work.
-
-  Cancel owned fibers and process groups on pause, objective change, and session exit. A generated candidate that fails static or workload checks leaves the queue with an automatic failure record. Local generation requests another suggestion within the eight-request limit. An explicit New session action stops owned work, changes the baseline epoch, and resets the request count. It preserves the objective, scope, and selected model.
-
-  The next request includes up to three recent failed or excluded candidates in time order. It includes source and diagnostics. A failure requests a correction. A duplicate requests a different useful addition. Duplicate failed source stays excluded for the same inputs. Setup, transport, and incomplete baseline failures show their diagnostic next to the retry action. They need an explicit retry.
-
-  The Generate mutations control creates diagnostic proposals. Generate suggestion uses the selected local model.
+These locks cover the pinned local model that the OS uses.
+Missing behavior stays in [`gaps.md`](gaps.md).
+Implementation order stays in [`vision.md`](vision.md).
+Keep an active slice in `plans.md` while that slice is in progress.
 
 - **Managed local generation.** Scuzz manages model selection, download, cache reuse, and the inference process. Use llama.cpp as the first backend and single-file GGUF text models as the first format. Pin backend archives and verify their sizes and SHA-256 digests. Prefer Metal on Apple Silicon and Vulkan on Linux when a supported GPU is available.
 
-  Use the pinned CPU archive when Linux has no usable Vulkan device. Use CPU inference when the backend reports no supported GPU. Offer one pinned model, Inkling 2 Mini. Choose its quant from total host memory. A host below 18 GiB uses the 2-bit quant UD-Q2_K_XL. A host with at least 18 GiB uses UD-Q3_K_XL. A host with at least 24 GiB uses UD-Q4_K_XL. A host with at least 32 GiB uses UD-Q8_K_XL. The files are the mainline GGUF builds in the pinned Hugging Face revision. The exact catalog lives in the [generation catalog](../examples/editor/generation/src/Models.scuzz). Do not accept arbitrary model names, repositories, files, or paths. Do not switch the model id automatically.
+  Use the pinned CPU archive when Linux has no usable Vulkan device. Use CPU inference when the backend reports no supported GPU. Offer one pinned model, Inkling 2 Mini. Choose its quant from total host memory. A host below 18 GiB uses the 2-bit quant UD-Q2_K_XL. A host with at least 18 GiB uses UD-Q3_K_XL. A host with at least 24 GiB uses UD-Q4_K_XL. A host with at least 32 GiB uses UD-Q8_K_XL. The files are the mainline GGUF builds in the pinned Hugging Face revision. The exact catalog lives in the generation package that `examples/os` uses. Do not accept arbitrary model names, repositories, files, or paths. Do not switch the model id automatically.
 
   Linux and macOS host support use the same process contract. Record platform proof limits. Do not embed an inference engine in the compiler. This generator has no configurable remote inference endpoint and no API key. The OS model policy is in [OS](#os).
 
-- **Resource use.** Expect generation to take minutes on CPU. Keep progress, elapsed time, cancellation, and review navigation available. Bound CPU threads, context, output, requests, and memory. Let llama.cpp fit GPU use to available device memory. Available host memory below the model budget plus 2 GiB gives a warning. It does not block setup or generation. Measure actual latency and quality on each supported backend.
+- **Resource use.** Expect generation to take minutes on CPU. Keep progress, elapsed time, and cancellation available. Bound CPU threads, context, output, requests, and memory. Let llama.cpp fit GPU use to available device memory. Available host memory below the model budget plus 2 GiB gives a warning. It does not block setup or generation. Measure actual latency and quality on each supported backend.
 
   Slow generation never weakens behavioral checks. Model sizes do not prove useful Scuzz output.
 
@@ -291,53 +235,44 @@ These are the target design locks. Missing behavior stays in [`gaps.md`](gaps.md
 
 - **Explicit local setup.** Show the model identity, the selected quant, the license link, the download size, the cache location, and the configured resource limits before Download. Show cache state for that quant. Reuse only its pinned artifact. Fetch only the explicitly selected artifact. Cache backend binaries separately from model weights. Check download completion before loading.
 
-  A missing tool, unsupported model, failed download, or insufficient resource budget gives a diagnostic and preserves the review session. Never load model bytes through source-string APIs. Gated model login and new model conversion stay later.
+  A missing tool, unsupported model, failed download, or insufficient resource budget gives a diagnostic. Never load model bytes through source-string APIs. Gated model login and new model conversion stay later.
 
-- **Owned inference.** Start one local inference process for the selected model. Bind private transport to loopback only. A protocol-compatible HTTP route can be an internal detail; it is not a user-configured endpoint. Stop owned inference on pause, model change, and session exit. Restart on resume from the same cached snapshot. Do not run a system service or terminate unrelated model processes.
+- **Owned inference.** Start one local inference process for the selected model. Bind private transport to loopback only. A protocol-compatible HTTP route can be an internal detail. It is not a user-configured endpoint. Stop owned inference on session exit. Do not run a system service or terminate unrelated model processes.
 
-  This owned process sends no source or preference data to a remote inference service.
+  This owned process sends no source data to a remote inference service.
 
-- **Generation input and output.** Supply the objective, frozen sources, allowed paths, fixed verification and scenario files, corpus inputs, recent feedback, and limits to the local model. Fit the prompt and output within the model context. Reject an oversized request instead of silently omitting source or constraints. Use the objective as a long-term direction. Request one small useful addition per candidate.
-
-  Supply valid Scuzz examples and relevant UI signatures. The local model states one small change and returns at most three edits. Each edit names an allowed path, one unique source block, and its replacement. New additions use blocks of one to three lines. A correction can replace a complete file. Scuzz applies exact matches. A correction uses the failed candidate as its source.
-
-  The frozen baseline remains the review reference. It supplies complete replacement files, publication identities, and model provenance. Validate reply JSON locally, even when backend grammar constraints produce it. Check generated source before formatting. Format valid generated source with the shared formatter before publication. Preserve invalid syntax for compiler diagnostics. Review and acceptance use the formatted publication bytes. The model never writes the working tree.
-
-  Save the request, raw model reply, and generation measurements under `build/ide/generation/`. Save replies before validation. Record each sampling seed and profile. Use temperature 0.7, top_p 0.8, top_k 20, and min_p 0.0 for local generation.
-
-- **CLI model management.** `scuzz models list` shows the quant selected for this host and its cache state without network access. `scuzz models download inkling-2-mini` streams that pinned artifact from Hugging Face into the hub cache and exits. Both commands share model data and cache operations with the IDE. Offer structured output for scripts.
+- **CLI model management.** `scuzz models list` shows the quant selected for this host and its cache state without network access. `scuzz models download inkling-2-mini` streams that pinned artifact from Hugging Face into the hub cache and exits. Both commands share model data and cache operations with the OS. Offer structured output for scripts.
 
   Download does not select a session model, start inference, or fetch backend binaries. Do not add arbitrary model inputs or model-cache deletion.
 
-- **Finite CLI generation.** `scuzz ide export-request` freezes package inputs and an objective. `scuzz ide generate-suggestion` generates one candidate from that request and exits. `scuzz ide review-suggestion` checks the publication and runs the same bounded review as the IDE. It writes `build/ide/report.json`. Reject unchanged source before behavioral review. It shares catalog selection, setup, generation, and validation with the IDE.
+- **Existing tools stay.** `scuzz lsp` remains the language server. `scuzz fuzz` remains the verification command. `scuzz diff` remains the git-revision comparison. Headless remains a peer runtime. `[ui]` `run --watch` remains hot reload.
 
-  Use cache by default; downloads need an explicit command flag. Publish a complete candidate directory and report a structured result. Do not write package source, launch the UI, or leave owned inference running. Publication is not behavioral approval or acceptance. Keep acceptance and rule installation behind explicit review actions.
+### Device sync
 
-- **Unattended laptop buffer.** The laptop runs unattended local GGUF generation (`scuzz models`) against the workspace. Every candidate must pass `scuzz check`, `scuzz fuzz`, `scuzz diff`, and mutation checks before it enters the ready card buffer. Failed candidates record diagnostics and stay out of the feed.
+Peer-to-peer networking stays later.
+The main use is encrypted sync across one user's devices.
+Local Wi-Fi pairing can come before a full peer network.
 
-- **Laptop sync server.** `scuzz ide serve` exposes the workspace card feed, decisions, and steer prompts over local Wi-Fi HTTP. Do not require Tailscale, a relay, or an external tunnel. Protect sync endpoints with a bearer pairing token stored under `.scuzz/ide/sync-token.txt` or supplied on startup. Print the pairing token on startup. Reject unauthorized requests before reading or changing workspace state.
+Keep these transport ideas for later OS device sync:
 
-  `GET /v1/ide/sync` runs journal recovery and returns the workspace baseline hash, snapshot cursor, ready verified proposal cards, and queued steer prompts. `POST /v1/ide/sync` accepts one action or an ordered batch of client actions (`accept`, `reject`, `skip`, `steer`). Each action has a unique client action ID. Store action receipts under `.scuzz/ide/sync/actions/` so retried or duplicate requests stay idempotent.
+- Pair on local Wi-Fi HTTP. Do not require Tailscale, a relay, or an external tunnel.
+- Protect sync endpoints with a bearer pairing token of 16 to 128 URL-safe characters.
+- Store the token on the host. Print the token at startup. Reject unauthorized requests before data access.
+- Give each client action a unique identity. Store receipts so a retry stays idempotent.
+- Keep a persistent FIFO outbox on the client. Flush it in order on the next Wi-Fi connection.
+- Keep unpaired and offline actions in that outbox.
+- Require an expected state hash on a write. Return `stale` without changing data when the hash differs.
+- Run a native mobile client on Headless, iOS, and Android as peers.
 
-  An `accept` action names its expected baseline hash and writes proposed files through `.scuzz/ide/journal.json`. If an earlier acceptance or edit changed the workspace baseline, a later `accept` for the old baseline returns `stale` without changing files. `reject` records a baseline preference in `.scuzz/ide/records/`. `skip` records an abstention and optional reason without a preference label or file write. `steer` appends a bounded prompt to `.scuzz/ide/steer.json` in replay order for later generation rounds.
+Cut these product pieces with the IDE:
 
-- **Synced native mobile client.** A native mobile client runs on Headless, iOS, and Android as peers. The phone prefetches verified proposal cards while on local Wi-Fi. It supports swipe accept, swipe reject, skip, and a short steer prompt while offline. A persistent local outbox stores pending actions and flushes them in order on the next Wi-Fi connection.
+- The proposal-review deck, blind A/B cards, swipe accept, swipe reject, skip reasons, and steer prompts.
+- `examples/ide-mobile` as a mobile IDE client.
+- `examples/ide-sync`, `scuzz ide serve`, and `scuzz ide crank` as an IDE card feed.
+- `/v1/ide/sync` actions that accept, reject, skip, or steer a proposal card.
 
-- **External proposals.** External tools publish complete candidate directories under `build/proposals/`. The IDE does not launch or authenticate these tools. Export a bounded generation request with its baseline identity for a producer to read. Require complete-publication metadata and validate every candidate through the same importer and review path. Source scope, stale-input checks, claim gates, and human choices apply to both inputs.
-
-  Directory import works without a local model or inference backend.
-
-- **Proposal identity and renewal.** Give each request and proposal a unique identity and a baseline hash. Publish imported proposals under `build/proposals/` only when their complete contents and metadata are ready. Recheck imported files under the same limits as generated files. Deduplicate source results and observed outcomes within the objective and baseline. After acceptance, generate against the new baseline.
-
-  Do not apply old full-file siblings to it. Region focus uses canonical paths. Mutation generation stays an explicit diagnostic control. It does not refill the useful stream. `scuzz fuzz` mutation operators and budgets stay unchanged.
-
-- **Preferences guide requests.** Use recent choices, abstentions, and undo operations as bounded request context. Do not train a model or silently turn a choice into a rule. Measure retained acceptances per review minute, readiness latency, decision time, abstention reasons, duplicate results, and undo rate. Keep rate alone is not the success criterion.
-
-- **Rule suggestions are separate.** A developer can request a claim draft from a recorded preference. Show the source and supporting witness in an explicit rule review. A rule proposal adds claims through `*.scuzz_verify`; it cannot remove or weaken existing claims. Check and replay the new rule before offering installation. Installing it requires a separate human action and uses the same snapshot and recovery checks.
-
-  It invalidates pending behavior cards. Do not infer a universal rule from one finite witness.
-
-- **Existing tools stay.** Compare buffers remains an explicit disk-to-buffer comparison. `scuzz diff` remains the git-revision comparison. Share delta, search, shrink, and timeline code with them. Do not change their exit semantics to fit the deck. Update app-author instructions in `scuzz docs ide` when each behavior ships.
+Do not ship the review deck or the mobile IDE client.
+Do not start device sync in the current OS slice.
 
 ### Self-hosting
 
@@ -349,7 +284,7 @@ The product CLI is Scuzz (`examples/cli`). `scripts/bootstrap.sh` fetches the ne
 
 `Eval.scuzz` in `examples/compiler` evaluates a checked program. It is Scuzz. It is one module of the one compiler, not a second toolchain.
 
-- **Scope.** `scuzz eval` runs a package on the host. `scuzz fuzz` searches, mutates, and measures coverage on the evaluator. The [Counter walkthrough](#counter-walkthrough) compiles the evaluator to WebAssembly. IDE review uses the shared evaluator server and forked probes. `scuzz run` and `scuzz package` use compiled applications.
+- **Scope.** `scuzz eval` runs a package on the host. `scuzz fuzz` searches, mutates, and measures coverage on the evaluator. The [Counter walkthrough](#counter-walkthrough) compiles the evaluator to WebAssembly. `scuzz run` and `scuzz package` use compiled applications.
 - **Same meaning.** A program has one meaning. A difference between evaluator output and emitted output, other than speed, is a compiler bug or an evaluator bug. Hide internal signal storage from IO and UI probe timelines. Internal storage writes do not request a UI frame. Keep non-secret user signals visible. A text field on a hidden Signal omits its text and preedit from UI dumps. Build each UI row in the render scope of `View.each`. `scuzz fuzz` replays the corpus on the compiled binary after an evaluator campaign. A difference fails the campaign.
 - **Child failures.** Preserve a child's error value through `Fiber.join`. The evaluator stores the child result before it crosses the native fiber interface. A join returns the child value or propagates its error. The shared native scheduler supplies cancellation errors. Check String failures, file faults, and cancellation with exact native replay.
 - **Tap timing.** A tap closure on the evaluator host runs its synchronous part at the tap and submits the IO tail to the probe scheduler, as compiled emission does. A pure tap submits nothing. A callback error fails the probe even when the callback returns no IO. Under simulation `Sys.args` returns the fake argument list. It is empty without an override.
@@ -468,7 +403,7 @@ Headless is a **peer** of Desktop/Mobile. Frame boundary is `pump`. A live loop 
 
 Desktop windows are resizable. A window resize sends the shared resize event. The session lays out and paints at the new size. The live record includes the resize. Headless replays it.
 
-A `View.button` press, a button that becomes shown, a `View.tabs` change, and a `View.each` insert each paint for four pumps. The new tab panel uses the same appear step as a button that becomes shown. The next pump paints the settled tree. On a mobile session, an input pump publishes the live dump and yields before the raster. Later pumps paint the press. A tap can change the screen while a request is still in flight. A static tree paints one frame and waits. The clock is `pump`. Do not read wall-clock time. Headless and Desktop paint the same frames. The structural dump records the step. The timeline records the hit on the pump that took the input. The session dump keeps that hit. Do not add a spring, a motion language, blur, or a gradient.
+A `View.button` press, a button that becomes shown, a `View.tabs` change, and a `View.each` insert each paint for four pumps. The new tab panel uses the same appear step as a button that becomes shown. The next pump paints the settled tree. On a mobile session, an input pump publishes the live dump and yields before the raster. Later pumps paint the press. A tap can change the screen while a request is still in flight. A static tree paints one frame and waits. The clock is `pump`. Do not read wall-clock time. Headless and Desktop paint the same frames. The structural dump records the step. The timeline records the hit on the pump that took the input. The session dump keeps that hit. Use deterministic ease-out steps on the pump clock. Do not add a spring.
 
 Use `View.animatedOpacity(value, pumps, child)` for an opacity transition.
 The value is a `Signal[Int]`. Display clamps it to 0 through 100.
@@ -635,7 +570,7 @@ A library build alone does not check runtime behavior.
 
 Resource rules check release counts and later effects after cancellation or timeout. Synchronize a cancellation workload with entry into the resource body. Keep expected effect errors explicit through Result. Check bounded progress as well as preserved state. Repeated request workloads check the resulting content and status. Fault workloads check interrupted writes and recovery. Reject deliberate changes to these behaviors with the same rules. Finite simulation does not establish every live scheduler or platform behavior.
 
-Formal methods remain optional. `examples/proof` uses the checked syntax tree for signed 64-bit bit-vector queries. It uses the existing runtime for finite schedule exploration. Keep its query translator in the example package. Keep solver dependencies out of the default toolchain. Use the same author rules for fuzzing and formal checks. Separate symbolic proofs, exhaustive bounded checks, and sampled results. Record assumptions, trigger reach, input identities, trust, limits, and cost. Unsupported operations, unknown results, and unmet limits cannot produce a proof result. Do not add a general proof language or a mandatory app model.
+Formal methods remain optional experiments. Cutting an experiment is allowed. The default application check is `scuzz fuzz`. Keep solver dependencies out of the default toolchain. Do not add a general proof language or a mandatory app model. Do not treat formal-method proposals as current work.
 
 An exhaustive application check must retain every scheduler choice for exact replay. A truncated scheduler record leaves the affected scope incomplete. Keep a completed sub-scope separate from the complete application result. Ordinary search and mutation have separate evidence. A search defect does not make an incomplete mutation campaign complete.
 
@@ -707,9 +642,7 @@ An exhaustive application check must retain every scheduler choice for exact rep
 
   Keep this evidence separate from execution success and source coverage.
 
-- **Optional bounded experiments.** Keep the application checker optional. Reuse one evaluator server for each source graph and isolate each request in a child. Count a preemption when a scheduler selects another fiber while the preceding fiber remains runnable. Record each declared preemption bound as a separate scope. Preserve the wider search. Preserve every permitted choice and exact replay.
-
-  Record each rule with its method, verdict, bounds, completed scope, and open obligations. Sampled success does not establish complete scope.
+- **Optional bounded experiments.** Formal methods stay optional. A later experiment can reuse author rules. Sampled success does not establish complete scope.
 
 - **Checked scope.** The campaign report separates passed, failed, excluded, incomplete, and unrun workloads. It records inputs, schedules, faults, recorded picks, engines, and exclusion reasons. It lists driver argument schemas and bounds. It shows declared and executed timeline claims. Claim execution does not establish trigger reach. Keep trigger reach separate. Clear claim and classification records at campaign start. Deadlines and step limits stay incomplete.
 
@@ -717,7 +650,7 @@ An exhaustive application check must retain every scheduler choice for exact rep
 
 - **Workload fields.** Supported TOML workload fields accept optional spaces around equals. Multiline arrays retain their events and scheduler picks. Array comments do not add events. Field names in comments or event text do not select a field. Reports retain the declared script, seeds, and picks.
 
-- **Shared project checks.** The CLI, language server, and editor use one project check path. Manifest and dependency errors produce project diagnostics. Do not replace load errors with an empty diagnostic list or an incomplete source graph. Keep source, format, verification structure, and verification type errors visible. Check the prepared verification program before running it. Canonical package paths identify dependency cycles.
+- **Shared project checks.** The CLI and language server use one project check path. Manifest and dependency errors produce project diagnostics. Do not replace load errors with an empty diagnostic list or an incomplete source graph. Keep source, format, verification structure, and verification type errors visible. Check the prepared verification program before running it. Canonical package paths identify dependency cycles.
 
   Open dependency files supply their current text to the checked graph. Update diagnostics for all open files after an edit.
 
@@ -755,7 +688,7 @@ One `*.scuzz_scenario` file per project that uses scenarios. Multiple named scen
 
 ## UI design language
 
-Scuzz Style is the default UI design language. Use warm paper, dark text, square controls, and clear borders. Use yellow for primary actions. Use dark rust for accent text. Headless, Desktop, and Mobile use the same paint path. Color ratios do not prove full accessibility conformance.
+Scuzz Style is the default UI design language. Use a layered theme. Use rounded controls, hairline borders, and subtle shadows. Use hover states. Use gradients where a surface needs depth. A layered surface can use blur on the shared paint path. Use vector icons. Use real font weights. Headless, Desktop, and Mobile use the same paint path. Use Skia. Diagnose behavior through structural dumps. Do not add pixel-preview infrastructure unless a required check already needs it. Color ratios do not prove full accessibility conformance.
 
 Construct immutable themes with `Theme.light()`, `Theme.dark()`, or `Theme.colors`.
 `Theme.colors` takes background, surface, foreground, primary, on-primary, border, muted, accent, and selection colors.
@@ -847,7 +780,6 @@ Real screen-reader and physical-device checks remain open.
 
 `View.indexBook` groups named pages around a persistent index.
 The [Counter walkthrough](#counter-walkthrough) uses tabs.
-The editor uses unnumbered landmarks and updates source marks while its source editor is hidden.
 
 Container constructors take one `List[View]` for their children.
 Use list literals for fixed children. Use `List.map` for data-driven children.
