@@ -108,7 +108,14 @@ void sk_paint_set_color(SkPaint *paint, SkColor color);
 void sk_paint_set_text_size(SkPaint *paint, float size);
 float sk_paint_get_text_size(const SkPaint *paint);
 
-enum { SK_TEXT_BOLD = 1, SK_TEXT_ITALIC = 2, SK_TEXT_MONO = 4, SK_TEXT_UNDERLINE = 8 };
+enum {
+  SK_TEXT_BOLD = 1,
+  SK_TEXT_ITALIC = 2,
+  SK_TEXT_MONO = 4,
+  SK_TEXT_UNDERLINE = 8,
+  SK_TEXT_MEDIUM = 16,
+  SK_TEXT_SEMIBOLD = 32
+};
 /* Store positions for the selected bytes. Allocate end - start + 1 entries. */
 void sk_font_text_positions(SkTextRange text, float font_px, int style, float *leading, float *trailing);
 /* Mark source byte offsets at shaped cluster boundaries. Allocate bytes + 1. */

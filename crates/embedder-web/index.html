@@ -58,7 +58,7 @@ var Module = {
   }],
   canvas: document.getElementById('canvas'),
   nodes: new Map(),
-  scuzzFontStack: '"Scuzz arabic", "Scuzz devanagari", "Scuzz thai", "Scuzz sc", monospace',
+  scuzzFontStack: '"Scuzz latin", "Scuzz arabic", "Scuzz devanagari", "Scuzz thai", "Scuzz sc", sans-serif',
   loadTextFonts(source) {
     this.fontLoads ||= new Map();
     this.fontRanges ||= [...document.fonts].filter(face => face.family.includes('Scuzz ')).map(face => ({

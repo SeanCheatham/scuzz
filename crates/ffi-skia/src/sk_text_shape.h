@@ -28,7 +28,7 @@ inline bool font_covers(FontProvider shape_font, unsigned index, const char *tex
     if (category == HB_UNICODE_GENERAL_CATEGORY_FORMAT || cp == '\n' || cp == '\r' ||
         (cp >= 0xFE00 && cp <= 0xFE0F) || (cp >= 0xE0100 && cp <= 0xE01EF)) continue;
     hb_codepoint_t glyph;
-    if (!hb_font_get_nominal_glyph(font, cp, &glyph)) return false;
+    if (!hb_font_get_nominal_glyph(font, cp, &glyph) || !glyph) return false;
   }
   return true;
 }

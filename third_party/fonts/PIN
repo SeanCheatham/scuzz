@@ -29,9 +29,10 @@
   },
   {
     "name": "latin",
-    "url": "https://cdn.jsdelivr.net/npm/dejavu-fonts-ttf@2.37.3/ttf/DejaVuSans.ttf",
-    "sha256": "7da195a74c55bef988d0d48f9508bd5d849425c1770dba5d7bfc6ce9ed848954",
-    "native_only": true
+    "revision": "e1d6480102fed30739fead0faee463101f892c8f",
+    "path": "ofl/inter/Inter[opsz,wght].ttf",
+    "sha256": "29160a80ff49ddcab2c97711247e08b1fab27a484a329ce8b813d820dc559031",
+    "unicode_range": "U+0000-024F,U+0370-03FF,U+0400-052F,U+1E00-1EFF,U+2000-206F,U+20A0-20CF,U+2100-214F"
   },
   {
     "name": "mono",

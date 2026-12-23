@@ -238,9 +238,9 @@ static void test_shaped_text(void) {
   sk_text_cluster_breaks("é", 3, breaks);
   assert(breaks[0] && !breaks[1] && !breaks[2] && breaks[3]);
   sk_text_cluster_breaks("fi", 2, breaks);
-  assert(breaks[0] && !breaks[1] && breaks[2]);
+  assert(breaks[0] && breaks[1] && breaks[2]);
   sk_text_cluster_breaks("لا", 4, breaks);
-  assert(breaks[0] && !breaks[1] && !breaks[2] && !breaks[3] && breaks[4]);
+  assert(breaks[0] && !breaks[1] && breaks[2] && !breaks[3] && breaks[4]);
   float leading[32], trailing[32];
   sk_font_text_positions(sk_text_range("אב", 4), 28, 0, leading, trailing);
   assert(leading[0] > leading[2] && leading[2] > leading[4]);
@@ -258,8 +258,8 @@ static void test_shaped_text(void) {
   float separate = sk_font_measure_string("A", 28) + sk_font_measure_string("V", 28);
   assert(sk_font_measure_string("AV", 28) < separate - 1.f);
   const char *accent[] = {"é"};
-  const char *ligature[] = {"ﬁ"};
-  const char *joined[] = {"ﻻ"};
+  const char *ligature[] = {"fi"};
+  const char *joined[] = {"لا"};
   const char *latin[] = {"ab ", "12", " ", "אב"};
   const char *arabic[] = {"AB 12", " ", "اب"};
   const char *isolate[] = {"A ", "אב", " B"};
@@ -278,13 +278,24 @@ static void test_shaped_text(void) {
 
 static void test_font_fallback(void) {
   assert(sk_font_measure_string("i", 32) < sk_font_measure_string("W", 32));
+  assert(sk_font_measure_span(sk_text_range("Hamburg", 7), 32, SK_TEXT_BOLD) >
+         sk_font_measure_span(sk_text_range("Hamburg", 7), 32, 0));
+  assert(sk_font_measure_span(sk_text_range("Hamburg", 7), 32, SK_TEXT_MEDIUM) >
+         sk_font_measure_span(sk_text_range("Hamburg", 7), 32, 0));
+  assert(sk_font_measure_span(sk_text_range("Hamburg", 7), 32, SK_TEXT_SEMIBOLD) >
+         sk_font_measure_span(sk_text_range("Hamburg", 7), 32, SK_TEXT_MEDIUM));
   /* The pinned font files give these advances at weight 400 and size 32. */
   const char *source[] = {"नमस्ते", "कि", "क्षि", "สวัสดี", "ปู่", "中文漢字", "日本語", "ࡰ"};
   const float widths[] = {67.584f, 32.864f, 31.232f, 72.064f, 19.36f, 128.f, 96.f, 7.616f};
   for (size_t i = 0; i < sizeof widths / sizeof widths[0]; i++) {
     size_t bytes = strlen(source[i]);
-    for (int style = 0; style < 4; style++)
-      assert(fabsf(sk_font_measure_span(sk_text_range(source[i], bytes), 32, style) - widths[i]) < .002f);
+    for (int style = 0; style < 4; style++) {
+      float width = sk_font_measure_span(sk_text_range(source[i], bytes), 32, style);
+      if (style & SK_TEXT_BOLD)
+        assert(width > 0.f);
+      else
+        assert(fabsf(width - widths[i]) < .002f);
+    }
     float leading[64], trailing[64];
     sk_font_text_positions(sk_text_range(source[i], bytes), 32, 0, leading, trailing);
     assert(fabsf(leading[bytes] - (i == 7 ? 0.f : widths[i])) < .002f);

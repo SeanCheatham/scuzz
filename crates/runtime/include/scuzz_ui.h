@@ -109,11 +109,14 @@ typedef struct SzTheme {
   uint32_t muted;
   uint32_t accent;
   uint32_t selection;
+  uint32_t subtle;
+  uint32_t elevated;
   float pad;
   float gap;
   float control_h;
   float font_px; /* paint/measure size (default 14px) */
   float line_gap; /* Logical pixels between text lines. */
+  float radius; /* Default control corner radius. */
   /* Backing scale for View.fontSize / padding / gap / sized and other
    * author px. 0 or 1 = logical points (hit-test). Paint sets this to
    * the device scale so taps match pixels. */
@@ -137,6 +140,18 @@ int64_t sz_icon_link(void);
 int64_t sz_icon_web(void);
 int64_t sz_icon_gui(void);
 int64_t sz_icon_install(void);
+int64_t sz_icon_send(void);
+int64_t sz_icon_settings(void);
+int64_t sz_icon_plus(void);
+int64_t sz_icon_check(void);
+int64_t sz_icon_chevron_down(void);
+int64_t sz_icon_chevron_right(void);
+int64_t sz_icon_chevron_left(void);
+int64_t sz_icon_close(void);
+const char *sz_icon_label(int glyph);
+int sz_icon_known(int glyph);
+void sz_icon_paint(void *canvas, int glyph, float x, float y, float size,
+                   uint32_t argb);
 int64_t sz_theme_primary(void);
 int64_t sz_theme_muted(void);
 int64_t sz_theme_foreground(void);
@@ -569,10 +584,10 @@ int64_t sz_image_height(const SzImage *image);
 SzAdt *sz_lang_image_decode(const SzString *bytes);
 /* Retain the image. Use the label for accessibility. */
 SzView *sz_view_image(SzImage *image, const char *label);
-SzView *sz_view_icon(char glyph, uint32_t argb);
+SzView *sz_view_icon(int glyph, uint32_t argb);
 SzView *sz_view_link(const char *label, const char *route);
 SzView *sz_view_breadcrumb(void);
-SzView *sz_view_nav_tile(char glyph, const char *title, const char *route);
+SzView *sz_view_nav_tile(int glyph, const char *title, const char *route);
 /* Select the Index Book section whose ID equals `id`. 1 if a page changed. */
 int sz_view_navigate(SzView *root, const char *id);
 /* Visible iff Signal.get(sig) == value; returns child. */

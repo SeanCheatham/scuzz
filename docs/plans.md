@@ -1,22 +1,19 @@
 # Next slice
 
-Apply theme, variable font, vector icons, and optical centering.
+Apply widget polish on the shared paint path.
 Keep `scuzz lsp`, `scuzz fuzz`, `scuzz diff`, Headless, and hot reload.
 
 ## Goal
 
-Paint Scuzz Style on the shared path.
-Use the `sk_capi` rounded-rect primitives.
-Apply theme, fonts, and icons next.
-Then apply widgets.
+Paint Scuzz Style widgets on the shared path.
+Use the layered theme, Inter Variable, and vector icons.
 Then refresh the OS and Studio.
 
 ## Work
 
-1. Apply the layered theme on the shared paint path.
-2. Use a variable font with real weights.
-3. Draw vector icons on the path primitives.
-4. Center icons and labels on the optical center.
+1. Apply hover, button variants, and ease-out on the shared paint path.
+2. Keep Headless as a peer runtime.
+3. Keep structural dumps.
 
 ## Proof
 
@@ -26,9 +23,8 @@ Confirm that `examples/os` still runs on Headless.
 
 ## Later slices
 
-1. Apply the widgets to the same paint path.
-2. Refresh `examples/os` and `examples/studio` after the widgets paint.
-3. Unify OS chat and tools. Keep more than one saved tool.
+1. Refresh `examples/os` and `examples/studio` after the widgets paint.
+2. Unify OS chat and tools. Keep more than one saved tool.
 
 Host-command detection stays later.
 Device sync stays later.

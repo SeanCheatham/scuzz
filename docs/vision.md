@@ -67,8 +67,8 @@ Select work from these application needs:
 2. Add wider font coverage and other contextual scripts across font changes.
 3. Apply the layered UI language in [`philosophy.md`](philosophy.md#ui-design-language).
    `sk_capi` primitives are on the shared paint path.
-   Apply theme, fonts, and icons next.
-   Then apply widgets.
+   Theme, fonts, and icons are on the shared paint path.
+   Apply widgets next.
    Then refresh the OS and Studio.
 
 Use working applications to check each capability.

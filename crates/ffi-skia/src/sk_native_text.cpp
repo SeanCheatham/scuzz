@@ -15,14 +15,29 @@ extern const unsigned int scuzz_font_latin_len, scuzz_font_devanagari_len, scuzz
 
 namespace {
 
+float style_weight(int style) {
+  if (style & SK_TEXT_BOLD) return 700.f;
+  if (style & SK_TEXT_SEMIBOLD) return 600.f;
+  if (style & SK_TEXT_MEDIUM) return 500.f;
+  return 400.f;
+}
+
+int weight_slot(int style) {
+  if (style & SK_TEXT_BOLD) return 3;
+  if (style & SK_TEXT_SEMIBOLD) return 2;
+  if (style & SK_TEXT_MEDIUM) return 1;
+  return 0;
+}
+
 hb_font_t *font_for(unsigned index, int style) {
   using Font = std::unique_ptr<hb_font_t, decltype(&hb_font_destroy)>;
   struct Entry {
     std::once_flag once;
     Font font{nullptr, hb_font_destroy};
   };
-  static std::array<Entry, 24> entries;
-  Entry &entry = entries[index * 4 + (style & 3)];
+  static std::array<Entry, 48> entries;
+  int italic = (style & SK_TEXT_ITALIC) ? 1 : 0;
+  Entry &entry = entries[index * 8 + weight_slot(style) * 2 + italic];
   std::call_once(entry.once, [&entry, index, style] {
     const unsigned char *data[] = {scuzz_font_latin, scuzz_font_devanagari, scuzz_font_thai, scuzz_font_sc, scuzz_font_arabic, scuzz_font_mono};
     const unsigned lengths[] = {scuzz_font_latin_len, scuzz_font_devanagari_len, scuzz_font_thai_len, scuzz_font_sc_len, scuzz_font_arabic_len, scuzz_font_mono_len};
@@ -32,10 +47,17 @@ hb_font_t *font_for(unsigned index, int style) {
     hb_font_t *font = hb_font_create(face);
     hb_face_destroy(face);
     hb_ot_font_set_funcs(font);
-    hb_variation_t variations[] = {{HB_TAG('w','g','h','t'), 400.f}, {HB_TAG('w','d','t','h'), 100.f}};
-    if (index && index != 5) hb_font_set_variations(font, variations, 2);
-    if (style & 1) hb_font_set_synthetic_bold(font, 1.f / 24.f, 1.f / 24.f, index != 5);
-    if (style & 2) hb_font_set_synthetic_slant(font, .2f);
+    if (index != 5) {
+      hb_variation_t variations[2];
+      unsigned count = 0;
+      variations[count++] = {HB_TAG('w','g','h','t'), style_weight(style)};
+      if (!index) variations[count++] = {HB_TAG('o','p','s','z'), 14.f};
+      else if (index != 3) variations[count++] = {HB_TAG('w','d','t','h'), 100.f};
+      hb_font_set_variations(font, variations, count);
+    } else if (style & SK_TEXT_BOLD) {
+      hb_font_set_synthetic_bold(font, 1.f / 24.f, 1.f / 24.f, false);
+    }
+    if (style & SK_TEXT_ITALIC) hb_font_set_synthetic_slant(font, .2f);
     if (!hb_face_get_glyph_count(hb_font_get_face(font))) std::abort();
     hb_font_make_immutable(font);
     entry.font.reset(font);
@@ -43,19 +65,22 @@ hb_font_t *font_for(unsigned index, int style) {
   return entry.font.get();
 }
 
-hb_font_t *shape_font(unsigned index) { return font_for(index, 0); }
+static thread_local int g_shape_style = 0;
+
+hb_font_t *shape_font(unsigned index) { return font_for(index, g_shape_style); }
 
 float font_scale(hb_font_t *font, float size) {
   return (size > 0.f ? size : 8.f) / hb_face_get_upem(hb_font_get_face(font));
 }
 
 scuzz_text::ShapedText shape_span(SkTextRange range, float size, int style) {
+  g_shape_style = style;
   if (!(style & SK_TEXT_MONO)) return scuzz_text::shape_text(range, size, shape_font);
   scuzz_text::ShapedText result;
   if (!range.source || !sk_text_valid(range) || range.bytes > INT_MAX || !std::isfinite(size)) return result;
   size_t bytes = range.end - range.start;
   SBCodepointSequence sequence = {SBStringEncodingUTF8, const_cast<char *>(range.source + range.start), bytes};
-  hb_font_t *font = font_for(5, 0);
+  hb_font_t *font = font_for(5, style);
   float scale = font_scale(font, size);
   for (SBUInteger p = 0; p < bytes;) {
     SBUInteger start = p;
@@ -192,6 +217,7 @@ float sk_native_text_measure(SkTextRange range, float size, int style) {
 
 void sk_native_text_positions(SkTextRange range, float size, int style, float *leading, float *trailing) {
   if (!(style & SK_TEXT_MONO)) {
+    g_shape_style = style;
     scuzz_text::text_positions(range, size, shape_font, leading, trailing);
     return;
   }
@@ -211,6 +237,7 @@ void sk_native_text_positions(SkTextRange range, float size, int style, float *l
 }
 
 void sk_native_text_breaks(const char *text, size_t bytes, uint8_t *breaks) {
+  g_shape_style = 0;
   scuzz_text::cluster_breaks(text, bytes, breaks, shape_font);
 }
 
@@ -220,7 +247,7 @@ void sk_native_text_metrics(float size, int style, float *ascent, float *descent
     if (descent) *descent = 0.f;
     return;
   }
-  hb_font_t *font = font_for(style & SK_TEXT_MONO ? 5 : 0, 0);
+  hb_font_t *font = font_for(style & SK_TEXT_MONO ? 5 : 0, style);
   hb_font_extents_t extents{};
   hb_font_get_h_extents(font, &extents);
   float scale = font_scale(font, size);

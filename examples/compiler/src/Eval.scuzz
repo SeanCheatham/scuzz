@@ -2343,7 +2343,7 @@ def viewValue(kind: String, vals: List[Value]): Value =
   if (hasErr(vals)) firstErr(vals) else Value.VView(kind, vals)
 
 def iconKit(f: String): Int =
-  if (f == "Icon.book") Icon.book() else if (f == "Icon.code") Icon.code() else if (f == "Icon.link") Icon.link() else if (f == "Icon.web") Icon.web() else if (f == "Icon.gui") Icon.gui() else Icon.install()
+  if (f == "Icon.book") Icon.book() else if (f == "Icon.code") Icon.code() else if (f == "Icon.link") Icon.link() else if (f == "Icon.web") Icon.web() else if (f == "Icon.gui") Icon.gui() else if (f == "Icon.install") Icon.install() else if (f == "Icon.send") Icon.send() else if (f == "Icon.settings") Icon.settings() else if (f == "Icon.plus") Icon.plus() else if (f == "Icon.check") Icon.check() else if (f == "Icon.chevronDown") Icon.chevronDown() else if (f == "Icon.chevronRight") Icon.chevronRight() else if (f == "Icon.chevronLeft") Icon.chevronLeft() else Icon.close()
 
 def themeKit(f: String): Int =
   if (f == "Theme.accent") Theme.accent() else if (f == "Theme.primary") Theme.primary() else if (f == "Theme.muted") Theme.muted() else Theme.foreground()

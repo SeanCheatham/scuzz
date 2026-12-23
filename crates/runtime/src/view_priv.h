@@ -76,7 +76,7 @@ struct SzView {
   int adaptive_min_width;
   int adaptive_selected;
   int64_t flex_weight;
-  char glyph;
+  int glyph;
   double scroll_y;
   double scroll_x;
   int scroll_h; /* 1 = pan x (View.scrollH); 0 = pan y */

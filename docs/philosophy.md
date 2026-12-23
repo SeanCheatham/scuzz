@@ -318,7 +318,7 @@ The channel delta against `sk_sw` stays within 2.
 Impeller stays deferred.
 Callers depend only on `sk_capi.h`.
 Editor glyphs use an embedded DejaVu Sans Mono face.
-`View.text` stays the proportional embedded sans.
+`View.text` uses the embedded Inter Variable face.
 
 ### IO and impurity
 
@@ -517,11 +517,12 @@ Diagnose behavior through structural dumps.
 Do not add pixel-preview infrastructure unless a required check already needs it.
 Color ratios do not prove full accessibility conformance.
 
-The layered UI language is not yet the painted default.
+The default paint uses layered neutrals, hairline borders, and the default radius.
+Inter Variable supplies weights 400, 500, 600, and 700 through the `wght` axis.
+Labels sit on the optical center from ascent and descent.
+`View.icon` paints a compact vector icon set on the path primitives.
 `sk_capi` supplies rounded-rect, shadow, gradient, and path primitives.
-`View.radius`, FAB, and Avatar use the rounded-rect path.
-Apply theme, fonts, and icons next.
-Then apply widgets.
+Apply widgets next.
 Then refresh the OS and Studio.
 
 Construct immutable themes with `Theme.light()`, `Theme.dark()`, or `Theme.colors`.
@@ -534,6 +535,7 @@ Build immutable styled text with `Text.span` and `Text.concat`.
 Use `View.richText` to display one paragraph.
 The native renderers use one HarfBuzz shaper for proportional text.
 Pinned Noto fonts supply fallback for Arabic, Devanagari, Thai, and Simplified Chinese.
+Proportional text uses pinned Inter Variable glyph outlines.
 Editor cells and native monospace spans use pinned DejaVu Sans Mono glyph outlines.
 
 Container constructors take one `List[View]` for their children.

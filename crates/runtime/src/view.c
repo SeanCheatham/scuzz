@@ -3058,15 +3058,21 @@ SzView *sz_view_image(SzImage *image, const char *label) {
   return v;
 }
 
-SzView *sz_view_icon(char glyph, uint32_t argb) {
+SzView *sz_view_icon(int glyph, uint32_t argb) {
   SzView *v = view_new(SZ_VIEW_ICON);
+  const char *named;
   char label[2];
   v->glyph = glyph ? glyph : '*';
   v->fg_argb = argb ? argb : 0xFF1A1A1Au;
   v->a11y_role = SZ_A11Y_ICON;
-  label[0] = v->glyph;
-  label[1] = '\0';
-  v->a11y_label = sz_strdup(label);
+  named = sz_icon_label(v->glyph);
+  if (named)
+    v->a11y_label = sz_strdup(named);
+  else {
+    label[0] = (char)(v->glyph > 0 && v->glyph < 128 ? v->glyph : '*');
+    label[1] = '\0';
+    v->a11y_label = sz_strdup(label);
+  }
   return v;
 }
 
@@ -3080,7 +3086,7 @@ SzView *sz_view_link(const char *label, const char *route) {
   return v;
 }
 
-SzView *sz_view_nav_tile(char glyph, const char *title, const char *route) {
+SzView *sz_view_nav_tile(int glyph, const char *title, const char *route) {
   SzView *v = view_new(SZ_VIEW_NAV_TILE);
   v->glyph = glyph ? glyph : '*';
   v->text = sz_strdup(title ? title : "");
@@ -4195,6 +4201,18 @@ static const SzTheme *scope_theme(const SzView *v, const SzTheme *theme, SzTheme
 
 static float text_line_h(const SzTheme *theme, float font_px) {
   return font_px + scale_px(theme, theme->line_gap);
+}
+
+/* Place the baseline so the cap-height box sits on the optical center. */
+static float text_baseline(float y, float h, float font_px) {
+  float ascent = font_px, descent = 0.f;
+  sk_font_metrics(font_px, 0, &ascent, &descent);
+  return y + (h + ascent - descent) * 0.5f;
+}
+
+static float theme_radius(const SzTheme *theme) {
+  float radius = theme && theme->radius > 0.f ? theme->radius : 8.f;
+  return scale_px(theme, radius);
 }
 
 static float plain_text_metrics(const char *text, const SzTheme *theme, float font, float *baseline) {
@@ -6754,6 +6772,44 @@ static void paint_string(SkCanvas *c, const char *s, float x, float y,
   sk_paint_delete(p);
 }
 
+static void paint_round_fill(SkCanvas *c, SzRect f, float radius, uint32_t fill,
+                             uint32_t border, const SzTheme *theme) {
+  float stroke = fmaxf(1.f, theme_px_scale(theme));
+  if (fill)
+    paint_rrect(c, f.x, f.y, f.w, f.h, radius, fill);
+  if (border) {
+    SkPaint *p = sk_paint_new();
+    if (!p)
+      return;
+    sk_paint_set_color(p, sk_color_argb(apply_paint_alpha(border)));
+    sk_canvas_save(c);
+    if (g_clip_on)
+      sk_canvas_clip_rect(c, g_clip.x, g_clip.y, g_clip.w, g_clip.h);
+    sk_canvas_stroke_rrect(c, f.x, f.y, f.w, f.h, radius, stroke, p);
+    sk_canvas_restore(c);
+    sk_paint_delete(p);
+  }
+}
+
+static void paint_icon_in(SkCanvas *c, int glyph, SzRect box, uint32_t argb) {
+  float size = fminf(box.w, box.h);
+  if (sz_icon_known(glyph)) {
+    sz_icon_paint(c, glyph, box.x + (box.w - size) * 0.5f,
+                  box.y + (box.h - size) * 0.5f, size, apply_paint_alpha(argb));
+    return;
+  }
+  if (glyph > 0 && glyph < 128) {
+    char g[2] = {(char)glyph, '\0'};
+    paint_string(c, g, box.x, text_baseline(box.y, box.h, size), argb, size);
+  }
+}
+
+static int label_icon_glyph(const char *label) {
+  if (!label || !label[0] || label[1])
+    return 0;
+  return sz_icon_known((unsigned char)label[0]) ? (unsigned char)label[0] : 0;
+}
+
 typedef struct TextInterval { float left, right; } TextInterval;
 
 static int compare_text_intervals(const void *a, const void *b) {
@@ -7417,17 +7473,17 @@ static void paint_node(SzView *v, SkCanvas *c, const SzTheme *theme) {
   }
   case SZ_VIEW_SELECT: {
     SzRect frame = v->frame;
-    paint_rect(c, frame.x, frame.y, frame.w, frame.h, theme->surface);
-    paint_border(c, frame, (int)fmaxf(1.f, theme_px_scale(theme)), theme->border);
+    paint_round_fill(c, frame, theme_radius(theme), theme->surface, theme->border, theme);
     const char *value = sz_view_select_text(v);
     uint32_t color = v->interactive ? theme->foreground : theme->muted;
     paint_select_label(c, value[0] ? value : v->a11y_label, frame, theme->control_h * .5f, theme, color);
-    float size = scale_px(theme, 4.f);
-    float cx = frame.x + frame.w - theme->pad - size;
-    float cy = frame.y + frame.h * .5f;
-    for (int j = 0; j < 4; j++) {
-      float step = scale_px(theme, (float)j);
-      paint_rect(c, cx - size + step, cy - size * .5f + step, size * 2.f - step * 2.f, theme_px_scale(theme), color);
+    {
+      SzRect chevron;
+      chevron.w = theme->font_px;
+      chevron.h = theme->font_px;
+      chevron.x = frame.x + frame.w - theme->pad - chevron.w;
+      chevron.y = frame.y + (frame.h - chevron.h) * 0.5f;
+      paint_icon_in(c, 'v', chevron, color);
     }
 #ifdef __EMSCRIPTEN__
     if (!excluded) {
@@ -7442,20 +7498,12 @@ static void paint_node(SzView *v, SkCanvas *c, const SzTheme *theme) {
   }
   case SZ_VIEW_BUTTON: {
     SzRect face = v->frame;
-    float offset = scale_px(theme, 3.f);
-    if (offset > face.w * 0.25f)
-      offset = face.w * 0.25f;
-    if (offset > face.h * 0.25f)
-      offset = face.h * 0.25f;
+    float offset = scale_px(theme, 1.f);
+    float radius = theme_radius(theme);
     resolve_text(v, buf, sizeof buf);
     if (text_width(buf, theme->font_px) > v->frame.w - theme->pad * 2.f)
       ellipsize_to_width(buf, sizeof buf, v->frame.w - theme->pad * 2.f,
                         theme->font_px);
-    /* The shadow stays inside the control bounds. */
-    paint_rect(c, face.x + offset, face.y + offset,
-               face.w - offset, face.h - offset, theme->border);
-    face.w -= offset;
-    face.h -= offset;
     {
       float shift = 0.f;
       if (v->pressed)
@@ -7468,13 +7516,13 @@ static void paint_node(SzView *v, SkCanvas *c, const SzTheme *theme) {
       face.x += shift;
       face.y += shift;
     }
-    paint_rect(c, face.x, face.y, face.w, face.h, theme->primary);
-    paint_border(c, face, (int)(scale_px(theme, 1.f) + 0.5f),
-                 v->motion == SZ_MOTION_PRESS && v->motion_left > 0
-                     ? theme->accent
-                     : theme->border);
+    paint_round_fill(c, face, radius, theme->primary,
+                     v->motion == SZ_MOTION_PRESS && v->motion_left > 0
+                         ? theme->accent
+                         : theme->border,
+                     theme);
     tx = face.x + theme->pad;
-    ty = face.y + (face.h + theme->font_px) * 0.5f;
+    ty = text_baseline(face.y, face.h, theme->font_px);
     paint_string(c, buf, tx, ty, theme->on_primary, theme->font_px);
     break;
   }
@@ -7484,10 +7532,10 @@ static void paint_node(SzView *v, SkCanvas *c, const SzTheme *theme) {
     if (text_width(buf, theme->font_px) > v->frame.w - theme->pad * 2.f)
       ellipsize_to_width(buf, sizeof buf, v->frame.w - theme->pad * 2.f,
                         theme->font_px);
-    paint_rect(c, v->frame.x, v->frame.y, v->frame.w, v->frame.h, theme->surface);
-    paint_border(c, br, (int)(scale_px(theme, 1.f) + 0.5f), theme->border);
+    paint_round_fill(c, br, theme_radius(theme), theme->surface, theme->border,
+                     theme);
     tx = v->frame.x + theme->pad;
-    ty = v->frame.y + (v->frame.h + theme->font_px) * 0.5f;
+    ty = text_baseline(v->frame.y, v->frame.h, theme->font_px);
     paint_string(c, buf, tx, ty, theme->foreground, theme->font_px);
     break;
   }
@@ -7497,7 +7545,7 @@ static void paint_node(SzView *v, SkCanvas *c, const SzTheme *theme) {
       ellipsize_to_width(buf, sizeof buf, v->frame.w - theme->pad * 2.f,
                         theme->font_px);
     tx = v->frame.x + theme->pad;
-    ty = v->frame.y + (v->frame.h + theme->font_px) * 0.5f;
+    ty = text_baseline(v->frame.y, v->frame.h, theme->font_px);
     paint_string(c, buf, tx, ty, theme->foreground, theme->font_px);
     break;
   case SZ_VIEW_LINK: {
@@ -7508,7 +7556,7 @@ static void paint_node(SzView *v, SkCanvas *c, const SzTheme *theme) {
       ellipsize_to_width(buf, sizeof buf, v->frame.w - inset * 2.f,
                         theme->font_px);
     tx = v->frame.x + inset;
-    ty = v->frame.y + (v->frame.h + theme->font_px) * 0.5f;
+    ty = text_baseline(v->frame.y, v->frame.h, theme->font_px);
     paint_string(c, buf, tx, ty, theme->accent, theme->font_px);
     underline = text_width(buf, theme->font_px);
     paint_rect(c, tx, ty + scale_px(theme, 2.f), underline, scale_px(theme, 1.f),
@@ -7516,16 +7564,18 @@ static void paint_node(SzView *v, SkCanvas *c, const SzTheme *theme) {
     break;
   }
   case SZ_VIEW_NAV_TILE: {
-    char g[2] = {v->glyph, '\0'};
     SzRect br = v->frame;
+    SzRect mark;
     resolve_text(v, buf, sizeof buf);
-    paint_rect(c, v->frame.x, v->frame.y, v->frame.w, v->frame.h, theme->surface);
-    paint_border(c, br, (int)(scale_px(theme, 1.f) + 0.5f), theme->border);
-    paint_string(c, g, v->frame.x + theme->pad,
-                 v->frame.y + (v->frame.h + theme->font_px) * 0.5f, theme->accent,
-                 theme->font_px);
+    paint_round_fill(c, br, theme_radius(theme), theme->surface, theme->border,
+                     theme);
+    mark.x = v->frame.x + theme->pad;
+    mark.y = v->frame.y + (v->frame.h - theme->font_px) * 0.5f;
+    mark.w = theme->font_px;
+    mark.h = theme->font_px;
+    paint_icon_in(c, v->glyph, mark, theme->accent);
     tx = v->frame.x + theme->pad + theme->font_px + layout_gap(theme);
-    ty = v->frame.y + (v->frame.h + theme->font_px) * 0.5f;
+    ty = text_baseline(v->frame.y, v->frame.h, theme->font_px);
     if (text_width(buf, theme->font_px) > v->frame.w - (tx - v->frame.x) - theme->pad)
       ellipsize_to_width(buf, sizeof buf,
                         v->frame.w - (tx - v->frame.x) - theme->pad, theme->font_px);
@@ -7534,12 +7584,17 @@ static void paint_node(SzView *v, SkCanvas *c, const SzTheme *theme) {
   }
   case SZ_VIEW_ICON_BUTTON: {
     SzRect br = v->frame;
+    int glyph;
     resolve_text(v, buf, sizeof buf);
-    paint_rect(c, v->frame.x, v->frame.y, v->frame.w, v->frame.h, theme->surface);
-    paint_border(c, br, (int)(scale_px(theme, 1.f) + 0.5f), theme->border);
-    paint_string(c, buf, v->frame.x + (v->frame.w - text_width(buf, theme->font_px)) * 0.5f,
-                 v->frame.y + (v->frame.h + theme->font_px) * 0.5f,
-                 theme->foreground, theme->font_px);
+    paint_round_fill(c, br, theme_radius(theme), theme->surface, theme->border,
+                     theme);
+    glyph = label_icon_glyph(buf);
+    if (glyph)
+      paint_icon_in(c, glyph, v->frame, theme->foreground);
+    else
+      paint_string(c, buf, v->frame.x + (v->frame.w - text_width(buf, theme->font_px)) * 0.5f,
+                   text_baseline(v->frame.y, v->frame.h, theme->font_px),
+                   theme->foreground, theme->font_px);
     break;
   }
   case SZ_VIEW_FAB: {
@@ -7555,10 +7610,16 @@ static void paint_node(SzView *v, SkCanvas *c, const SzTheme *theme) {
     g_radius_on = prev_on;
     g_radius = prev_r;
     g_radius_rect = prev_rect;
-    paint_string(c, buf,
-                 v->frame.x + (v->frame.w - text_width(buf, theme->font_px)) * 0.5f,
-                 v->frame.y + (v->frame.h + theme->font_px) * 0.5f,
-                 theme->on_primary, theme->font_px);
+    {
+      int glyph = label_icon_glyph(buf);
+      if (glyph)
+        paint_icon_in(c, glyph, v->frame, theme->on_primary);
+      else
+        paint_string(c, buf,
+                     v->frame.x + (v->frame.w - text_width(buf, theme->font_px)) * 0.5f,
+                     text_baseline(v->frame.y, v->frame.h, theme->font_px),
+                     theme->on_primary, theme->font_px);
+    }
     break;
   }
   case SZ_VIEW_VERTICAL_DIVIDER: {
@@ -7596,7 +7657,7 @@ static void paint_node(SzView *v, SkCanvas *c, const SzTheme *theme) {
     if (text_width(buf, theme->font_px) > label_w)
       ellipsize_to_width(buf, sizeof buf, label_w, theme->font_px);
     paint_string(c, buf, bx + box + gap,
-                 v->frame.y + (v->frame.h + theme->font_px) * 0.5f,
+                 text_baseline(v->frame.y, v->frame.h, theme->font_px),
                  theme->foreground, theme->font_px);
     break;
   }
@@ -7622,7 +7683,7 @@ static void paint_node(SzView *v, SkCanvas *c, const SzTheme *theme) {
     if (text_width(buf, theme->font_px) > label_w)
       ellipsize_to_width(buf, sizeof buf, label_w, theme->font_px);
     paint_string(c, buf, bx + tw + gap,
-                 v->frame.y + (v->frame.h + theme->font_px) * 0.5f,
+                 text_baseline(v->frame.y, v->frame.h, theme->font_px),
                  theme->foreground, theme->font_px);
     break;
   }
@@ -7634,7 +7695,7 @@ static void paint_node(SzView *v, SkCanvas *c, const SzTheme *theme) {
       ellipsize_to_width(buf, sizeof buf, v->frame.w - 2.f * theme->pad, theme->font_px);
     paint_selection_tab(c, br, on, theme);
     paint_string(c, buf, v->frame.x + theme->pad,
-                 v->frame.y + (v->frame.h + theme->font_px) * 0.5f,
+                 text_baseline(v->frame.y, v->frame.h, theme->font_px),
                  on ? theme->on_primary : theme->foreground, theme->font_px);
     break;
   }
@@ -7646,7 +7707,7 @@ static void paint_node(SzView *v, SkCanvas *c, const SzTheme *theme) {
       ellipsize_to_width(buf, sizeof buf, v->frame.w - 2.f * theme->pad, theme->font_px);
     paint_selection_tab(c, br, on, theme);
     paint_string(c, buf, v->frame.x + theme->pad,
-                 v->frame.y + (v->frame.h + theme->font_px) * 0.5f,
+                 text_baseline(v->frame.y, v->frame.h, theme->font_px),
                  on ? theme->on_primary : theme->foreground, theme->font_px);
     break;
   }
@@ -7658,7 +7719,7 @@ static void paint_node(SzView *v, SkCanvas *c, const SzTheme *theme) {
     paint_rect(c, v->frame.x, v->frame.y, v->frame.w, v->frame.h, theme->surface);
     paint_border(c, br, (int)(scale_px(theme, 2.f) + 0.5f), theme->border);
     paint_string(c, buf, v->frame.x + theme->pad,
-                 v->frame.y + (v->frame.h + theme->font_px) * 0.5f,
+                 text_baseline(v->frame.y, v->frame.h, theme->font_px),
                  theme->foreground, theme->font_px);
     break;
   }
@@ -7689,7 +7750,7 @@ static void paint_node(SzView *v, SkCanvas *c, const SzTheme *theme) {
     else
       paint_border(c, mark, (int)(scale_px(theme, 2.f) + 0.5f), theme->border);
     paint_string(c, buf, bx + box + gap,
-                 v->frame.y + (v->frame.h + theme->font_px) * 0.5f,
+                 text_baseline(v->frame.y, v->frame.h, theme->font_px),
                  on ? theme->on_primary : theme->foreground, theme->font_px);
     break;
   }
@@ -7708,7 +7769,7 @@ static void paint_node(SzView *v, SkCanvas *c, const SzTheme *theme) {
       ellipsize_to_width(buf, sizeof buf, v->frame.w - 2.f * theme->pad - box - layout_gap(theme), theme->font_px);
     paint_selection_tab(c, br, on, theme);
     paint_string(c, buf, v->frame.x + theme->pad,
-                 v->frame.y + (v->frame.h + theme->font_px) * 0.5f,
+                 text_baseline(v->frame.y, v->frame.h, theme->font_px),
                  on ? theme->on_primary : theme->foreground, theme->font_px);
     bx = v->frame.x + v->frame.w - theme->pad - box;
     by = v->frame.y + (v->frame.h - box) * 0.5f;
@@ -7729,7 +7790,7 @@ static void paint_node(SzView *v, SkCanvas *c, const SzTheme *theme) {
       ellipsize_to_width(buf, sizeof buf, label_w, theme->font_px);
     paint_rect(c, v->frame.x, v->frame.y, v->frame.w, v->frame.h, theme->surface);
     paint_string(c, buf, v->frame.x + theme->pad,
-                 v->frame.y + (v->frame.h + theme->font_px) * 0.5f,
+                 text_baseline(v->frame.y, v->frame.h, theme->font_px),
                  theme->foreground, theme->font_px);
     for (i = 0; i < v->child_count; i++)
       paint_node(v->children[i], c, theme);
@@ -7760,7 +7821,7 @@ static void paint_node(SzView *v, SkCanvas *c, const SzTheme *theme) {
     if (text_width(buf, theme->font_px) > label_w)
       ellipsize_to_width(buf, sizeof buf, label_w, theme->font_px);
     paint_string(c, buf, bx + box + gap,
-                 v->frame.y + (v->frame.h + theme->font_px) * 0.5f,
+                 text_baseline(v->frame.y, v->frame.h, theme->font_px),
                  theme->foreground, theme->font_px);
     break;
   }
@@ -7787,7 +7848,7 @@ static void paint_node(SzView *v, SkCanvas *c, const SzTheme *theme) {
       ellipsize_to_width(buf, sizeof buf, bx - v->frame.x - theme->pad - theme->gap,
                         theme->font_px);
     paint_string(c, buf, v->frame.x + theme->pad,
-                 v->frame.y + (v->frame.h + theme->font_px) * 0.5f,
+                 text_baseline(v->frame.y, v->frame.h, theme->font_px),
                  theme->foreground, theme->font_px);
     break;
   }
@@ -7816,7 +7877,7 @@ static void paint_node(SzView *v, SkCanvas *c, const SzTheme *theme) {
     if (text_width(buf, theme->font_px) > label_w)
       ellipsize_to_width(buf, sizeof buf, label_w, theme->font_px);
     paint_string(c, buf, bx + box + gap,
-                 v->frame.y + (v->frame.h + theme->font_px) * 0.5f,
+                 text_baseline(v->frame.y, v->frame.h, theme->font_px),
                  theme->foreground, theme->font_px);
     break;
   }
@@ -7843,20 +7904,20 @@ static void paint_node(SzView *v, SkCanvas *c, const SzTheme *theme) {
     if (text_width(buf, theme->font_px) > available)
       ellipsize_to_width(buf, sizeof buf, available, theme->font_px);
     paint_string(c, buf, ticket.x + (ticket.w - text_width(buf, theme->font_px)) * 0.5f,
-                 ticket.y + (ticket.h + theme->font_px) * 0.5f,
+                 text_baseline(ticket.y, ticket.h, theme->font_px),
                  theme->on_primary, theme->font_px);
     break;
   }
   case SZ_VIEW_CARD: {
     SzRect br;
-    paint_rect(c, v->frame.x, v->frame.y, v->frame.w, v->frame.h, theme->surface);
-    for (i = 0; i < v->child_count; i++)
-      paint_node(v->children[i], c, theme);
     br.x = v->frame.x;
     br.y = v->frame.y;
     br.w = v->frame.w;
     br.h = v->frame.h;
-    paint_border(c, br, (int)(scale_px(theme, 1.f) + 0.5f), theme->border);
+    paint_round_fill(c, br, theme_radius(theme), theme->surface, 0, theme);
+    for (i = 0; i < v->child_count; i++)
+      paint_node(v->children[i], c, theme);
+    paint_round_fill(c, br, theme_radius(theme), 0, theme->border, theme);
     break;
   }
   case SZ_VIEW_DIVIDER: {
@@ -7873,21 +7934,23 @@ static void paint_node(SzView *v, SkCanvas *c, const SzTheme *theme) {
   case SZ_VIEW_EXPANSION_TILE: {
     int on = v->sig_int && sz_signal_int_get(v->sig_int) != 0;
     float hh = theme->control_h;
-    char mark[2];
     resolve_text(v, buf, sizeof buf);
-    float mark_w = text_width(">", theme->font_px);
+    float mark_w = theme->font_px;
     float label_w = v->frame.w - 2.f * theme->pad - mark_w - layout_gap(theme);
     if (text_width(buf, theme->font_px) > label_w)
       ellipsize_to_width(buf, sizeof buf, label_w, theme->font_px);
     paint_rect(c, v->frame.x, v->frame.y, v->frame.w, hh, theme->surface);
     paint_string(c, buf, v->frame.x + theme->pad,
-                 v->frame.y + (hh + theme->font_px) * 0.5f, theme->foreground,
+                 text_baseline(v->frame.y, hh, theme->font_px), theme->foreground,
                  theme->font_px);
-    mark[0] = on ? 'v' : '>';
-    mark[1] = '\0';
-    paint_string(c, mark, v->frame.x + v->frame.w - theme->pad - mark_w,
-                 v->frame.y + (hh + theme->font_px) * 0.5f, theme->muted,
-                 theme->font_px);
+    {
+      SzRect chevron;
+      chevron.w = theme->font_px;
+      chevron.h = theme->font_px;
+      chevron.x = v->frame.x + v->frame.w - theme->pad - chevron.w;
+      chevron.y = v->frame.y + (hh - chevron.h) * 0.5f;
+      paint_icon_in(c, on ? 'v' : '>', chevron, theme->muted);
+    }
 #ifdef __EMSCRIPTEN__
     if (!excluded && !on && v->child_count > 0) {
       sz_web_group_begin(v->children[0], SZ_A11Y_REGION, sz_view_a11y_label(v), v, 1, 0, 0, 0, 0);
@@ -7921,7 +7984,7 @@ static void paint_node(SzView *v, SkCanvas *c, const SzTheme *theme) {
     if (text_width(buf, theme->font_px) > label_w)
       ellipsize_to_width(buf, sizeof buf, label_w, theme->font_px);
     paint_string(c, buf, bx + box + gap,
-                 v->frame.y + (v->frame.h + theme->font_px) * 0.5f,
+                 text_baseline(v->frame.y, v->frame.h, theme->font_px),
                  theme->foreground, theme->font_px);
     break;
   }
@@ -7987,7 +8050,7 @@ static void paint_node(SzView *v, SkCanvas *c, const SzTheme *theme) {
     g_radius_rect = prev_rect;
     paint_string(c, buf,
                  v->frame.x + (v->frame.w - text_width(buf, theme->font_px)) * 0.5f,
-                 v->frame.y + (v->frame.h + theme->font_px) * 0.5f,
+                 text_baseline(v->frame.y, v->frame.h, theme->font_px),
                  theme->on_primary, theme->font_px);
     break;
   }
@@ -8000,15 +8063,14 @@ static void paint_node(SzView *v, SkCanvas *c, const SzTheme *theme) {
     g_clip_on = 1;
     sk_canvas_save(c);
     sk_canvas_clip_rect(c, v->frame.x, v->frame.y, v->frame.w, v->frame.h);
-    paint_rect(c, v->frame.x, v->frame.y, v->frame.w, v->frame.h, theme->surface);
-    paint_border(c, v->frame, (int)(scale_px(theme, v->focused ? 2.f : 1.f) + .5f),
-      v->focused ? theme->foreground : theme->border);
+    paint_round_fill(c, v->frame, theme_radius(theme), theme->surface,
+      v->focused ? theme->foreground : theme->border, theme);
     int caret, pre_start, pre_end;
     char *display = field_display(v, &caret, &pre_start, &pre_end);
     int length = (int)strlen(display);
     float *positions = text_positions(display, length, theme->font_px);
     float base_x = v->frame.x + scale_px(theme, k_text_field_inset);
-    float base_y = v->frame.y + (v->frame.h + theme->font_px) * .5f;
+    float base_y = text_baseline(v->frame.y, v->frame.h, theme->font_px);
     float height = fmaxf(1.f, fminf(theme->font_px, v->frame.h - scale_px(theme, 4.f)));
     if (pre_start == pre_end && field_has_sel(v)) {
       int a, b;
@@ -8185,12 +8247,9 @@ static void paint_node(SzView *v, SkCanvas *c, const SzTheme *theme) {
     g_clip_on = prev_on;
     break;
   }
-  case SZ_VIEW_ICON: {
-    char g[2] = {v->glyph, '\0'};
-    paint_string(c, g, v->frame.x + 2.f, v->frame.y + theme->font_px + 2.f,
-                 v->fg_argb, theme->font_px);
+  case SZ_VIEW_ICON:
+    paint_icon_in(c, v->glyph, v->frame, v->fg_argb);
     break;
-  }
   case SZ_VIEW_THEME:
     paint_rect(c, v->frame.x, v->frame.y, v->frame.w, v->frame.h, theme->background);
     for (i = 0; i < v->child_count; i++) paint_node(v->children[i], c, theme);
@@ -8448,10 +8507,16 @@ static void paint_node(SzView *v, SkCanvas *c, const SzTheme *theme) {
         if (!view_is_shown(a) || !view_is_shown(b))
           continue;
         mid = (a->frame.x + a->frame.w + b->frame.x) * 0.5f;
-        ay = a->frame.y + (a->frame.h + theme->font_px) * 0.5f;
-        by = b->frame.y + (b->frame.h + theme->font_px) * 0.5f;
-        paint_string(c, ">", mid - text_width(">", theme->font_px) * 0.5f,
-                     (ay + by) * 0.5f, theme->muted, theme->font_px);
+        ay = text_baseline(a->frame.y, a->frame.h, theme->font_px);
+        by = text_baseline(b->frame.y, b->frame.h, theme->font_px);
+        {
+          SzRect chevron;
+          chevron.w = theme->font_px;
+          chevron.h = theme->font_px;
+          chevron.x = mid - chevron.w * 0.5f;
+          chevron.y = (ay + by) * 0.5f - chevron.h * 0.5f;
+          paint_icon_in(c, '>', chevron, theme->muted);
+        }
       }
     }
     break;
@@ -8571,7 +8636,7 @@ static void paint_select_label(SkCanvas *canvas, const char *text, SzRect frame,
   if (width <= 0.f) return;
   sk_canvas_save(canvas);
   sk_canvas_clip_rect(canvas, frame.x + pad, frame.y, width, frame.h);
-  float baseline = frame.y + (frame.h - theme->font_px) * .5f + theme->font_px - scale_px(theme, 2.f);
+  float baseline = text_baseline(frame.y, frame.h, theme->font_px);
   paint_string(canvas, text, frame.x + pad, baseline, color, theme->font_px);
   sk_canvas_restore(canvas);
 }

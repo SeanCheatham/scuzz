@@ -584,7 +584,7 @@ SzView *sz_lang_view_overlay(SzSignalInt *open, SzString *label, SzView *child) 
 }
 
 SzView *sz_lang_view_icon(int64_t glyph, int64_t argb) {
-  SzView *view = sz_view_icon((char)glyph, (uint32_t)argb);
+  SzView *view = sz_view_icon((int)glyph, (uint32_t)argb);
   sz_view_set_graph_n(view, "View.icon", 0, 2, sz_view_graph_i64(glyph),
                       sz_view_graph_i64(argb));
   return view;
@@ -606,7 +606,7 @@ SzView *sz_lang_view_link(SzString *label, SzString *route) {
 }
 
 SzView *sz_lang_view_nav_tile(int64_t glyph, SzString *title, SzString *route) {
-  SzView *view = sz_view_nav_tile((char)glyph, title ? sz_string_cstr(title) : "",
+  SzView *view = sz_view_nav_tile((int)glyph, title ? sz_string_cstr(title) : "",
                                   route ? sz_string_cstr(route) : "");
   sz_view_set_graph_n(view, "View.navTile", 0, 3, sz_view_graph_i64(glyph),
                       sz_view_graph_string(title), sz_view_graph_string(route));
