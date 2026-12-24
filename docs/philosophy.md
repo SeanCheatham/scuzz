@@ -131,6 +131,8 @@ The user can enter the Kimi API key in Settings.
 The Settings key takes precedence over `KIMI_API_KEY`.
 When Settings is empty, Kimi reads `KIMI_API_KEY` from the process environment.
 Scuzz does not save either value or include it in UI dumps.
+Scuzz saves the selected chat provider in workspace Store key `os.provider` when the user leaves Settings.
+Local is the default when Store has no provider value.
 The session does not download model weights by itself.
 When the weights are cached, the session installs the pinned inference program if it is missing.
 Local tool generation writes one `src/Main.scuzz` file through the shared local inference owner.
@@ -147,6 +149,8 @@ The starter habit tracker loads and saves habits through Store.
 The current request and raw model reply live under `build/os/generation/`.
 Scuzz resolves the CLI through `SCUZZ`, then `SCUZZ_HOME/bin/scuzz`, then `scuzz` on PATH.
 It checks the candidate and runs it on Headless before enabling Open.
+It also runs a finite Headless interaction script that types into the first field and taps buttons.
+It restores candidate Store data after that script and reloads the candidate on Headless.
 Open uses Desktop.
 Close, replacement, and session exit stop the owned tool process.
 Local chat and local tool generation share one local inference process.

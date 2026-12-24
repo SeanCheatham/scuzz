@@ -96,6 +96,12 @@ def homePrefix(home: String): String =
 def toolCmd(home: String, dir: String, exe: String, args: String): String =
   Str.concat("cd ", Str.concat(quote(dir), Str.concat(" && ", Str.concat(childEnv(), Str.concat(homePrefix(home), Str.concat(quote(exe), args))))))
 
+def smokeJson(): String =
+  "{\"v\":1,\"kind\":\"inject\",\"events\":[{\"op\":\"type\",\"i\":0,\"value\":\"2\"},{\"op\":\"tap\",\"i\":0},{\"op\":\"type\",\"i\":0,\"value\":\"abc\"},{\"op\":\"tap\",\"i\":0},{\"op\":\"pump\",\"k\":2}]}"
+
+def restoreStoreFile(path: String, hadStore: Bool, prior: String): IO[Unit] =
+  if (hadStore) Fs.write(path, prior) else Fs.delete(path).handleErrorWith(_ => IO.pure(()))
+
 def runGate(exe: String, dir: String): IO[Unit] =
   for {
     checked <- IO.timeout(120000, Sys.exec(Str.concat(quote(exe), Str.concat(" check ", quote(dir)))))
@@ -103,6 +109,16 @@ def runGate(exe: String, dir: String): IO[Unit] =
     home <- crateHome()
     painted <- IO.timeout(120000, Sys.exec(toolCmd(home, dir, exe, " run --target headless --exec '' .")))
     _ <- if (painted._1 == 0) IO.pure(()) else IO.fail(commandError("generated tool failed its finite Headless run", painted))
+    storePath = Fs.join(Fs.join(dir, ".scuzz"), "store.json")
+    storeHit <- Fs.exists(storePath)
+    hadStore = storeHit != 0
+    prior <- if (hadStore) Fs.read(storePath).handleErrorWith(_ => IO.pure("")) else IO.pure("")
+    smokeArg = Str.concat(" run --target headless --exec ", Str.concat(quote(smokeJson()), " ."))
+    smoked <- IO.timeout(120000, Sys.exec(toolCmd(home, dir, exe, smokeArg)))
+    _ <- restoreStoreFile(storePath, hadStore, prior)
+    _ <- if (smoked._1 == 0) IO.pure(()) else IO.fail(commandError("generated tool failed its Headless interaction smoke run", smoked))
+    reloaded <- IO.timeout(120000, Sys.exec(toolCmd(home, dir, exe, " run --target headless --exec '' .")))
+    _ <- if (reloaded._1 == 0) IO.pure(()) else IO.fail(commandError("generated tool failed its Headless reload after smoke", reloaded))
   } yield ()
 
 def toolsRoot(): String =

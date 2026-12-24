@@ -55,6 +55,12 @@ A second chat message changed the job to kilometers-to-miles with factor 0.62137
 Create tool with an empty field passed the gates on the first candidate and used 0.621371.
 Accept and a new Headless session restored that tool.
 No UI dump contained the API key.
+The tool gate also runs a Headless interaction script that types and taps buttons, restores Store data, and reloads on Headless.
+The local tool proof and all three suite tools passed that gate.
+Three Headless sessions also checked provider memory.
+Selecting Kimi and leaving Settings wrote only `os.provider` to workspace Store.
+A new session started on Kimi without persisting the API key.
+Switching back to Local also persisted and restored Local.
 The OS application runs on a host.
 It is not a machine bootloader.
 

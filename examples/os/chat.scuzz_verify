@@ -246,6 +246,15 @@ oracle toolRequestConversationFallback(): Bool =
 oracle toolJobAddsContext(): Bool =
   Tool.toolJob("make it", "") == "make it" && Str.contains(Tool.toolJob("make it", "you: a counter"), "you: a counter") && Str.contains(Tool.toolJob("make it", "you: a counter"), "Tool job from the user:")
 
+oracle toolSmokeJsonParses(): Bool =
+  Json.parse(Tool.smokeJson()) match {
+    case Result.Ok(j) => List.len(Json.arr(headJson(Json.get(j, "events")))) == 5
+    case Result.Err(_) => false
+  }
+
+oracle providerStoreRoundTrip(): Bool =
+  Main.providerIndex(Main.providerStored(1)) == 1 && Main.providerIndex(Main.providerStored(0)) == 0 && Main.providerIndex("bad") == 0 && Main.providerStored(1) == "1"
+
 oracle toolStarterChecks(): Bool =
   Tool.sourceOk(Tool.starter())
 
