@@ -33,7 +33,7 @@ A live session restores every saved tool from `.scuzz/os/tools.json` with its St
 CI checks `examples/repair` and `examples/os`, runs the OS chat on Headless, proves tool restore, and replays the OS corpus.
 
 **Current measurements and limits.**
-OS fuzz with the compiled engine passes 67 required claims with 16 of 16 triggers fired. The `tyck` corpus replay passes 39 of 39 required claims. The full CI `ui` slice passed with the checkout CLI on macOS ARM64.
+OS fuzz with the compiled engine passes 67 required claims with 16 of 16 triggers fired. With the checkout CLI on macOS ARM64, the full CI `hello`, `ui`, `tyck`, `tyck-replay`, and `codegen-replay` slices all pass, including exact evaluator and native timeline and claim parity checks.
 The local 3-case tool suite (`SCUZZ_OS_KIMI_PROOF=local`) passes 3 of 3 in 4m 25s (counter 83.2 s, reading list 100.8 s, slider volume 58.6 s). This is one finite run on one host.
 The local model runs with a 4096-token context, about 3072 prompt tokens, and a 1024-token output cap. Wide or multi-statement source can exceed the output cap, and a multi-attempt local repair can take several minutes per attempt on CPU.
 Unseeded `scripts/os_kimi_session.py` passes end to end on macOS ARM64 for Kimi (35.9 s to 105.8 s total on simple domains) and Local (237.3 s total, one local repair). It checks chat proposal, `Use for tool`, candidate gates, source preview, Desktop Open and Close, Accept provenance, and session 2 restore.
