@@ -290,6 +290,13 @@ def checkboxExample(): String =
 def controlsExample(): String =
   "def controlsView(checked: Signal[Int], volume: Signal[Int], choice: Signal[Int], options: Signal[List[String]], notes: Signal[String]): View =\n  View.column([View.checkbox(checked, \"Done\"), View.switch(checked, \"Enabled\"), View.slider(volume, \"Volume\", 0, 100, 5), View.segmented(choice, \"Mode\", [\"List\", \"Grid\"]), View.select(choice, \"Category\", options), View.editor(notes), View.divider(), View.scroll(View.text(\"More\"))])\n"
 
+def floatStoreExample(): String =
+  "def calcHalf(raw: String): String =\n  Float.parse(Str.trim(raw)) match {\n    case Result.Ok(v) => Float.format(v / 2.0, 2)\n    case Result.Err(_) => \"Enter a number\"\n  }\n\ndef runCalc(draft: Signal[String], result: Signal[String]): IO[Unit] =\n  for {\n    raw = Str.trim(Signal.get(draft))\n    _ <- Store.set(\"input\", raw)\n  } yield Signal.set(result, calcHalf(raw))\n\ndef calcView(draft: Signal[String], result: Signal[String]): View =\n  View.column([View.textField(draft, \"Amount\"), View.button(\"Split in 2\", _ => runCalc(draft, result)), View.bindText(result)])\n\n@main def main: IO[Unit] =\n  for {\n    saved <- Store.get(\"input\")\n    draft = Signal.make(saved)\n    result = Signal.make(if (saved == \"\") \"\" else calcHalf(saved))\n    _ <- Ui.run(_ => calcView(draft, result))\n  } yield ()\n"
+
+def floatStoreBlock(): String =
+  Str.concat("""Result persistence rule: when a tool saves a value to Store so its computed result survives restart, compute the label in ONE pure helper function and call that same helper both in the button handler after Store.set and to initialize the result Signal from Store.get at startup. Never initialize a saved result label to a fixed empty string while restoring only the input. Checked Float parse and Store label reference:
+""", floatStoreExample())
+
 def checkboxBlock(): String =
   Str.concat(checkboxFacts(), Str.concat("""
 """, checkboxExample()))
@@ -305,7 +312,7 @@ Search filter and pure for reference:
 Never use JavaScript IIFE (() => ...) or (() => { ... }). Never write { } as an expression block. A lambda body is one expression, never { ... }. Multiple pure bindings go in a function-body for block with = and yield value, like searchFilterExample."""))
     widgetRules = """More exact widget kits: a lambda takes ONE parameter, never (a, b) =>. List.filter and View.each pass only the item, not an index; remove by value with List.filter(items, item => item != target). View.checkbox(checked, label) and View.switch(on, label) take Signal[Int] (1 is on, 0 is off), never Signal[Bool]. View.slider(value, label, min, max, step) takes Signal[Int] value and positive Int step. View.segmented(selected, label, choices) takes Signal[Int] selected index and List[String] choices. View.select(selected, label, optionsSignal) takes Signal[Int] selected index and Signal[List[String]] options (exactly 3 arguments). View.editor(textSignal) edits a Signal[String]. View.divider() takes no arguments and View.scroll(child) wraps one child. Never use View.spacer, View.label, or a Time module. For a local date string use Clock.realTime() (IO[Int] milliseconds, bind with <-) and Clock.formatDate(ms) (pure String, bind with =). Checked reference:
 """
-    widgetFacts = List.join([listKitFacts(), widgetRules, todayDateExample(), controlsExample(), checkboxBlock()], """
+    widgetFacts = List.join([listKitFacts(), widgetRules, todayDateExample(), controlsExample(), checkboxBlock(), floatStoreBlock()], """
 """)
   } yield Str.concat(Str.concat(base, extra), widgetFacts)
 

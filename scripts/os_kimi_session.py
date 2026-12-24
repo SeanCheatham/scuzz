@@ -244,6 +244,57 @@ def tap_label_by_index(runner: SessionRunner, label: str, wait: float = 1.5):
     runner.exec("tap", str(entry["i"]), wait=wait)
 
 
+def run_persist_input_check(root: Path, cli: Path, tool_dir: Path, spec: str):
+    if "=" not in spec:
+        raise ValueError("--persist-input-check expects VALUE=SUBSTR")
+    value, expect = spec.split("=", 1)
+    run_ops, tdir = make_headless_runner(root, cli, tool_dir)
+    store_p = tdir / ".scuzz/store.json"
+    had_store = store_p.exists()
+    prior_store = store_p.read_bytes() if had_store else None
+
+    def text_labels(d: dict) -> list[str]:
+        out: list[str] = []
+        def walk(ns):
+            for n in ns:
+                if n.get("role") == "text" and n.get("label"):
+                    out.append(n["label"])
+                walk(n.get("children", []))
+        walk(d.get("a11y", []))
+        return out
+
+    try:
+        init = run_ops([{"op": "pump", "k": 2}], "pic-init")
+        labels0 = text_labels(init)
+        fields = init.get("fields", [])
+        taps = init.get("taps", [])
+        assert fields and taps, f"needs field and taps: fields={len(fields)} taps={len(taps)}"
+        skip = ("reset", "clear", "close", "remove", "delete")
+        btn = next((t["i"] for t in taps if not any(x in t.get("label", "").lower() for x in skip)), taps[0]["i"])
+        fi = fields[0]["i"]
+        after = run_ops([
+            {"op": "select", "i": fi, "start": 0, "end": 99},
+            {"op": "type", "i": fi, "value": value},
+            {"op": "tap", "i": btn},
+            {"op": "pump", "k": 3},
+        ], "pic-after")
+        labels1 = text_labels(after)
+        j1 = "\n".join(labels1)
+        assert expect in j1, f"{expect!r} missing after input+taps: {labels1}"
+        assert labels1 != labels0, (labels0, labels1)
+        fresh = run_ops([{"op": "pump", "k": 3}], "pic-fresh")
+        labels2 = text_labels(fresh)
+        j2 = "\n".join(labels2)
+        assert expect in j2, f"{expect!r} missing after fresh process restart: {labels2}"
+        print(f"PERSIST_INPUT_CHECK_OK value={value!r} before={labels0} after={labels1} fresh={labels2}", flush=True)
+    finally:
+        if had_store and prior_store is not None:
+            store_p.parent.mkdir(parents=True, exist_ok=True)
+            store_p.write_bytes(prior_store)
+        elif store_p.exists():
+            store_p.unlink()
+
+
 def run_select_check(root: Path, cli: Path, tool_dir: Path):
     run_ops, tdir = make_headless_runner(root, cli, tool_dir)
     store_p = tdir / ".scuzz/store.json"
@@ -408,6 +459,7 @@ def main() -> int:
     ap.add_argument("--provider", choices=["kimi", "local"], default="kimi", help="chat and tool provider (default: kimi)")
     ap.add_argument("--select-check", action="store_true", help="Headless-check a View.select changes selected index via ArrowDown+Enter and stays responsive")
     ap.add_argument("--checkbox-check", action="store_true", help="Headless-check checkbox toggle changes label after action button and persists across restart")
+    ap.add_argument("--persist-input-check", default="", help="VALUE=SUBSTR: type VALUE into field 0, tap primary action on Headless, require SUBSTR in labels then also in a fresh process")
     ap.add_argument("--input-check", default="", help="VALUE=EXPECT: type VALUE into first field, tap primary button on Headless, expect EXPECT in labels")
     ap.add_argument("--revise-wish", default="", help="revise accepted tool via UI Revise tool button, accept, then Undo before session 2")
     ap.add_argument("--revise-input-check", default="", help="VALUE=EXPECT input check on accepted revision before Undo")
@@ -511,6 +563,9 @@ def main() -> int:
 
         if args.checkbox_check:
             run_checkbox_check(root, cli, Path(runner.sig("acceptedDir")))
+
+        if args.persist_input_check:
+            run_persist_input_check(root, cli, Path(runner.sig("acceptedDir")), args.persist_input_check)
 
         if args.input_check:
             run_input_check(root, cli, Path(runner.sig("acceptedDir")), args.input_check)
