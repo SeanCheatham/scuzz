@@ -111,6 +111,15 @@ Accept updated only Alpha source while keeping Alpha Store and leaving Beta sour
 A restored assistant bubble showed exactly one `Use for tool` button while the user bubble showed none.
 Tapping it filled the shared draft with the proposal and sent no chat message.
 Create tool then used Kimi to reach a gated stage 2 candidate, and Reject removed it with zero leaked directories or processes.
+Unseeded collaborative self-authoring sessions also passed end to end.
+`python3 scripts/os_kimi_session.py` runs a real chat wish to a live Kimi proposal on Headless OS.
+It uses `Use for tool`, creates a candidate with Kimi, inspects and hides source, opens and closes Desktop, accepts the tool, and starts a second session.
+The second session checks restored chat turns, provider, accepted source, and provenance.
+Two clean runs passed in 52.0 s and 100.1 s total with candidate gates at 25.1 s and 73.3 s.
+Another proposal also built and accepted a Glass Counter tool.
+The script restores workspace Store and catalog bytes and deletes created tool directories.
+No dump or file contained the API key.
+Driven sessions do not replace longer human usefulness evidence.
 The OS application runs on a host.
 It is not a machine bootloader.
 
