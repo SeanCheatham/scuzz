@@ -102,6 +102,11 @@ Kimi-revised counters also passed driven behavior checks on Headless.
 Two `+1` taps produced visible count label 2 and a Reset tap produced 0 in structural dumps.
 A Store-persisted counter showed label 3 after three taps and also showed label 3 in a fresh process with no taps.
 These finite checks cover two counter revisions only.
+Named revision targeting also passed simulation and live proofs.
+The session claim and pure oracle cover unique, ambiguous, and absent summary matches.
+In a live Kimi session with two saved tools, Beta was selected and the draft named Alpha.
+Revise tool switched selection to Alpha, used Alpha source and Store, and passed gates on the first candidate.
+Accept updated only Alpha source while keeping Alpha Store and leaving Beta source and Store untouched.
 The OS application runs on a host.
 It is not a machine bootloader.
 

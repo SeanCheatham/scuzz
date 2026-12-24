@@ -756,12 +756,24 @@ def finishCreate(session: Session, result: Result[String, Candidate], epochN: In
 }
   } yield ()
 
+def reviseTarget(saved: List[Saved], request: String): List[Saved] =
+  for {
+    q = Str.toLower(request)
+    matches = List.filter(saved, item => item.summary != "" && Str.contains(q, Str.toLower(item.summary)))
+  } yield if (List.len(matches) == 1) matches else []
+
+def applyReviseTarget(session: Session, target: List[Saved]): Unit =
+  if (List.isEmpty(target)) () else for {
+  _ = Property.sometimes("reviseTargeted")
+} yield rememberSaved(session, Signal.get(session.saved), List.at(target, 0))
+
 def create(session: Session, draft: Signal[String], revise: Bool): IO[Unit] =
   for {
     request = toolRequestFor(Str.trim(Signal.get(draft)), Signal.get(session.context), Signal.get(session.provider), revise)
     _ <- if (request == "") IO.pure(Signal.set(session.diagnostic, "Describe the tool before creating it.")) else if (revise && Signal.get(session.acceptedSource) == "") IO.pure(Signal.set(session.diagnostic, "Accept a tool before revising it.")) else if (Signal.get(session.stage) == 1) IO.pure(()) else for {
   _ = Signal.set(session.epoch, Signal.get(session.epoch) + 1)
   epochN = Signal.get(session.epoch)
+  _ = if (revise) applyReviseTarget(session, reviseTarget(Signal.get(session.saved), request)) else ()
   base = if (revise) Signal.get(session.acceptedSource) else starter()
   _ = Signal.set(session.reviseMode, if (revise) 1 else 0)
   _ = Signal.set(session.stage, 1)
@@ -904,6 +916,7 @@ def createFake(session: Session, draft: Signal[String], revise: Bool): Unit =
   } yield if (request == "") Signal.set(session.diagnostic, "Describe the tool before creating it.") else if (revise && Signal.get(session.acceptedSource) == "") Signal.set(session.diagnostic, "Accept a tool before revising it.") else for {
   _ = Property.sometimes("toolCreateRequested")
   _ = if (Str.contains(Str.toLower(request), "repaired")) Property.sometimes("toolRepaired") else ()
+  _ = if (revise) applyReviseTarget(session, reviseTarget(Signal.get(session.saved), request)) else ()
   _ = Signal.set(session.reviseMode, if (revise) 1 else 0)
   _ = Signal.set(session.stage, 1)
   _ = Signal.set(session.candidateGen, generatorLabel(Signal.get(session.provider)))
