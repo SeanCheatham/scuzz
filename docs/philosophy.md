@@ -184,7 +184,7 @@ Undo requires the snapshot id to pass `idOk`, match the selected tool, and belon
 Delete tool also drops that tool's snapshots from `.scuzz/os/undo.json` and deletes `undo.json` when no snapshots remain.
 Live startup loads `.scuzz/os/undo.json` into the session stack and drops snapshots whose id is not in the restored catalog. Undo works as one LIFO stack across tools: a later revision on another tool sits on top until undone.
 Local chat and local tool generation share one local inference process.
-The owned process bounds thinking to 256 tokens and output to 1024 tokens.
+The owned local inference process runs with a 6144-token context and caps server output at 1536 tokens. Local chat requests cap output at 1024 tokens. Local tool edit requests cap output at 1536 tokens.
 
 A local model is the default for every generation task.
 Install the OS on a machine that can run a local model.

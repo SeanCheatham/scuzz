@@ -332,11 +332,32 @@ Starter file for Scuzz idioms and Store pattern. Build the requested tool, not t
 """, src))
 
 def localEditBody(key: String, rules: String, user: String, seedN: Int): Json =
-  Json.Obj([("model", Json.Str(key)), ("messages", Json.Arr([Json.Obj([("role", Json.Str("system")), ("content", Json.Str(rules))]), Json.Obj([("role", Json.Str("user")), ("content", Json.Str(user))])])), ("stream", Json.Bool(false)), ("max_tokens", Json.Int(1024)), ("temperature", Json.Float(0.2)), ("top_p", Json.Float(0.8)), ("top_k", Json.Int(20)), ("seed", Json.Int(seedN)), ("cache_prompt", Json.Bool(true)), ("reasoning_effort", Json.Str("none")), ("response_format", Json.Obj([("type", Json.Str("json_schema")), ("json_schema", Json.Obj([("name", Json.Str("tool")), ("strict", Json.Bool(true)), ("schema", Repair.toolSchema())]))]))])
+  Json.Obj([("model", Json.Str(key)), ("messages", Json.Arr([Json.Obj([("role", Json.Str("system")), ("content", Json.Str(rules))]), Json.Obj([("role", Json.Str("user")), ("content", Json.Str(user))])])), ("stream", Json.Bool(false)), ("max_tokens", Json.Int(1536)), ("temperature", Json.Float(0.2)), ("top_p", Json.Float(0.8)), ("top_k", Json.Int(20)), ("seed", Json.Int(seedN)), ("cache_prompt", Json.Bool(true)), ("reasoning_effort", Json.Str("none")), ("response_format", Json.Obj([("type", Json.Str("json_schema")), ("json_schema", Json.Obj([("name", Json.Str("tool")), ("strict", Json.Bool(true)), ("schema", Repair.toolSchema())]))]))])
+
+private def clearLocalAttemptFiles(): IO[Unit] =
+  IO.foreachDiscard([1, 2, 3], n => for {
+  s = Str.fromInt(n)
+  _ <- Fs.delete(Str.concat("build/os/generation/local-error-", Str.concat(s, ".txt"))).handleErrorWith(_ => IO.pure(()))
+  _ <- Fs.delete(Str.concat("build/os/generation/local-reply-", Str.concat(s, ".json"))).handleErrorWith(_ => IO.pure(()))
+} yield ())
+
+private def copyIfHit(src: String, dst: String): IO[Unit] =
+  for {
+    hit <- Fs.exists(src)
+    _ <- if (hit != 0) Fs.read(src).flatMap(text => Fs.write(dst, text)) else IO.pure(())
+  } yield ()
+
+private def archiveLocalAttempts(slug: String): IO[Unit] =
+  IO.foreachDiscard([1, 2, 3], n => for {
+  s = Str.fromInt(n)
+  _ <- copyIfHit(Str.concat("build/os/generation/local-reply-", Str.concat(s, ".json")), Str.concat("build/os/generation/local-", Str.concat(slug, Str.concat("-reply-", Str.concat(s, ".json")))))
+  _ <- copyIfHit(Str.concat("build/os/generation/local-error-", Str.concat(s, ".txt")), Str.concat("build/os/generation/local-", Str.concat(slug, Str.concat("-error-", Str.concat(s, ".txt")))))
+} yield ())
 
 def generateLive(session: Session, request: String, base: String, revise: Bool, epochN: Int): IO[Candidate] =
   for {
     process <- Generate.process(session.slot, message => Signal.set(session.diagnostic, message))
+    _ <- clearLocalAttemptFiles()
     _ <- ensureCurrent(session, epochN)
     user = if (revise) Repair.editUser(request, base) else localNewUser(request, base)
     candidate <- localAttempt(session, process, user, request, revise, epochN, 1, 2)
@@ -346,7 +367,7 @@ private def localOne(session: Session, process: Generate.Process, rules: String,
   for {
     _ <- ensureCurrent(session, epochN)
     body = localEditBody(process.key, rules, user, seedN)
-    _ <- Generate.checkContext(process, Models.field(body, "messages"), 1024)
+    _ <- Generate.checkContext(process, Models.field(body, "messages"), 1536)
     _ <- Fs.mkdirs("build/os/generation")
     _ <- Fs.write("build/os/generation/last-request.json", Repair.text(body))
     raw <- Repair.post(process.url, process.key, body)
@@ -391,12 +412,26 @@ def liveLocalSuite(): IO[Unit] =
     _ <- IO.println(Str.concat("local-suite passes=", Str.concat(Str.fromInt(countSweepPasses(lines)), "/3")))
   } yield ()
 
+def liveLocalSuite2(): IO[Unit] =
+  for {
+    slot <- Generate.chatSlot()
+    provider = Signal.make(0)
+    session <- make(slot, provider, Kimi.secret(), Signal.make(""))
+    epochN = Signal.get(session.epoch)
+    l1 <- localBenchCase(session, "scoreboard", "A two-team scoreboard tool with team labels Alpha and Beta, a +1 Alpha button, a +1 Beta button, and a Reset button that sets both scores to 0. Save both scores in Store so they reload on start.", epochN).flatMap(line => IO.println(line).map(_ => line))
+    l2 <- localBenchCase(session, "word-count", "A word counter tool with a text field and a Count words button that counts non-empty words in the text and shows a label with the word count. Handle empty text by showing 0.", epochN).flatMap(line => IO.println(line).map(_ => line))
+    l3 <- localBenchCase(session, "level-segmented", "A level picker tool with View.segmented choices Low, Medium, High and a label showing the selected level name that updates from the segmented Signal[Int] index.", epochN).flatMap(line => IO.println(line).map(_ => line))
+    lines = [l1, l2, l3]
+    _ <- IO.println(Str.concat("local2-suite passes=", Str.concat(Str.fromInt(countSweepPasses(lines)), "/3")))
+  } yield ()
+
 private def localBenchCase(session: Session, slug: String, request: String, epochN: Int): IO[String] =
   for {
     start <- Clock.monotonic()
     result <- IO.attempt(generateLive(session, request, starter(), false, epochN))
     stop <- Clock.monotonic()
     ms = stop - start
+    _ <- archiveLocalAttempts(slug)
     line <- result match {
   case Result.Ok(candidate) => removeDir(candidate.dir).map(_ => Str.concat("local-suite ", Str.concat(slug, Str.concat(" pass ms=", Str.concat(Str.fromInt(ms), Str.concat(" summary=", candidate.summary))))))
   case Result.Err(error) => for {
