@@ -18,134 +18,33 @@ The interface can change without a second runtime.
 Devices of one user can sync encrypted data.
 
 **Status.** The chat window is `examples/os`.
-It keeps each message on Headless and Desktop.
-Chat and tools share one workspace.
-The pinned local model is the default provider.
-Settings can select Kimi for chat and tool generation and accept a session API key.
-An empty Settings key uses `KIMI_API_KEY` from the process environment.
-The session does not download model weights by itself.
-The chat session creates single-file UI tools with the pinned local catalog or with Kimi when Kimi is selected.
-Scuzz checks and runs each candidate on Headless before Open becomes available.
-The user can open, accept, reject, or revise a tool.
-A live session restores every accepted tool from `.scuzz/os/tools.json`.
-Each tool keeps Store data in its own directory.
+It keeps each message on Headless and Desktop and restores recent chat turns from workspace Store key `os.turns`.
+Chat and tools share one workspace and one message field.
+The pinned local model is the default provider. Settings can select Kimi with a session key or `KIMI_API_KEY`.
+Scuzz saves `os.provider` in Store and restores the selected provider in a new session without saving the API key.
+Both chat prompts ask for short proposals of simple local controls with Store persistence and exclude daily resets, timers, notifications, and network services.
+Chat and tool generation use the selected provider. `Use for tool` copies an assistant reply into the shared draft without sending chat.
+Local tool generation uses up to three full-file model calls with compact kit rules and epoch checks for Cancel. Kimi uses up to three tool calls with thinking enabled and supports Cancel.
+Scuzz formats each candidate with `scuzz fmt`, checks it, and runs a state-checked Headless smoke gate before Open. The smoke gate checks surviving labels and typed field text and restores candidate Store data.
+Open runs the candidate on Desktop. Close stops the tool process by its direct pid.
+The user can accept, reject, revise, delete, or reset data for a tool. `Undo revision` restores source, tool Store state, and catalog entry from before the latest accepted revision.
+A live session restores every saved tool from `.scuzz/os/tools.json` with its Store data and generator label (`gen` is `Local` or `Kimi`).
+`String + String` fails check with a message that points to `Str.concat` or interpolation.
 CI checks `examples/repair` and `examples/os`, runs the OS chat on Headless, proves tool restore, and replays the OS corpus.
-A real macOS ARM64 Metal session used backend b12898 and the UD-Q2_K_XL quant.
-The initial generation took 61.54 s.
-The revision took 53.84 s.
-Both replies needed zero repairs and were accepted.
-One session does not establish sustained usefulness.
-Later local counter runs on Headless used the strengthened gate with interaction smoke and reload.
-Two local runs failed before prompt and starter changes (134 s and 98 s).
-After exact kit signatures in `Repair.editRules` and a short-line `starter()`, one local counter build passed all gates in 71.2 s.
-Single-line repair still cannot restructure multi-line blocks.
-A later 3-case local suite (counter, reading list, slider volume) first scored 0/3 with one-shot `editBody` (0/3 in 10m 57s). The local counter source was valid but failed `scuzz check` only on `needs formatting`. The other two cases used tuple lambdas `(b, i) =>`, `Icon.trash()`, and a pure `Unit` body in an `IO[Unit]` function.
-After running `scuzz fmt` on candidates before `scuzz check` and storing formatted source, plus compact local kit and lambda rules and a bounded 3-call local repair loop with epoch checks, the same 3 local cases passed 3/3 in 4m 25s (counter 83.2 s, reading list 100.8 s, slider volume 58.6 s). Run this suite with `SCUZZ_OS_KIMI_PROOF=local scuzz run --target headless examples/os`. One 3/3 run is encouraging but is not yet a large local sample.
-The full CI `ui` slice also passed with the checkout CLI.
-The Headless smoke gate now derives its script from the initial structural dump and checks labels and typed field text after taps. OS fuzz passed 63 required claims and pure oracle cases for field-present, field-removed, button-only, and blank-view outcomes.
-Kimi `parseExample` no longer hardcodes integer C-to-F math (it anchored converters to integer-only division). Both Kimi and local prompts now show `Float.parse` with `Float.format(v, 2)` and ban `+` for string concatenation. `scripts/os_kimi_session.py --input-check VALUE=EXPECT` types a value on Headless, taps the primary button, and checks the expected substring in a11y labels while restoring tool Store data.
-Kimi decimal Celsius (`36.5` to `97.7`) passed first try in 94.5 s with label `36.5 °C = 97.7 °F`.
-`scripts/os_kimi_session.py` also supports `--revise-wish` (plus `--revise-input-check` and `--revise-must-label`) for a full create, behavior check, UI `Revise tool`, accept, revised behavior check, `Undo revision`, original behavior check, and session 2 restore loop. A live Kimi Celsius converter ran this full loop in 58.0 s on macOS ARM64: original `20=68` label check, revision added `Clear result` label while keeping `20.00 °C = 68.00 °F`, Undo removed `Clear result` and restored exact original source and behavior. The same lifecycle with `--provider local` also passed in 251.3 s with zero local repair calls on create (93.3 s gate) or revise, keeping `68.00 F` for input `20` and removing `Clear result` after Undo.
-Local decimal Celsius failed twice (8m 36s and 8m 51s): models wrote `Float.format(...) + " F"`, and the compiler reported `arithmetic needs Int or Float, got String and String` at `c * 9.0`, which misled two repair rounds. `String + String` now reports `strings do not support +; use Str.concat(a, b) or string interpolation` with a tyck regression and tyck fuzz 39/39 passing. With compact match-arm rules in `localKitFacts`, Local then passed the same decimal converter first try with zero repairs in 93.3 s gate time (165.7 s session) and produced Headless label `36.5 C = 97.7 F`.
-Unseeded `scripts/os_kimi_session.py --persist-check` also checks that text labels after repeated primary-button taps equal labels after a fresh Headless process. It passed on a water counter (`3 glasses` persisted) and a reading list (`persist-sample` persisted).
-`scripts/os_kimi_session.py --provider local` also passed the unseeded Headless UI path on macOS ARM64: `os.provider` restored from Store, local chat proposed a Store-backed glasses counter without auto-reset, `Use for tool`, one local repair, all candidate gates in 167.5 s, source preview, Desktop Open and Close, Accept with `gen: "Local"`, and full restore in session 2 (237.3 s total). The script also seeds `os.provider` in Store and tests its restore on the Kimi path.
-Unseeded `scripts/os_kimi_session.py --wish` runs on macOS ARM64 with Kimi passed four varied domains: water intake tracker, reading list with Add and Remove, Celsius to Fahrenheit converter with Convert, and button-only tally counter with +1 and Reset. Each reached a checked and smoke-gated stage 2 candidate, opened and closed on Desktop, accepted, and restored in a second session. The reading list passed first try in 35.9 s total. The converter and tally counter each used one automatic repair before passing in 44.0 s and 61.6 s.
-A three-checkbox habit tracker wish first failed after three model calls (about 295 s): chat proposed automatic daily reset, then generation invented `Time.today` and `View.spacer`. Adding verified widget and `Clock` signatures to `kitNotes`, curbing unbuildable chat proposals, and parsing fenced Scuzz blocks inside prose changed that wish: chat proposed a Store-backed counter without daily reset, and the run passed all gates and session restore (302.5 s, two model calls, one payload retry). A volume preset tool with a slider and segmented choices then passed first try with no repair in 57.3 s gate time (103.8 s session). Kimi thinking tool calls still cost about 50 to 120 s per call on complex tools.
-Per-tool Reset data also passed simulation and live checks.
-Simulation claim and path oracle pass in OS fuzz with `toolDataReset` reached.
-Live Reset data deleted only the selected tool's Store file and kept source, catalog, selection, and workspace Store.
-A new session restored the tool with its Store file still absent.
-One-step revision Undo passed simulation and one live Kimi run on macOS ARM64.
-OS fuzz passed 61 required claims with 16 of 16 triggers fired. Its claim checks the revision-to-original source transition, summary reset, and `undoAvailable` reset.
-In the live Kimi run, a revision reached stage 2, accept wrote `.scuzz/os/undo.json` and replaced the source, and Undo restored exact V1 source and prior Store JSON text, removed `undo.json`, and survived a session restart in 52.5 s.
-Undo keeps one snapshot for the latest accepted revision only. Undo history across multiple revisions is later work.
-One macOS ARM64 session also used `KIMI_API_KEY` from the environment with an empty Settings key.
-It ran Kimi chat in the Headless UI.
-It created a counter tool with Kimi and passed `scuzz check` and the finite Headless gate.
-It opened and closed the candidate, accepted it, revised it with Kimi, accepted the revision, and restored it in a new Headless session.
-No UI dump contained the API key.
-Live Kimi checks need a credential and network access.
-Default CI does not run live Kimi requests.
-A bounded live suite also ran three diverse jobs on Kimi.
-The jobs were a Store-backed list with removal, a validated Celsius converter, and a two-team scoreboard.
-All three passed source and Headless gates in about 63 seconds total with short tool names.
-The baseline on the same host with single-line repair passed 1 of 3 in 161 seconds.
-This finite result does not prove reliability across broader jobs or model changes.
-A driven Headless UI session also tested Kimi with recent chat context.
-The user discussed a meters-to-feet converter in chat, then pressed Create tool with an empty message field.
-The first candidate passed the gates.
-Reject removed its directory from disk.
-A second chat message changed the job to kilometers-to-miles with factor 0.621371.
-Create tool with an empty field passed the gates on the first candidate and used 0.621371.
-Accept and a new Headless session restored that tool.
-No UI dump contained the API key.
-The tool gate also runs a Headless interaction script that types and taps buttons, restores Store data, and reloads on Headless.
-The local tool proof and all three suite tools passed that gate.
-Three Headless sessions also checked provider memory.
-Selecting Kimi and leaving Settings wrote only `os.provider` to workspace Store.
-A new session started on Kimi without persisting the API key.
-Switching back to Local also persisted and restored Local.
-A live Headless session also checked direct Open and Delete.
-Open launched the prebuilt tool binary directly.
-Close killed that binary pid with no remaining process.
-Session exit while a tool was open also stopped the binary with no remaining process.
-Delete removed one saved tool directory and its Store data while keeping another tool and its Store data.
-Deleting the last saved tool emptied the catalog, and a new session restored zero tools.
-Kimi tool generation and repair now use at most three model calls per request.
-The three-case suite still passed 3 of 3 under that budget in about 82 seconds total.
-A live Headless session also tested Cancel during generation.
-Cancel returned to stage 0 immediately and hid the Cancel button.
-The late model reply arrived after Cancel.
-The session stayed at stage 0 with its cancelled message and leaked zero candidate directories.
-A second live suite ran three harder jobs: live search filtering, Float expense sums, and two-list task moves.
-Baseline before the zero-argument call check passed 2 of 3 because bare `sampleNames` crashed a Headless run.
-After the checker lock and prompt rule all three passed in about 68 seconds total.
-This finite result still does not prove broad reliability.
-Source preview is also verified.
-Corpus claims check candidate and accepted source view and hide steps and pass in fuzz.
-A live Headless session on a saved tool also showed and cleared its source on toggle.
-Live chat history persistence also passed a restart proof.
-One live session chatted with Kimi and saved `os.turns` in workspace Store with no API key.
-A new Headless session restored those turns and rendered them in the transcript.
-Round-trip, cap, and role-filter oracles also pass in OS fuzz.
-New chat clearing also passed a live restart proof.
-New chat wrote an empty `os.turns` list while keeping `os.provider` and other Store keys.
-A new session restored zero turns.
-Saved tools now record generator provenance.
-A live Kimi create and accept wrote `gen: "Kimi"` to `tools.json` and showed `Generated by Kimi` in the pane.
-A new session restored that label from the catalog.
-Catalog entries without `gen` load as `Local`.
-One six-job sweep passed 5 of 6 before a search filter reference example was added (`live-search` failed on a JavaScript-style `(() => { ... })()` block).
-After adding the checked search reference example and anti-IIFE rule, the six-job sweep passed 6 of 6 in about 111 seconds total (13.7 to 26.9 s per job).
-One finite sweep does not prove sustained reliability across all jobs.
-Kimi revision also passed a bounded suite on fixed checked base sources.
-The four revisions were adding Reset to a counter, adding Store persistence to a counter, adding a second search text field, and adding Clear all.
-Each revision had to pass all gates and increase a feature marker count over its base source.
-All four passed in about 52 seconds total (6.3 to 23.7 s per job).
-Kimi-revised counters also passed driven behavior checks on Headless.
-Two `+1` taps produced visible count label 2 and a Reset tap produced 0 in structural dumps.
-A Store-persisted counter showed label 3 after three taps and also showed label 3 in a fresh process with no taps.
-These finite checks cover two counter revisions only.
-Named revision targeting also passed simulation and live proofs.
-The session claim and pure oracle cover unique, ambiguous, and absent summary matches.
-In a live Kimi session with two saved tools, Beta was selected and the draft named Alpha.
-Revise tool switched selection to Alpha, used Alpha source and Store, and passed gates on the first candidate.
-Accept updated only Alpha source while keeping Alpha Store and leaving Beta source and Store untouched.
-`Use for tool` also passed a live Headless proof.
-A restored assistant bubble showed exactly one `Use for tool` button while the user bubble showed none.
-Tapping it filled the shared draft with the proposal and sent no chat message.
-Create tool then used Kimi to reach a gated stage 2 candidate, and Reject removed it with zero leaked directories or processes.
-Unseeded collaborative self-authoring sessions also passed end to end.
-`python3 scripts/os_kimi_session.py` runs a real chat wish to a live Kimi proposal on Headless OS.
-It uses `Use for tool`, creates a candidate with Kimi, inspects and hides source, opens and closes Desktop, accepts the tool, and starts a second session.
-The second session checks restored chat turns, provider, accepted source, and provenance.
-Two clean runs passed in 52.0 s and 100.1 s total with candidate gates at 25.1 s and 73.3 s.
-Another proposal also built and accepted a Glass Counter tool.
-The script restores workspace Store and catalog bytes and deletes created tool directories.
-No dump or file contained the API key.
-Driven sessions do not replace longer human usefulness evidence.
-The OS application runs on a host.
-It is not a machine bootloader.
+
+**Current measurements and limits.**
+OS fuzz with the compiled engine passes 63 required claims with 16 of 16 triggers fired. The `tyck` corpus replay passes 39 of 39 required claims. The full CI `ui` slice passed with the checkout CLI on macOS ARM64.
+The local 3-case tool suite (`SCUZZ_OS_KIMI_PROOF=local`) passes 3 of 3 in 4m 25s (counter 83.2 s, reading list 100.8 s, slider volume 58.6 s). This is one finite run on one host.
+The local model runs with a 4096-token context, about 3072 prompt tokens, and a 1024-token output cap. Wide or multi-statement source can exceed the output cap, and a multi-attempt local repair can take several minutes per attempt on CPU.
+Unseeded `scripts/os_kimi_session.py` passes end to end on macOS ARM64 for Kimi (35.9 s to 105.8 s total on simple domains) and Local (237.3 s total, one local repair). It checks chat proposal, `Use for tool`, candidate gates, source preview, Desktop Open and Close, Accept provenance, and session 2 restore.
+Its optional `--persist-check`, `--input-check VALUE=EXPECT`, and `--revise-wish` flags passed live on both providers on the tested tools. Full create, revise, accept, Headless input check, Undo, and restore passed for Kimi in 58.0 s and for Local in 251.3 s with zero local repair calls.
+The Kimi 6-job tool sweep passes 6 of 6 in about 111 s and the 4-job Kimi revision suite passes 4 of 4 in about 52 s. These finite suites do not prove broad reliability.
+Kimi thinking tool calls take about 50 to 120 s per call on complex tools. Kimi checks need network and a credential and do not run in default CI.
+Tool generation keeps single-file sources below about 60 lines. Multi-page tools, tools with background schedules, and large multi-module projects are outside the current generator contract.
+`Undo revision` keeps one snapshot in `.scuzz/os/undo.json` for the latest accepted revision only. Multi-step undo is later work.
+Single-line `Repair.repairLine` still cannot restructure multi-line blocks.
+Sustained human usefulness across many sessions is unproven. Live checks ran on one macOS ARM64 host.
+The OS application runs on a host. It is not a machine bootloader.
 
 **Priority.** Hold host-command detection.
 Keep the chat window usable.

@@ -123,9 +123,9 @@ Chat and tools share one workspace.
 The pinned local model is the default provider.
 The session does not download model weights by itself.
 The chat session creates checked single-file UI tools.
-A finite Headless run gates Open.
-The user can open, accept, reject, or revise a tool.
-A live session restores every accepted tool and its Store data.
+Scuzz formats and checks each candidate and runs a state-checked Headless smoke gate before Open.
+The user can open, accept, reject, revise, delete, or reset data for a tool, and undo the latest accepted revision.
+A live session restores every accepted tool and its Store data, recent chat turns, and selected provider.
 Host-command detection stays later.
 The peer network stays later.
 The first generation session is a local chat on a machine that can run a local model.
