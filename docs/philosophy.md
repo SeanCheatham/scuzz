@@ -181,6 +181,7 @@ Each snapshot holds the prior catalog summary, source, and generator plus the pr
 Undo revision is offered when the session stack is non-empty and the top snapshot id matches the selected saved tool. Selecting a different saved tool disables Undo while its snapshot is not on top.
 Undo revision restores the top snapshot's source, Store state, and catalog entry for the selected tool, pops that entry, and rewrites `.scuzz/os/undo.json` with the remaining stack (or deletes the file when the stack becomes empty).
 Undo requires the snapshot id to pass `idOk`, match the selected tool, and belong to the saved catalog.
+Delete tool also drops that tool's snapshots from `.scuzz/os/undo.json` and deletes `undo.json` when no snapshots remain.
 Live startup loads `.scuzz/os/undo.json` into the session stack and drops snapshots whose id is not in the restored catalog. Undo works as one LIFO stack across tools: a later revision on another tool sits on top until undone.
 Local chat and local tool generation share one local inference process.
 The owned process bounds thinking to 256 tokens and output to 1024 tokens.

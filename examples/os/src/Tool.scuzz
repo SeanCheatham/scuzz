@@ -818,6 +818,16 @@ def markDeleted(session: Session, next: List[Saved]): Unit =
   } yield applyAfterDelete(session, next)
 
 def applyAfterDelete(session: Session, next: List[Saved]): Unit =
+  for {
+    _ = applyAfterDeleteBase(session, next)
+    pruned = withoutDeletedUndo(Signal.get(session.undoStack), next)
+    _ = Signal.set(session.undoStack, pruned)
+  } yield Signal.set(session.undoAvailable, undoAvailableFor(pruned, Signal.get(session.selectedId)))
+
+def withoutDeletedUndo(stack: List[UndoSnap], saved: List[Saved]): List[UndoSnap] =
+  List.filter(stack, snap => !List.isEmpty(findSaved(saved, snap.id)))
+
+private def applyAfterDeleteBase(session: Session, next: List[Saved]): Unit =
   if (List.isEmpty(next)) for {
   _ = Signal.set(session.saved, next)
   _ = Signal.set(session.savedCount, 0)
@@ -844,6 +854,7 @@ def deleteSelectedLive(session: Session): IO[Unit] =
   next = withoutSaved(Signal.get(session.saved), id)
   _ <- writeCatalog(next)
   _ = markDeleted(session, next)
+  _ <- writeUndoRemaining(Signal.get(session.undoStack))
   _ <- removeDir(toolDir(id))
 } yield ()
 
