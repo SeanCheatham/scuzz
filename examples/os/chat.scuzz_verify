@@ -70,6 +70,66 @@ oracle kimiUsesEnvironmentCredential(): Bool =
 oracle kimiSettingsCredentialFirst(): Bool =
   Kimi.credentialText(" settings-key ", "environment-key") == "settings-key"
 
+oracle kimiParsesToolUse(): Bool =
+  Kimi.toolInputFrom("{\"stop_reason\":\"tool_use\",\"content\":[{\"type\":\"thinking\",\"thinking\":\"x\"},{\"type\":\"tool_use\",\"name\":\"tool\",\"input\":{\"summary\":\"Counter\",\"source\":\"src\"}}]}") match {
+    case Result.Ok(j) => Json.getStr(j, "summary", "") == "Counter" && Json.getStr(j, "source", "") == "src"
+    case Result.Err(_) => false
+  }
+
+oracle kimiParsesTextToolPayload(): Bool =
+  Kimi.payloadInputFrom("{\"stop_reason\":\"end_turn\",\"content\":[{\"type\":\"text\",\"text\":\"{\\\"summary\\\":\\\"Counter\\\",\\\"source\\\":\\\"src\\\"}\"}]}") match {
+    case Result.Ok(j) => Json.getStr(j, "summary", "") == "Counter"
+    case Result.Err(_) => false
+  }
+
+private def rejectsToolInput(raw: String): Bool =
+  Kimi.toolInputFrom(raw) match {
+    case Result.Ok(_) => false
+    case Result.Err(_) => true
+  }
+
+oracle kimiRejectsMissingToolUse(): Bool =
+  rejectsToolInput("{\"stop_reason\":\"max_tokens\",\"content\":[{\"type\":\"tool_use\",\"input\":{\"summary\":\"x\",\"source\":\"y\"}}]}") && rejectsToolInput("{\"stop_reason\":\"end_turn\",\"content\":[{\"type\":\"text\",\"text\":\"hi\"}]}") && rejectsToolInput("not json")
+
+oracle kimiToolEditInputChecked(): Bool =
+  Kimi.editFromInput(Json.Obj([("summary", Json.Str(" Counter ")), ("source", Json.Str("src"))])) match {
+    case Result.Ok(edit) => edit.summary == "Counter" && edit.source == "src"
+    case Result.Err(_) => false
+  }
+
+private def rejectsEditInput(summary: String, source: String): Bool =
+  Kimi.editFromInput(Json.Obj([("summary", Json.Str(summary)), ("source", Json.Str(source))])) match {
+    case Result.Ok(_) => false
+    case Result.Err(_) => true
+  }
+
+oracle kimiRejectsBadToolEditInput(): Bool =
+  rejectsEditInput("", "src") && rejectsEditInput("   ", "src") && rejectsEditInput("ok", "") && rejectsEditInput(Str.repeat("a", 241), "src")
+
+oracle kimiLineInputChecked(): Bool =
+  Kimi.lineFromInput(Json.Obj([("line", Json.Str("  View.text(x)"))])) match {
+  case Result.Ok(text) => text == "  View.text(x)"
+  case Result.Err(_) => false
+} && rejectsLineInput("""a
+b""") && rejectsLineInput("")
+
+private def rejectsLineInput(text: String): Bool =
+  Kimi.lineFromInput(Json.Obj([("line", Json.Str(text))])) match {
+    case Result.Ok(_) => false
+    case Result.Err(_) => true
+  }
+
+private def headJson(xs: List[Json]): Json =
+  List.head(xs) match {
+    case Option.Some(value) => value
+    case Option.None => Json.Null()
+  }
+
+oracle kimiToolBodyForcesNamedTool(): Bool =
+  for {
+    body = Kimi.toolBody("sys", "user", 512, "tool", "desc", Repair.toolSchema())
+  } yield Json.getStr(body, "model", "") == "kimi-for-coding" && Json.getInt(body, "max_tokens", 0) == 512 && List.len(Json.arr(headJson(Json.get(body, "tools")))) == 1 && Json.getStr(headJson(Json.get(body, "tool_choice")), "name", "") == "tool"
+
 def workspaceKeepsChatAndTools(t: Timeline): Verdict =
   Verdict.every(t, i => Timeline.signalInt(t, i, "page") != 0 || Timeline.a11yHas(t, i, "text:Tools") && Timeline.a11yHas(t, i, "iconleading:Create tool") && Timeline.a11yHas(t, i, "textfield:Message") && Timeline.a11yHas(t, i, "iconleading:Send"))
 
@@ -142,7 +202,7 @@ oracle toolQuotesProcessPaths(): Bool =
   Tool.quote("a'b") == "'a'\"'\"'b'"
 
 oracle toolClearsParentChannels(): Bool =
-  List.forall(["SCUZZ_UI_DEBUG_DUMP", "SCUZZ_UI_RECORD", "SCUZZ_UI_INJECT", "SCUZZ_UI_SCRIPT", "SCUZZ_UI_SERVE", "SCUZZ_FUZZ_DUMP"], name => Str.contains(Tool.childEnv(), Str.concat("-u ", name)))
+  List.forall(["SCUZZ_UI_DEBUG_DUMP", "SCUZZ_UI_RECORD", "SCUZZ_UI_INJECT", "SCUZZ_UI_SCRIPT", "SCUZZ_UI_SERVE", "SCUZZ_FUZZ_DUMP", "SCUZZ_OS_KIMI_PROOF"], name => Str.contains(Tool.childEnv(), Str.concat("-u ", name)))
 
 oracle toolCatalogKeepsTwoIds(): Bool =
   Tool.idOk("proof-a") && Tool.idOk("canned-2") && !Tool.idOk("../x") && Str.contains(Tool.catalogJson([Tool.Saved("proof-a", ".scuzz/os/tools/proof-a", "A habit tracker", "src"), Tool.Saved("proof-b", ".scuzz/os/tools/proof-b", "A reading list", "src")]), "proof-b")

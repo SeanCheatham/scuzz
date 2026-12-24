@@ -61,7 +61,7 @@ That session keeps messages.
 Chat and tools share one workspace.
 The pinned local model is the default provider.
 The session does not download model weights by itself.
-The user creates a single-file UI tool from the chat field with the pinned local model.
+The user creates a single-file UI tool from the chat field with the selected provider.
 Scuzz repairs and checks the generated source.
 A finite Headless run must paint the candidate before Open becomes available.
 The user can open, accept, reject, or revise the candidate.
@@ -125,6 +125,7 @@ The same field supplies a tool request.
 Create tool and Revise tool use that request.
 The pinned local model is the default provider.
 The Settings screen also selects Kimi.
+Chat and tool generation both use the selected provider.
 Kimi uses the Anthropic Messages endpoint `https://api.kimi.ai/coding/v1/messages` and the `kimi-for-coding` model.
 The user can enter the Kimi API key in Settings.
 The Settings key takes precedence over `KIMI_API_KEY`.
@@ -132,7 +133,8 @@ When Settings is empty, Kimi reads `KIMI_API_KEY` from the process environment.
 Scuzz does not save either value or include it in UI dumps.
 The session does not download model weights by itself.
 When the weights are cached, the session installs the pinned inference program if it is missing.
-Tool generation writes one `src/Main.scuzz` file through the shared local inference owner.
+Local tool generation writes one `src/Main.scuzz` file through the shared local inference owner.
+Kimi tool generation writes that file through the Kimi Messages endpoint when Kimi is selected.
 Each candidate and each accepted tool lives under `.scuzz/os/tools/<id>/`.
 The catalog of accepted tools lives in `.scuzz/os/tools.json`.
 A live session restores every accepted tool from that catalog.
@@ -147,7 +149,7 @@ Scuzz resolves the CLI through `SCUZZ`, then `SCUZZ_HOME/bin/scuzz`, then `scuzz
 It checks the candidate and runs it on Headless before enabling Open.
 Open uses Desktop.
 Close, replacement, and session exit stop the owned tool process.
-Chat and tool generation share one local inference process.
+Local chat and local tool generation share one local inference process.
 The owned process bounds thinking to 256 tokens and output to 1024 tokens.
 
 A local model is the default for every generation task.
@@ -161,7 +163,10 @@ Skip the command when the terms do not permit it.
 Record the command name and the terms decision for the session.
 A local model stays the default when a host command is also available.
 Do not add a provider SDK or a Scuzz-operated remote model service for this path.
-The direct Kimi chat provider uses the Settings or environment credential described above.
+The direct Kimi provider handles chat and tool generation with the Settings or environment credential described above.
+Kimi tool candidates use structured tool replies or JSON text replies.
+Kimi repair repeats within bounded attempts before the gate.
+Kimi tool candidates pass the same source check and Headless gate as local candidates.
 Host-command detection stays later.
 
 Peer-to-peer networking is later work.

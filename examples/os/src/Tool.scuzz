@@ -2,11 +2,11 @@ record Candidate(id: String, dir: String, summary: String, source: String)
 
 record Saved(id: String, dir: String, summary: String, source: String)
 
-record Session(slot: Ref[List[Process]], stage: Signal[Int], candidateId: Signal[String], candidateDir: Signal[String], candidateSource: Signal[String], acceptedDir: Signal[String], acceptedSource: Signal[String], summary: Signal[String], diagnostic: Signal[String], child: Ref[Int], openStage: Signal[Int], serial: Ref[Int], testMode: Signal[Int], saved: Signal[List[Saved]], savedCount: Signal[Int], selectedId: Signal[String], reviseMode: Signal[Int])
+record Session(slot: Ref[List[Process]], stage: Signal[Int], candidateId: Signal[String], candidateDir: Signal[String], candidateSource: Signal[String], acceptedDir: Signal[String], acceptedSource: Signal[String], summary: Signal[String], diagnostic: Signal[String], child: Ref[Int], openStage: Signal[Int], serial: Ref[Int], testMode: Signal[Int], saved: Signal[List[Saved]], savedCount: Signal[Int], selectedId: Signal[String], reviseMode: Signal[Int], provider: Signal[Int], apiKey: Kimi.Secret)
 
 import Generate.Process
 
-def make(slot: Ref[List[Process]]): IO[Session] =
+def make(slot: Ref[List[Process]], provider: Signal[Int], apiKey: Kimi.Secret): IO[Session] =
   for {
     stage = Signal.make(0)
     candidateId = Signal.make("")
@@ -27,7 +27,7 @@ def make(slot: Ref[List[Process]]): IO[Session] =
     mode <- Sys.getenv("SCUZZ_TESTRT")
     _ = Signal.set(testMode, if (mode == "") 0 else 1)
     _ = Property.sometimes("workspaceTools")
-    session = Session(slot, stage, candidateId, candidateDir, candidateSource, acceptedDir, acceptedSource, summary, diagnostic, child, openStage, serial, testMode, saved, savedCount, selectedId, reviseMode)
+    session = Session(slot, stage, candidateId, candidateDir, candidateSource, acceptedDir, acceptedSource, summary, diagnostic, child, openStage, serial, testMode, saved, savedCount, selectedId, reviseMode, provider, apiKey)
     _ <- if (mode != "") IO.pure(()) else restore(session)
   } yield session
 
@@ -76,7 +76,7 @@ def cli(): IO[String] =
 } yield if (hit != 0) path else "scuzz"))
 
 def childEnv(): String =
-  "env -u SCUZZ_UI_RUNTIME -u SCUZZ_UI_WIDTH -u SCUZZ_UI_HEIGHT -u SCUZZ_UI_SCALE -u SCUZZ_SNAPSHOT_PATH -u SCUZZ_UI_DEBUG_DUMP -u SCUZZ_UI_RECORD -u SCUZZ_UI_INJECT -u SCUZZ_UI_SCRIPT -u SCUZZ_UI_SERVE -u SCUZZ_FUZZ_DUMP -u SCUZZ_UI_RELOAD_STAMP -u SCUZZ_UI_RELOAD_CODE -u SCUZZ_OS_TOOL_PROOF "
+  "env -u SCUZZ_UI_RUNTIME -u SCUZZ_UI_WIDTH -u SCUZZ_UI_HEIGHT -u SCUZZ_UI_SCALE -u SCUZZ_SNAPSHOT_PATH -u SCUZZ_UI_DEBUG_DUMP -u SCUZZ_UI_RECORD -u SCUZZ_UI_INJECT -u SCUZZ_UI_SCRIPT -u SCUZZ_UI_SERVE -u SCUZZ_FUZZ_DUMP -u SCUZZ_UI_RELOAD_STAMP -u SCUZZ_UI_RELOAD_CODE -u SCUZZ_OS_TOOL_PROOF -u SCUZZ_OS_KIMI_PROOF "
 
 def crateHome(): IO[String] =
   Sys.getenv("SCUZZ_HOME").flatMap(home => if (home != "") IO.pure(home) else Sys.getenv("SCUZZ_EXECUTABLE").flatMap(exe => walkHome(Fs.dirname(exe), 8)))
@@ -202,7 +202,9 @@ def restoreProof(): IO[Unit] =
     _ <- Fs.write(Fs.join(Fs.join(dirA, ".scuzz"), "store.json"), "{\"habits\":\"walk\"}")
     _ <- writeCatalog([Saved("proof-a", dirA, "A habit tracker", sourceA), Saved("proof-b", dirB, "A reading list", sourceB)])
     slot <- Generate.chatSlot()
-    session <- make(slot)
+    provider = Signal.make(0)
+    apiKey = Kimi.secret()
+    session <- make(slot, provider, apiKey)
     stored <- Fs.read(Fs.join(Fs.join(dirA, ".scuzz"), "store.json"))
     _ <- if (Signal.get(session.savedCount) == 2 && Signal.get(session.acceptedSource) == sourceB && stored == "{\"habits\":\"walk\"}") IO.println("tool restore proof ok") else IO.fail("live session did not restore both tools")
     _ <- if (priorHit == 0) Fs.delete(catalogPath()).handleErrorWith(_ => IO.pure(())) else Fs.write(catalogPath(), prior)
@@ -229,7 +231,13 @@ def generateLive(session: Session, request: String, base: String, revise: Bool):
     raw <- Repair.post(process.url, process.key, body)
     _ <- Fs.write("build/os/generation/last-reply.json", raw)
     edit <- Repair.editToolReply(raw, process.url, process.key, process.key)
-    _ <- if (sourceOk(edit.source)) IO.pure(()) else IO.fail(Str.take(Str.concat("generated source is not one checked UI tool", Repair.report(edit.source)), 4096))
+    candidate <- checkGenerated(session, edit, revise)
+  } yield candidate
+
+def checkGenerated(session: Session, edit: Repair.Edit, revise: Bool): IO[Candidate] =
+  for {
+    _ <- if (sourceOk(edit.source)) IO.pure(()) else IO.fail(Str.take(Str.concat("""generated source is not one checked UI tool
+""", Repair.report(edit.source)), 4096))
     id <- Uuid.v4()
     dir = toolDir(id)
     _ <- writeCandidate(dir, edit.source)
@@ -237,6 +245,48 @@ def generateLive(session: Session, request: String, base: String, revise: Bool):
     exe <- cli()
     _ <- runGate(exe, dir)
   } yield Candidate(id, dir, edit.summary, edit.source)
+
+def generateKimi(session: Session, request: String, base: String, revise: Bool): IO[Candidate] =
+  for {
+    _ = Signal.set(session.diagnostic, "Kimi is writing and checking the tool.")
+    first <- IO.attempt(Kimi.editTool(session.apiKey, request, base))
+    candidate <- kimiToolRounds(session, request, base, first, revise, 3)
+  } yield candidate
+
+def kimiToolRounds(session: Session, request: String, base: String, previous: Result[String, Repair.Edit], revise: Bool, left: Int): IO[Candidate] =
+  previous match {
+    case Result.Err(error) => if (left <= 1) IO.fail(error) else retryKimiSource(session, request, base, error, revise, left - 1)
+    case Result.Ok(edit) => IO.attempt(checkGenerated(session, edit, revise)).flatMap(result => result match {
+  case Result.Ok(candidate) => IO.pure(candidate)
+  case Result.Err(error) => if (left <= 1) IO.fail(error) else retryKimiSource(session, request, edit.source, error, revise, left - 1)
+})
+  }
+
+def retryKimiSource(session: Session, request: String, src: String, error: String, revise: Bool, left: Int): IO[Candidate] =
+  for {
+    _ = Signal.set(session.diagnostic, "Kimi is repairing a check or Headless failure.")
+    next <- IO.attempt(Kimi.fixTool(session.apiKey, request, src, error))
+    candidate <- kimiToolRounds(session, request, src, next, revise, left)
+  } yield candidate
+
+def generateFor(session: Session, request: String, base: String, revise: Bool): IO[Candidate] =
+  if (Signal.get(session.provider) == 1) generateKimi(session, request, base, revise) else generateLive(session, request, base, revise)
+
+def liveKimiProof(): IO[Unit] =
+  for {
+    slot <- Generate.chatSlot()
+    provider = Signal.make(1)
+    session <- make(slot, provider, Kimi.secret())
+    candidate <- generateKimi(session, "A counter tool with a heading Counter and a button +1 that increments an Int signal.", starter(), false)
+    stored <- Fs.read(Fs.join(Fs.join(candidate.dir, "src"), "Main.scuzz"))
+    _ <- if (stored != candidate.source || !Str.contains(candidate.source, "Ui.run")) IO.fail("Kimi proof candidate source differs") else IO.pure(())
+    rev <- IO.attempt(generateKimi(session, "Change the heading text from Counter to My Counter. Keep the +1 button.", candidate.source, false))
+    _ <- Fs.delete(candidate.dir).handleErrorWith(_ => IO.pure(()))
+    _ <- rev match {
+  case Result.Err(error) => IO.fail(error)
+  case Result.Ok(revised) => IO.ensure(if (Str.contains(revised.source, "My Counter")) IO.pure(()) else IO.fail("Kimi revision missed heading"), Fs.delete(revised.dir).handleErrorWith(_ => IO.pure(())).flatMap(_ => IO.println("kimi tool proof ok")))
+}
+  } yield ()
 
 def fakeId(session: Session, revise: Bool): String =
   if (revise) Str.concat(Signal.get(session.selectedId), "-rev") else if (Signal.get(session.savedCount) == 0) "canned" else Str.concat("canned-", Str.fromInt(Signal.get(session.savedCount) + 1))
@@ -287,7 +337,7 @@ def create(session: Session, draft: Signal[String], revise: Bool): IO[Unit] =
   _ = Signal.set(session.summary, "")
   _ = Signal.set(session.diagnostic, "Preparing the tool request.")
   _ = Signal.set(draft, "")
-  result <- IO.attempt(generateLive(session, request, base, revise))
+  result <- IO.attempt(generateFor(session, request, base, revise))
   _ <- finishCreate(session, result, serial)
 } yield ()
   } yield ()
@@ -482,5 +532,5 @@ def pane(session: Session, draft: Signal[String]): View =
     hasDiagnostic = Signal.map(session.diagnostic, text => if (text == "") 0 else 1)
     state = Signal.map(session.stage, stageText)
     summaryTitle = Signal.map(session.summary, text => if (text == "") "" else "Model summary")
-  } yield View.scroll(View.padding(16, View.gap(12, View.column([View.row([View.icon(Icon.plus(), Theme.accent()), View.heading(2, View.text("Tools"))]), View.textColor(Theme.muted(), View.text("Describe a tool in the chat field. Create it here. Scuzz checks and runs each candidate before Open.")), View.showWhen(hasSaved, 1, View.gap(8, View.each(session.saved, tool => savedRow(session, tool)))), View.wrap([View.showWhen(idle, 1, createControl(session, draft, false)), View.showWhen(accepted, 1, View.showWhen(idle, 1, createControl(session, draft, true))), View.showWhen(ready, 1, View.button("Accept", _ => accept(session))), View.showWhen(ready, 1, View.dangerButton("Reject", _ => reject(session))), View.showWhen(canOpen, 1, openControl(session)), View.showWhen(opened, 1, closeControl(session))]), View.card(View.padding(16, View.gap(8, View.column([View.bindText(state), View.showWhen(hasSummary, 1, View.column([View.textColor(Theme.muted(), View.bindText(summaryTitle)), View.bindText(session.summary)])), View.showWhen(hasDiagnostic, 1, View.bindText(session.diagnostic))]))))]))))
+  } yield View.scroll(View.padding(16, View.gap(12, View.column([View.row([View.icon(Icon.plus(), Theme.accent()), View.heading(2, View.text("Tools"))]), View.textColor(Theme.muted(), View.text("Describe a tool in the chat field. Create it here with the provider selected in Settings. Scuzz checks and runs each candidate before Open.")), View.showWhen(hasSaved, 1, View.gap(8, View.each(session.saved, tool => savedRow(session, tool)))), View.wrap([View.showWhen(idle, 1, createControl(session, draft, false)), View.showWhen(accepted, 1, View.showWhen(idle, 1, createControl(session, draft, true))), View.showWhen(ready, 1, View.button("Accept", _ => accept(session))), View.showWhen(ready, 1, View.dangerButton("Reject", _ => reject(session))), View.showWhen(canOpen, 1, openControl(session)), View.showWhen(opened, 1, closeControl(session))]), View.card(View.padding(16, View.gap(8, View.column([View.bindText(state), View.showWhen(hasSummary, 1, View.column([View.textColor(Theme.muted(), View.bindText(summaryTitle)), View.bindText(session.summary)])), View.showWhen(hasDiagnostic, 1, View.bindText(session.diagnostic))]))))]))))
 

@@ -21,10 +21,10 @@ Devices of one user can sync encrypted data.
 It keeps each message on Headless and Desktop.
 Chat and tools share one workspace.
 The pinned local model is the default provider.
-Settings can select Kimi and accept a session API key.
+Settings can select Kimi for chat and tool generation and accept a session API key.
 An empty Settings key uses `KIMI_API_KEY` from the process environment.
 The session does not download model weights by itself.
-The chat session creates single-file UI tools with the pinned local catalog.
+The chat session creates single-file UI tools with the pinned local catalog or with Kimi when Kimi is selected.
 Scuzz checks and runs each candidate on Headless before Open becomes available.
 The user can open, accept, reject, or revise a tool.
 A live session restores every accepted tool from `.scuzz/os/tools.json`.
@@ -35,6 +35,13 @@ The initial generation took 61.54 s.
 The revision took 53.84 s.
 Both replies needed zero repairs and were accepted.
 One session does not establish sustained usefulness.
+One macOS ARM64 session also used `KIMI_API_KEY` from the environment with an empty Settings key.
+It ran Kimi chat in the Headless UI.
+It created a counter tool with Kimi and passed `scuzz check` and the finite Headless gate.
+It opened and closed the candidate, accepted it, revised it with Kimi, accepted the revision, and restored it in a new Headless session.
+No UI dump contained the API key.
+Live Kimi checks need a credential and network access.
+Default CI does not run live Kimi requests.
 The OS application runs on a host.
 It is not a machine bootloader.
 

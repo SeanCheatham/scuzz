@@ -19,7 +19,7 @@ The user and the OS create each tool together.
 The first OS interface is a chat window.
 The interface can change.
 A local model is the default generator.
-Chat Settings can select Kimi with a session API key.
+Chat Settings can select Kimi for chat and tool generation with a session API key.
 An empty Settings key uses `KIMI_API_KEY` from the process environment.
 Install the OS on a machine that can run that model.
 A detected host command can run headlessly only when its provider's terms permit that use.
@@ -31,7 +31,7 @@ CI checks that package, runs it on Headless, proves tool restore, and replays it
 Chat and tools share one workspace.
 The pinned local model is the default provider.
 The session does not download model weights by itself.
-The chat session creates single-file UI tools with the pinned local model.
+The chat session creates single-file UI tools with the pinned local model or with selected Kimi.
 Scuzz checks and runs each candidate on Headless before Open becomes available.
 The user can open, accept, reject, or revise a tool.
 A live session restores every accepted tool and its Store data.
@@ -135,7 +135,7 @@ A local model generates it.
 Hold host-command detection.
 Keep the local model as the default.
 Do not add an unencrypted sync path, a hosted relay, a provider SDK, or a Scuzz-operated remote model service for this arc.
-The direct Kimi chat provider uses the Settings key or `KIMI_API_KEY`.
+The direct Kimi provider uses the Settings key or `KIMI_API_KEY` for chat and tool generation.
 
 ## Execution boundary
 

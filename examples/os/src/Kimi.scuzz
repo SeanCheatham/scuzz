@@ -35,11 +35,67 @@ def parseReply(raw: String): Result[String, String] =
 } yield if (text == "") Result.Err("Kimi returned no text") else Result.Ok(text)
   }
 
+private def findToolUse(xs: List[Json]): Result[String, Json] =
+  if (List.isEmpty(xs)) Result.Err("Kimi returned no tool call") else if (Json.getStr(List.at(xs, 0), "type", "") == "tool_use") toolInputObject(field(List.at(xs, 0), "input")) else findToolUse(List.tail(xs))
+
+private def toolInputObject(input: Json): Result[String, Json] =
+  if (Json.isObj(input)) Result.Ok(input) else Result.Err("Kimi returned a non-object tool input")
+
+private def toolInputParsed(r: Result[String, Json]): Result[String, Json] =
+  r match {
+    case Result.Err(_) => Result.Err("Kimi returned invalid JSON")
+    case Result.Ok(j) => if (Json.getStr(j, "stop_reason", "") == "max_tokens") Result.Err("Kimi reached the output limit before returning a tool call") else findToolUse(Json.arr(field(j, "content")))
+  }
+
+def toolInputFrom(raw: String): Result[String, Json] =
+  toolInputParsed(Json.parse(raw))
+
+def payloadInputFrom(raw: String): Result[String, Json] =
+  toolInputFrom(raw) match {
+    case Result.Ok(input) => Result.Ok(input)
+    case Result.Err(_) => textPayload(Json.parse(raw))
+  }
+
+private def textPayload(r: Result[String, Json]): Result[String, Json] =
+  r match {
+    case Result.Err(_) => Result.Err("Kimi returned invalid JSON")
+    case Result.Ok(j) => textPayloadText(Str.trim(List.join(List.map(Json.arr(field(j, "content")), contentBlock), "")))
+  }
+
+private def textPayloadText(text: String): Result[String, Json] =
+  if (text == "") Result.Err("Kimi returned no tool call") else Json.parse(text) match {
+  case Result.Err(_) => Result.Err("Kimi returned no tool call")
+  case Result.Ok(parsed) => if (Json.isObj(parsed)) Result.Ok(parsed) else Result.Err("Kimi returned a non-object tool result")
+}
+
+def editFromInput(input: Json): Result[String, Repair.Edit] =
+  editCheckedInput(Str.trim(Json.getStr(input, "summary", "")), Json.getStr(input, "source", ""))
+
+private def editCheckedInput(summary: String, source: String): Result[String, Repair.Edit] =
+  if (summary == "") Result.Err("Kimi returned an empty summary") else if (Str.byteLen(summary) > 240) Result.Err("Kimi summary exceeds 240 bytes") else if (source == "") Result.Err("Kimi returned an empty source") else Result.Ok(Repair.Edit(summary = summary, source = source))
+
+def lineFromInput(input: Json): Result[String, String] =
+  lineChecked(Json.getStr(input, "line", ""))
+
+private def lineChecked(text: String): Result[String, String] =
+  if (text == "") Result.Err("Kimi repair returned an empty line") else if (Str.contains(text, """
+""") || Str.contains(text, "r")) Result.Err("Kimi repair returned multiple lines") else Result.Ok(text)
+
 private def message(item: (String, String)): Json =
   Json.Obj([("role", Json.Str(if (item._1 == "you") "user" else "assistant")), ("content", Json.Str(item._2))])
 
+private def noThinking(): Json =
+  Json.Obj([("type", Json.Str("disabled"))])
+
 private def request(history: List[(String, String)]): Json =
-  Json.Obj([("model", Json.Str("kimi-for-coding")), ("max_tokens", Json.Int(1024)), ("system", Json.Str("Reply to the user. Use short sentences. The chat session creates checked Scuzz tools.")), ("messages", Json.Arr(List.map(List.takeRight(history, 16), message)))])
+  Json.Obj([("model", Json.Str("kimi-for-coding")), ("max_tokens", Json.Int(1024)), ("thinking", noThinking()), ("system", Json.Str("Reply to the user. Use short sentences. The chat session creates checked Scuzz tools.")), ("messages", Json.Arr(List.map(List.takeRight(history, 16), message)))])
+
+def toolBody(system: String, prompt: String, maxTokens: Int, name: String, description: String, schema: Json): Json =
+  for {
+    tool = Json.Obj([("name", Json.Str(name)), ("description", Json.Str(description)), ("input_schema", schema)])
+    choice = Json.Obj([("type", Json.Str("tool")), ("name", Json.Str(name))])
+    user = Json.Obj([("role", Json.Str("user")), ("content", Json.Str(prompt))])
+  } yield Json.Obj([("model", Json.Str("kimi-for-coding")), ("max_tokens", Json.Int(maxTokens)), ("thinking", noThinking()), ("system", Json.Str(system)), ("tools", Json.Arr([tool])), ("tool_choice", choice), ("messages", Json.Arr([user]))])
 
 private def jsonText(j: Json): String =
   Json.stringify(j) match {
@@ -48,18 +104,116 @@ private def jsonText(j: Json): String =
   }
 
 private def headers(key: String): Map[String, String] =
-  Map.set(Map.set(Map.set(Map.set(Map.set(Map.empty(), "x-api-key", key), "anthropic-version", "2023-06-01"), "Content-Type", "application/json"), "User-Agent", "Scuzz"), "Prefer", "wait=120")
+  Map.set(Map.set(Map.set(Map.set(Map.set(Map.empty(), "x-api-key", key), "anthropic-version", "2023-06-01"), "Content-Type", "application/json"), "User-Agent", "Scuzz"), "Prefer", "wait=180")
 
-def chatReply(key: Secret, history: List[(String, String)]): IO[String] =
+private def credential(key: Secret): IO[String] =
   for {
     configured <- Sys.getenv("KIMI_API_KEY")
     text = credentialText(secretText(key), configured)
     _ <- if (text == "") IO.fail("Enter a Kimi API key in Settings or set KIMI_API_KEY.") else IO.pure(())
-    response <- IO.timeout(130000, Net.httpPost(endpoint(), headers(text), jsonText(request(history))))
-    _ <- if (response._1 >= 200 && response._1 < 300) IO.pure(()) else IO.fail(Str.concat("Kimi request failed with HTTP ", Str.fromInt(response._1)))
-    reply <- parseReply(response._3) match {
+  } yield text
+
+private def postRaw(key: Secret, body: Json): IO[String] =
+  for {
+    text <- credential(key)
+    response <- IO.timeout(190000, Net.httpPost(endpoint(), headers(text), jsonText(body)))
+    _ <- if (response._1 >= 200 && response._1 < 300) IO.pure(()) else IO.fail(Str.concat("Kimi request failed with HTTP ", Str.concat(Str.fromInt(response._1), Str.concat(": ", Str.take(response._3, 200)))))
+  } yield response._3
+
+def chatReply(key: Secret, history: List[(String, String)]): IO[String] =
+  for {
+    raw <- postRaw(key, request(history))
+    reply <- parseReply(raw) match {
   case Result.Ok(value) => IO.pure(value)
   case Result.Err(error) => IO.fail(error)
 }
   } yield reply
+
+private def postTool(key: Secret, system: String, prompt: String, maxTokens: Int, name: String, description: String, schema: Json): IO[Json] =
+  for {
+    rules = Str.concat(system, """
+Submit the answer by calling the tool. Do not write JSON in plain text.""")
+    body = toolBody(rules, prompt, maxTokens, name, description, schema)
+    _ <- if (name == "tool") for {
+  _ <- Fs.mkdirs("build/os/generation")
+  _ <- Fs.write("build/os/generation/last-request.json", jsonText(body))
+} yield () else IO.pure(())
+    raw <- postRaw(key, body)
+    _ <- if (name == "tool") Fs.write("build/os/generation/last-reply.json", raw) else IO.pure(())
+    input <- payloadInputFrom(raw) match {
+  case Result.Ok(value) => IO.pure(value)
+  case Result.Err(error) => IO.fail(error)
+}
+  } yield input
+
+def toolRules(): String =
+  Str.concat(Repair.editRules(), "\nKit signatures: Str.toInt(text, default) takes 2 arguments. Str.fromInt(n) takes 1 Int. Store.get(key) returns IO[String]. Store.set(key, value) returns IO[Unit]. View.heading(2, View.text(text)) takes level Int and a View child. View.text takes a String only. Never put a Signal value inside a View.column or View.row list. A lambda always uses => and never uses =. Exact idioms to copy: Signal.get binds with n = Signal.get(count). Signal.set inside a for block binds with _ = Signal.set(count, next). Store.get and Store.set bind with _ <-. Show an Int signal with View.bindText(Signal.map(count, n => Str.fromInt(n))). Increment button: View.iconLeadingButton(Icon.plus(), \"+1\", _ => Signal.set(count, Signal.get(count) + 1)).")
+
+def toolEditFromInput(input: Json): IO[Repair.Edit] =
+  editFromInput(input) match {
+    case Result.Ok(value) => IO.pure(value)
+    case Result.Err(error) => IO.fail(error)
+  }
+
+def editTool(key: Secret, requestText: String, base: String): IO[Repair.Edit] =
+  if (Str.byteLen(base) > 50000 || Str.byteLen(requestText) > 2000) IO.fail("tool request exceeds the model context limit") else for {
+  input <- postTool(key, toolRules(), Repair.editUser(requestText, base), 8192, "tool", "Submit the tool summary and complete Scuzz source.", Repair.toolSchema())
+  edit <- toolEditFromInput(input)
+  source <- repairLines(key, Repair.finish(edit.source), 4)
+} yield Repair.Edit(summary = edit.summary, source = source)
+
+def fixTool(key: Secret, requestText: String, src: String, failure: String): IO[Repair.Edit] =
+  if (Str.byteLen(src) > 50000 || Str.byteLen(requestText) > 2000) IO.fail("tool request exceeds the model context limit") else for {
+  rules = Str.concat(toolRules(), """
+The previous source failed Scuzz check or its Headless run. Fix every reported error. Keep the behavior the user asked for. Return the full corrected file.""")
+  user = Str.concat(requestText, Str.concat("""
+
+Current source:
+""", Str.concat(src, Str.concat("""
+
+Gate failure:
+""", Str.take(failure, 3000)))))
+  input <- postTool(key, rules, user, 8192, "tool", "Submit the corrected tool summary and complete Scuzz source.", Repair.toolSchema())
+  edit <- toolEditFromInput(input)
+  fixed <- repairLines(key, Repair.finish(edit.source), 2)
+} yield Repair.Edit(summary = edit.summary, source = fixed)
+
+private def repairLines(key: Secret, src: String, left: Int): IO[String] =
+  repairLinesReport(key, src, Repair.report(src), left, "")
+
+private def repairHint(prompt: String, feedback: String): String =
+  if (feedback == "") prompt else Str.concat(prompt, Str.concat("""
+Previous reply rejected: """, Str.concat(feedback, ". Return one line only.")))
+
+private def repairStep(src: String, found: String, line: Int, old: String, input: Json): Result[String, String] =
+  lineFromInput(input) match {
+    case Result.Err(error) => Result.Err(error)
+    case Result.Ok(text) => if (!Repair.keepsQuotes(old, text)) Result.Err("Kimi repair dropped quoted text") else repairNext(src, found, line, text)
+  }
+
+private def repairNext(src: String, found: String, line: Int, text: String): Result[String, String] =
+  nextReport(Repair.finish(Repair.replaceLine(src, line, text)), found)
+
+private def nextReport(next: String, found: String): Result[String, String] =
+  if (Repair.report(next) == found) Result.Err("diagnostic did not change") else Result.Ok(next)
+
+private def repairLinesReport(key: Secret, src: String, found: String, left: Int, feedback: String): IO[String] =
+  if (found == "[]" || left <= 0) IO.pure(src) else repairOne(key, src, found, Repair.diagLine(found), left, feedback)
+
+private def repairOne(key: Secret, src: String, found: String, line: Int, left: Int, feedback: String): IO[String] =
+  for {
+    old = Repair.lineAt(src, line)
+    done <- if (old == "") IO.pure(src) else for {
+  prompt = repairHint(Repair.prompt(Repair.diagMessage(found), old), feedback)
+  input <- postTool(key, "Repair one Scuzz line. Submit the full replacement line.", prompt, 1024, "line", "Submit one replacement Scuzz line.", Repair.lineSchema())
+  _ <- Fs.write("build/os/generation/last-repair.json", jsonText(Json.Obj([("diagnostic", Json.Str(found)), ("source", Json.Str(old)), ("reply", input)])))
+  next <- repairStep(src, found, line, old, input) match {
+  case Result.Err(error) => repairLinesReport(key, src, found, left - 1, error)
+  case Result.Ok(repaired) => repairLinesReport(key, repaired, Repair.report(repaired), left - 1, "")
+}
+} yield next
+  } yield done
+
+def liveChatProof(): IO[Unit] =
+  chatReply(secret(), [("you", "Reply with the exact token SCUZZ_KIMI_OK and nothing else.")]).flatMap(text => if (Str.contains(text, "SCUZZ_KIMI_OK")) IO.println("kimi chat proof ok") else IO.fail(Str.concat("unexpected Kimi chat reply: ", Str.take(text, 200))))
 

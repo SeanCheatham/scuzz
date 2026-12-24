@@ -12,8 +12,9 @@ The pinned local model is the default provider.
 Settings can select Kimi with a session API key.
 When the Settings key is empty, Kimi reads `KIMI_API_KEY` from the process environment.
 Kimi uses the Anthropic Messages API at `api.kimi.ai`.
+Chat and tool generation both use the selected provider.
 The session does not download model weights by itself.
-The chat session creates single-file UI tools with the pinned local model.
+The chat session creates single-file UI tools with the selected provider.
 Scuzz checks and runs each candidate on Headless before Open becomes available.
 The user can open, accept, reject, or revise a tool.
 A live session restores every accepted tool from `.scuzz/os/tools.json`.
@@ -53,8 +54,8 @@ See [`philosophy.md`](philosophy.md#os).
 | UI | `View`, `Ui`, and the Skia C interface | Swing, JavaFX, Compose Multiplatform, Flutter widgets, SwiftUI, UIKit widgets, WinUI wrappers, and platform channels |
 | Watch | Source rebuilds; restart for IO apps; View reload for UI apps | Flutter DevTools and VM patching |
 | Diagnostics | `scuzz check`, JSON diagnostics, and `scuzz lsp` | A second checker, a separate `lint` command, and generated `*.g.scuzz` sources |
-| Generation | Pinned local llama.cpp, a fixed GGUF catalog, explicit limits, and direct Kimi chat with a Settings key or `KIMI_API_KEY` | Provider SDKs, a Scuzz-operated remote model service, arbitrary models, conversion, telemetry, and training. Host-command detection stays later |
-| OS application | The language toolchain, the current Headless, Desktop, and Mobile runtimes, Local and Kimi chat, and checked local tools in one `examples/os` workspace | Tool data migration, host-command detection, peer-to-peer sync, and hosted relays |
+| Generation | Pinned local llama.cpp, a fixed GGUF catalog, explicit limits, and direct Kimi chat and tool generation with a Settings key or `KIMI_API_KEY` | Provider SDKs, a Scuzz-operated remote model service, arbitrary models, conversion, telemetry, and training. Host-command detection stays later |
+| OS application | The language toolchain, the current Headless, Desktop, and Mobile runtimes, Local and Kimi chat and tool generation, and checked tools in one `examples/os` workspace | Tool data migration, host-command detection, peer-to-peer sync, and hosted relays |
 | Self-hosting | One Scuzz product CLI; newest GitHub `v*` release for bootstrap; product version in `VERSION` | A second shipped toolchain or cargo as the product compiler |
 | Packaging | macOS app bundles, Android debug APKs, iOS simulator apps, and WebAssembly GUI apps | Gradle or CocoaPods as Scuzz APIs |
 
