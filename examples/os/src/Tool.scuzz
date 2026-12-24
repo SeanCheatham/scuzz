@@ -301,18 +301,103 @@ def publish(session: Session, candidate: Candidate): Unit =
     _ = Signal.set(session.diagnostic, "")
   } yield Signal.set(session.stage, 2)
 
-def generateLive(session: Session, request: String, base: String, revise: Bool): IO[Candidate] =
+def localKitFacts(): String =
+  "Tool kit facts: View.checkbox(sig, label) and View.switch(sig, label) take Signal[Int] (1 is on, 0 is off), never Signal[Bool]. View.slider(value, label, min, max, step) takes Signal[Int] and positive Int step. View.segmented(selected, label, choices) takes Signal[Int] index and List[String]. View.select(selected, label, optionsSignal) takes exactly 3 args: Signal[Int] index and Signal[List[String]]. View.editor(textSignal) edits Signal[String]. View.divider() takes 0 args. Never use View.spacer, View.label, Signal.init, or a Time module. A lambda takes ONE parameter like x => expr, never (a, b) =>. List.filter and View.each pass only the item, never an index. Remove by value with List.filter(items, item => item != target). Only these icons exist: Icon.plus(), Icon.check(), Icon.close(), Icon.book(), Icon.code(), Icon.link(), Icon.settings(), Icon.send(). Never use Icon.trash(). Str.toInt(text, default) returns Int. Str.parseInt(text) and Float.parse(text) return Result. Bind Store.get, Store.set, Ui.run with <-. Bind Signal.get with = and Signal.set with _ =. A handler with only _ = Signal.set steps and no <- IO call is pure: return IO.pure(Signal.set(...)) directly, never a pure for block. summary is a short tool name of 2 to 6 words."
+
+def localToolRules(revise: Bool): String =
+  Str.concat(Str.replace(Repair.editRules(), "summary is one short sentence.", "summary is a short tool name of 2 to 6 words."), Str.concat(" ", Str.concat(localKitFacts(), if (revise) " Keep behavior the user did not ask to change." else " Replace the starter with the tool the user asked for.")))
+
+def localFixRules(revise: Bool): String =
+  Str.concat(localToolRules(revise), " The previous source failed Scuzz check or its Headless gate. Fix every reported error. Keep the requested behavior.")
+
+def localFixUser(request: String, src: String, failure: String): String =
+  Str.concat(request, Str.concat("""
+
+Current source:
+""", Str.concat(src, Str.concat("""
+
+Gate failure:
+""", Str.take(failure, 1600)))))
+
+def localNewUser(request: String, src: String): String =
+  Str.concat(request, Str.concat("""
+
+Starter file for Scuzz idioms and Store pattern. Build the requested tool, not the starter, unless they match:
+""", src))
+
+def localEditBody(key: String, rules: String, user: String, seedN: Int): Json =
+  Json.Obj([("model", Json.Str(key)), ("messages", Json.Arr([Json.Obj([("role", Json.Str("system")), ("content", Json.Str(rules))]), Json.Obj([("role", Json.Str("user")), ("content", Json.Str(user))])])), ("stream", Json.Bool(false)), ("max_tokens", Json.Int(1024)), ("temperature", Json.Float(0.2)), ("top_p", Json.Float(0.8)), ("top_k", Json.Int(20)), ("seed", Json.Int(seedN)), ("cache_prompt", Json.Bool(true)), ("reasoning_effort", Json.Str("none")), ("response_format", Json.Obj([("type", Json.Str("json_schema")), ("json_schema", Json.Obj([("name", Json.Str("tool")), ("strict", Json.Bool(true)), ("schema", Repair.toolSchema())]))]))])
+
+def generateLive(session: Session, request: String, base: String, revise: Bool, epochN: Int): IO[Candidate] =
   for {
     process <- Generate.process(session.slot, message => Signal.set(session.diagnostic, message))
-    body = Repair.editBody(process.key, request, base)
+    _ <- ensureCurrent(session, epochN)
+    user = if (revise) Repair.editUser(request, base) else localNewUser(request, base)
+    candidate <- localAttempt(session, process, user, request, revise, epochN, 1, 2)
+  } yield candidate
+
+private def localOne(session: Session, process: Generate.Process, rules: String, user: String, seedN: Int, epochN: Int): IO[Repair.Edit] =
+  for {
+    _ <- ensureCurrent(session, epochN)
+    body = localEditBody(process.key, rules, user, seedN)
     _ <- Generate.checkContext(process, Models.field(body, "messages"), 1024)
     _ <- Fs.mkdirs("build/os/generation")
     _ <- Fs.write("build/os/generation/last-request.json", Repair.text(body))
     raw <- Repair.post(process.url, process.key, body)
     _ <- Fs.write("build/os/generation/last-reply.json", raw)
-    edit <- Repair.editToolReply(raw, process.url, process.key, process.key)
-    candidate <- checkGenerated(session, edit, revise)
+    _ <- ensureCurrent(session, epochN)
+    edit <- Repair.editDetails(raw)
+  } yield edit
+
+private def localAttempt(session: Session, process: Generate.Process, user: String, request: String, revise: Bool, epochN: Int, attemptN: Int, remaining: Int): IO[Candidate] =
+  for {
+    editR <- IO.attempt(localOne(session, process, if (attemptN == 1) localToolRules(revise) else localFixRules(revise), user, attemptN, epochN))
+    candidate <- editR match {
+  case Result.Err(e) => localRetryOrFail(session, process, user, request, e, revise, epochN, attemptN, remaining)
+  case Result.Ok(edit) => IO.attempt(checkGenerated(session, edit, revise)).flatMap(r => r match {
+  case Result.Ok(c) => IO.pure(c)
+  case Result.Err(e) => localRetryOrFail(session, process, localFixUser(request, edit.source, e), request, e, revise, epochN, attemptN, remaining)
+})
+}
   } yield candidate
+
+private def localRetryOrFail(session: Session, process: Generate.Process, nextUser: String, request: String, error: String, revise: Bool, epochN: Int, attemptN: Int, remaining: Int): IO[Candidate] =
+  if (remaining <= 0 || Str.contains(error, "exceeds the model context")) IO.fail(error) else for {
+  _ <- ensureCurrent(session, epochN)
+  _ = Signal.set(session.diagnostic, Str.concat("Local model is repairing the tool (attempt ", Str.concat(Str.fromInt(attemptN + 1), ").")))
+  candidate <- localAttempt(session, process, nextUser, request, revise, epochN, attemptN + 1, remaining - 1)
+} yield candidate
+
+def liveLocalSuite(): IO[Unit] =
+  for {
+    slot <- Generate.chatSlot()
+    provider = Signal.make(0)
+    session <- make(slot, provider, Kimi.secret(), Signal.make(""))
+    epochN = Signal.get(session.epoch)
+    l1 <- localBenchCase(session, "counter", "A counter tool with a heading Counter, a label showing the count number, a +1 button that increments and saves the count in Store, and a Reset button that sets it to 0 and saves.", epochN).flatMap(line => IO.println(line).map(_ => line))
+    l2 <- localBenchCase(session, "reading-list", "A reading list tool with a text field for a book title, an Add button that appends the title to a list and saves to Store, and a Remove button on each row. Load saved items from Store on start.", epochN).flatMap(line => IO.println(line).map(_ => line))
+    l3 <- localBenchCase(session, "slider-volume", "A volume tool with a slider from 0 to 100, a label showing the volume value, and a Reset volume button that sets volume to 0.", epochN).flatMap(line => IO.println(line).map(_ => line))
+    lines = [l1, l2, l3]
+    _ <- IO.println(Str.concat("local-suite passes=", Str.concat(Str.fromInt(countSweepPasses(lines)), "/3")))
+  } yield ()
+
+private def localBenchCase(session: Session, slug: String, request: String, epochN: Int): IO[String] =
+  for {
+    start <- Clock.monotonic()
+    result <- IO.attempt(generateLive(session, request, starter(), false, epochN))
+    stop <- Clock.monotonic()
+    ms = stop - start
+    line <- result match {
+  case Result.Ok(candidate) => removeDir(candidate.dir).map(_ => Str.concat("local-suite ", Str.concat(slug, Str.concat(" pass ms=", Str.concat(Str.fromInt(ms), Str.concat(" summary=", candidate.summary))))))
+  case Result.Err(error) => for {
+  src <- Fs.read("build/os/generation/last-reply.json").handleErrorWith(_ => IO.pure(""))
+  _ <- Fs.write(Str.concat("build/os/generation/local-fail-", Str.concat(slug, ".json")), Str.concat(src, Str.concat("""
+
+ERROR:
+""", error)))
+} yield Str.concat("local-suite ", Str.concat(slug, Str.concat(" fail ms=", Str.concat(Str.fromInt(ms), Str.concat(" error=", Str.take(error, 300))))))
+}
+  } yield line
 
 def removeDir(dir: String): IO[Unit] =
   if (dir == "") IO.pure(()) else Fs.delete(dir).handleErrorWith(_ => IO.pure(()))
@@ -331,8 +416,11 @@ def writeAndGate(session: Session, id: String, dir: String, edit: Repair.Edit, r
     _ <- writeCandidate(dir, edit.source)
     _ <- if (revise) seedStore(dir, Signal.get(session.acceptedDir)) else IO.pure(())
     exe <- cli()
+    fmtR <- IO.timeout(60000, Sys.exec(Str.concat(quote(exe), Str.concat(" fmt ", quote(dir)))))
+    _ <- if (fmtR._1 == 0) IO.pure(()) else IO.fail(commandError("generated tool failed scuzz fmt", fmtR))
+    formatted <- Fs.read(Fs.join(Fs.join(dir, "src"), "Main.scuzz"))
     _ <- runGate(exe, dir)
-  } yield Candidate(id, dir, edit.summary, edit.source)
+  } yield Candidate(id, dir, edit.summary, formatted)
 
 private def turnLine(item: (String, String)): String =
   Str.concat(item._1, Str.concat(": ", item._2))
@@ -401,7 +489,7 @@ def retryKimiSource(session: Session, job: String, prev: Repair.Edit, error: Str
   } yield candidate
 
 def generateFor(session: Session, request: String, base: String, revise: Bool, epochN: Int): IO[Candidate] =
-  if (Signal.get(session.provider) == 1) generateKimiRun(session, request, base, revise, epochN) else generateLive(session, request, base, revise)
+  if (Signal.get(session.provider) == 1) generateKimiRun(session, request, base, revise, epochN) else generateLive(session, request, base, revise, epochN)
 
 def liveKimiProof(): IO[Unit] =
   for {

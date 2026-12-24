@@ -161,10 +161,75 @@ class SessionRunner:
                 pass
 
 
+def run_persistence_check(root: Path, cli: Path, tool_dir: Path):
+    if not tool_dir.is_absolute():
+        tool_dir = root / tool_dir
+    env = {k: v for k, v in os.environ.items() if not k.startswith("SCUZZ_UI_")}
+    env.update(SCUZZ_HOME=str(root), SCUZZ=str(cli), SCUZZ_EXECUTABLE=str(cli))
+    bdir = tool_dir / "build"
+
+    def run_ops(events, name: str) -> dict:
+        script = bdir / f"{name}.ops.json"
+        script.parent.mkdir(parents=True, exist_ok=True)
+        script.write_text(json.dumps({"v": 1, "kind": "inject", "events": events}))
+        dump_p = bdir / f"{name}.json"
+        if dump_p.exists():
+            dump_p.unlink()
+        r = subprocess.run(
+            [str(cli), "run", "--target", "headless", "--exec", f"build/{script.name}", "--dump", f"build/{name}.json", "."],
+            cwd=tool_dir,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+        if r.returncode != 0:
+            raise RuntimeError(f"Headless persistence run failed: {r.stderr[-400:]}")
+        return json.loads(dump_p.read_text())
+
+    def text_labels(d: dict) -> list[str]:
+        out: list[str] = []
+        def walk(ns):
+            for n in ns:
+                if n.get("role") == "text" and n.get("label"):
+                    out.append(n["label"])
+                walk(n.get("children", []))
+        walk(d.get("a11y", []))
+        return out
+
+    init = run_ops([{"op": "pump", "k": 2}], "persist-init")
+    labels0 = text_labels(init)
+    taps = init.get("taps", [])
+    fields = init.get("fields", [])
+    skip = ("reset", "clear", "remove", "delete", "close")
+    primary = next(
+        (t["i"] for t in taps if not any(s in t.get("label", "").lower() for s in skip)),
+        taps[0]["i"] if taps else None,
+    )
+    events = []
+    if fields and primary is not None:
+        fi = fields[0]["i"]
+        events += [
+            {"op": "select", "i": fi, "start": 0, "end": 99},
+            {"op": "type", "i": fi, "value": "persist-sample"},
+        ]
+    if primary is not None:
+        events += [{"op": "tap", "i": primary} for _ in range(3)]
+    events.append({"op": "pump", "k": 3})
+    after = run_ops(events, "persist-after")
+    labels1 = text_labels(after)
+    fresh = run_ops([{"op": "pump", "k": 2}], "persist-fresh")
+    labels2 = text_labels(fresh)
+    print(f"persistence labels initial={labels0} after_taps={labels1} fresh={labels2}", flush=True)
+    assert labels1 == labels2, (labels1, labels2)
+    print(f"HEADLESS_PERSIST_CHECK_OK changed={labels1 != labels0}", flush=True)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--cli", default="", help="scuzz CLI binary (default: examples/cli/build/cli)")
     ap.add_argument("--wish", default=WISH, help="user wish sent to chat before Use for tool")
+    ap.add_argument("--persist-check", action="store_true", help="check Headless labels survive a fresh process after taps")
     args = ap.parse_args()
 
     root = Path(__file__).resolve().parent.parent
@@ -257,6 +322,9 @@ def main() -> int:
         cat_obj = json.loads(catalog.read_text())
         assert cat_obj["tools"][0].get("gen") == "Kimi"
         print("accepted Kimi tool with provenance and catalog entry", flush=True)
+
+        if args.persist_check:
+            run_persistence_check(root, cli, Path(runner.sig("acceptedDir")))
 
         runner.stop()
         runner.start()

@@ -166,7 +166,7 @@ A live tool run uses the tool directory as the working directory.
 The starter habit tracker loads and saves habits through Store.
 The current request and raw model reply live under `build/os/generation/`.
 Scuzz resolves the CLI through `SCUZZ`, then `SCUZZ_HOME/bin/scuzz`, then `scuzz` on PATH.
-It checks the candidate and runs it on Headless before enabling Open.
+It formats the candidate with `scuzz fmt`, stores the formatted source as the candidate source, then checks it and runs it on Headless before enabling Open.
 It also builds a finite Headless interaction script from the initial structural dump. The script taps up to the first two buttons and selects and types into the first field when one exists. It restores candidate Store data after that script and reloads the candidate on Headless.
 The smoke run must exit cleanly, leave non-empty labels, and keep the typed text in that field when the same field label remains present. A smoke state failure triggers the same repair path as a check failure.
 Open runs an incremental desktop build and executes the tool binary directly with Desktop runtime environment and the tool directory as working directory.
@@ -209,6 +209,8 @@ Kimi tool candidates pass the same source check and Headless gate as local candi
 Kimi tool generation and repair include recent chat turns from the shared workspace.
 When Kimi is selected and the message field is empty, Create tool and Revise tool use the recent conversation as the request.
 Local tool generation still requires request text in the field.
+Local tool generation parses structured JSON edits and uses at most three full-file model calls per tool request, with compact verified kit rules and a gate-failure repair prompt on retries.
+Local generation and repair check the session epoch before model calls and after replies, so Cancel stops late publication.
 Reject removes an unaccepted candidate directory from disk.
 Session exit removes an unaccepted candidate directory that was never accepted.
 Host-command detection stays later.
