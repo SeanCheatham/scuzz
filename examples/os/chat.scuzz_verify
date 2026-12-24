@@ -203,7 +203,7 @@ oracle kimiToolBodyUsesThinkingAndTool(): Bool =
   } yield Json.getStr(body, "model", "") == "kimi-for-coding" && Json.getInt(body, "max_tokens", 0) == 12288 && List.len(Json.arr(headJson(Json.get(body, "tools")))) == 1 && Json.getStr(choice, "type", "") == "auto" && Json.getStr(thinking, "type", "") == "enabled" && Json.getInt(thinking, "budget_tokens", 0) == 4096
 
 oracle kimiReferenceExamplesCheck(): Bool =
-  Tool.sourceOk(Kimi.referenceApp()) && Repair.report(Kimi.parseExample()) == "[]" && Repair.report(Kimi.parseFloatExample()) == "[]" && Repair.report(Kimi.pureHandlerExample()) == "[]"
+  Tool.sourceOk(Kimi.referenceApp()) && Repair.report(Kimi.parseExample()) == "[]" && Repair.report(Kimi.parseFloatExample()) == "[]" && Repair.report(Kimi.pureHandlerExample()) == "[]" && Repair.report(Kimi.searchFilterExample()) == "[]"
 
 def sourceViewShowsCode(t: Timeline): Verdict =
   Verdict.onHit(t, "outlined:View source", pair => pair match {
