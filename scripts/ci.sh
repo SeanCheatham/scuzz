@@ -95,7 +95,9 @@ Slices (same names as ci.yml where one step maps to one slice):
   desktop         Desktop peer + X11 (needs xvfb)
   mobile          mobile shell + package targets
   ios             local iOS simulator loop (Apple Silicon + Xcode)
-  web             Docs package + browser input + Headless claims
+  web-net         web net browser checks + Docs web package and browser input
+  web-ui          layout, control, shaping, and text browser checks
+  web-motion      motion and bounds browser checks + Docs corpus replay + hot reload
 
 Examples:
   ./scripts/bootstrap.sh
@@ -741,46 +743,50 @@ command(['check', package], 'valid-check')
 require_output(command(['eval', package], 'valid-eval').stdout, expected, 'evaluator model')
 require_output(native(package, 'valid'), expected, 'native model')
 # Check separate module types with both declaration orders.
-for case in cases[:6]:
-    for reverse in [False, True]:
-        label = f"modules-{case['seed']}-{int(reverse)}"
-        modules = root / label
-        (modules / 'src').mkdir(parents=True)
-        (modules / 'scuzz.toml').write_text('[package]\nname="generated"\n')
-        for stem, source in case['modules']:
-            if reverse:
-                stem = {'A': 'Z', 'B': 'A'}.get(stem, stem)
-                source = source.replace('A.', 'Z.').replace('B.', 'A.').replace('shadow(A: Holder)', 'shadow(Z: Holder)')
-            (modules / f'src/{stem}.scuzz').write_text(source)
-        module_claims = '\n'.join([
-            'oracle domainValues(): Bool =\n  Main.privateValues() == 0\n',
-            'oracle fromA(c: A.Choice[String]): Bool =\n  c match { case A.Choice.Wrap(A.Box(text)) => A.read(c) == Str.len(text) case A.Choice.End => A.read(c) == 0 }\n',
-            'oracle fromB(c: B.Choice[Int]): Bool =\n  c match { case B.Choice.Wrap(marker, B.Box(_, value)) => B.read(c) == marker + value case B.Choice.End => B.read(c) == 0 }\n',
-        ])
+def check_module(case, reverse):
+    label = f"modules-{case['seed']}-{int(reverse)}"
+    modules = root / label
+    (modules / 'src').mkdir(parents=True)
+    (modules / 'scuzz.toml').write_text('[package]\nname="generated"\n')
+    for stem, source in case['modules']:
         if reverse:
-            module_claims = module_claims.replace('A.', 'Z.').replace('B.', 'A.')
-        (modules / 'modules.scuzz_verify').write_text(module_claims)
-        expected_module = str(21 + 2 * (case['seed'] % 6)) + '\n'
-        command(['fmt', modules], label + '-format')
-        command(['check', modules], label + '-check')
-        require_output(command(['eval', modules], label + '-eval').stdout, expected_module, label + ' evaluator')
-        require_output(native(modules, label), expected_module, label + ' native')
-        command(['fuzz', '--iterations', '6', '--seed', '41', modules], label + '-campaign')
-        module_summary = json.loads((modules / 'build/fuzz/summary.json').read_text())
-        assert module_summary['fuzz']['ok'] and module_summary['fuzz']['search'] > 0
-        original_main = (modules / 'src/Main.scuzz').read_text()
-        owner = 'Z' if reverse else 'A'
-        for bad, rule in [
-            (f'def bad(): {owner}.Positive = {owner}.Positive(-1)', 'private record constructor'),
-            (f'def bad(p: {owner}.Positive): {owner}.Positive = p.copy(value = -1)', 'private record copy'),
-            (f'record Wrapped(value: {owner}.Positive)\ndef bad(p: {owner}.Positive): {owner}.Positive = Wrapped(p).copy(value = -1).value', 'expected'),
-            (f'def bad(): {owner}.PrivateBox[String] = {owner}.PrivateBox("bad")', 'private record constructor'),
-        ]:
-            (modules / 'src/Main.scuzz').write_text(original_main + '\n' + bad + '\n')
-            command(['fmt', modules], label + '-private-format')
-            rejected = command(['check', modules], label + '-private-check', success=False)
-            assert rule in rejected.stdout, (label, bad, rejected.stdout)
-        (modules / 'src/Main.scuzz').write_text(original_main)
+            stem = {'A': 'Z', 'B': 'A'}.get(stem, stem)
+            source = source.replace('A.', 'Z.').replace('B.', 'A.').replace('shadow(A: Holder)', 'shadow(Z: Holder)')
+        (modules / f'src/{stem}.scuzz').write_text(source)
+    module_claims = '\n'.join([
+        'oracle domainValues(): Bool =\n  Main.privateValues() == 0\n',
+        'oracle fromA(c: A.Choice[String]): Bool =\n  c match { case A.Choice.Wrap(A.Box(text)) => A.read(c) == Str.len(text) case A.Choice.End => A.read(c) == 0 }\n',
+        'oracle fromB(c: B.Choice[Int]): Bool =\n  c match { case B.Choice.Wrap(marker, B.Box(_, value)) => B.read(c) == marker + value case B.Choice.End => B.read(c) == 0 }\n',
+    ])
+    if reverse:
+        module_claims = module_claims.replace('A.', 'Z.').replace('B.', 'A.')
+    (modules / 'modules.scuzz_verify').write_text(module_claims)
+    expected_module = str(21 + 2 * (case['seed'] % 6)) + '\n'
+    command(['fmt', modules], label + '-format')
+    command(['check', modules], label + '-check')
+    require_output(command(['eval', modules], label + '-eval').stdout, expected_module, label + ' evaluator')
+    require_output(native(modules, label), expected_module, label + ' native')
+    command(['fuzz', '--iterations', '6', '--seed', '41', modules], label + '-campaign')
+    module_summary = json.loads((modules / 'build/fuzz/summary.json').read_text())
+    assert module_summary['fuzz']['ok'] and module_summary['fuzz']['search'] > 0
+    original_main = (modules / 'src/Main.scuzz').read_text()
+    owner = 'Z' if reverse else 'A'
+    for bad, rule in [
+        (f'def bad(): {owner}.Positive = {owner}.Positive(-1)', 'private record constructor'),
+        (f'def bad(p: {owner}.Positive): {owner}.Positive = p.copy(value = -1)', 'private record copy'),
+        (f'record Wrapped(value: {owner}.Positive)\ndef bad(p: {owner}.Positive): {owner}.Positive = Wrapped(p).copy(value = -1).value', 'expected'),
+        (f'def bad(): {owner}.PrivateBox[String] = {owner}.PrivateBox("bad")', 'private record constructor'),
+    ]:
+        (modules / 'src/Main.scuzz').write_text(original_main + '\n' + bad + '\n')
+        command(['fmt', modules], label + '-private-format')
+        rejected = command(['check', modules], label + '-private-check', success=False)
+        assert rule in rejected.stdout, (label, bad, rejected.stdout)
+    (modules / 'src/Main.scuzz').write_text(original_main)
+
+from concurrent.futures import ThreadPoolExecutor
+with ThreadPoolExecutor(max_workers=4) as pool:
+    list(pool.map(lambda pair: check_module(*pair),
+                  [(case, reverse) for case in cases[:6] for reverse in (False, True)]))
 
 command(['fuzz', '--iterations', '16', '--seed', '41', package], 'valid-campaign')
 summary = json.loads((package / 'build/fuzz/summary.json').read_text())
@@ -1174,16 +1180,16 @@ PY_MOTION
   "$SCUZZ" exec examples/counter quit
   wait $daemon_pid
   trap - EXIT
-  "$SCUZZ" fuzz --iterations 0 examples/counter
+  SCUZZ_FUZZ_ENGINE=compiled "$SCUZZ" fuzz --iterations 0 examples/counter
   "$SCUZZ" run --target headless --exec "" examples/studio
   test -f examples/studio/build/snapshot.png
-  "$SCUZZ" fuzz --iterations 0 examples/studio
+  SCUZZ_FUZZ_ENGINE=compiled "$SCUZZ" fuzz --iterations 0 examples/studio
   "$SCUZZ" check examples/repair
   "$SCUZZ" check examples/os
   "$SCUZZ" run --target headless --exec "" examples/os
   test -f examples/os/build/snapshot.png
   SCUZZ_OS_TOOL_PROOF=1 "$SCUZZ" run --target headless examples/os
-  "$SCUZZ" fuzz --iterations 0 examples/os
+  SCUZZ_FUZZ_ENGINE=compiled "$SCUZZ" fuzz --iterations 0 examples/os
   "$SCUZZ" check examples/layout
   "$SCUZZ" fuzz --iterations 16 examples/layout
   prove_evaluator_replay layout
@@ -3493,7 +3499,7 @@ PY_PARITY
 
 slice_tyck_replay() {
   need_scuzz
-  "$SCUZZ" fuzz --iterations 0 examples/tyck
+  SCUZZ_FUZZ_ENGINE=compiled "$SCUZZ" fuzz --iterations 0 examples/tyck
   prove_evaluator_replay tyck
 }
 
@@ -3681,7 +3687,7 @@ PY_LEXER
 
 slice_codegen_replay() {
   need_scuzz
-  "$SCUZZ" fuzz --iterations 0 examples/codegen
+  SCUZZ_FUZZ_ENGINE=compiled "$SCUZZ" fuzz --iterations 0 examples/codegen
   prove_evaluator_replay codegen
   prove_lexer_stack
   prove_probe_startup
@@ -3743,7 +3749,7 @@ PY
   wait "$pid"
 }
 
-slice_web() (
+slice_web_net() (
   need_scuzz
   need_cmd python3 'Install Python 3 to build for the web'
   python3 crates/embedder-web/test_sdk.py
@@ -3830,6 +3836,14 @@ SH
   grep -q 'web compiler failed' "$web_tmp/failure.log"
   grep -q 'web package failed with exit code 23' "$web_tmp/failure.log"
   node crates/embedder-web/test.cjs "$web_tmp/docs output/package/web"
+)
+
+slice_web_ui() (
+  need_scuzz
+  need_cmd python3 'Install Python 3 to build for the web'
+  need_cmd node 'Install Node.js and Playwright 1.63.0 with Chromium'
+  web_tmp="$(mktemp -d)"
+  trap 'rm -rf "$web_tmp"' EXIT
   "$SCUZZ" check examples/layout
   "$SCUZZ" package --target web --out-dir "$web_tmp/layout output" examples/layout
   node crates/embedder-web/test.cjs "$web_tmp/layout output/package/web" '' layout
@@ -3871,6 +3885,32 @@ PY_RANGE
   "$SCUZZ" check examples/disclosure
   "$SCUZZ" package --target web --out-dir "$web_tmp/disclosure output" examples/disclosure
   node crates/embedder-web/test.cjs "$web_tmp/disclosure output/package/web" '' disclosure
+  "$SCUZZ" check examples/select
+  "$SCUZZ" package --target web --out-dir "$web_tmp/select output" examples/select
+  node crates/embedder-web/test.cjs "$web_tmp/select output/package/web" '' select
+  "$SCUZZ" check examples/choices
+  "$SCUZZ" package --target web --out-dir "$web_tmp/choices output" examples/choices
+  node crates/embedder-web/test.cjs "$web_tmp/choices output/package/web" '' choices
+  "$SCUZZ" check examples/split
+  "$SCUZZ" package --target web --out-dir "$web_tmp/split output" examples/split
+  node crates/embedder-web/test.cjs "$web_tmp/split output/package/web" '' split
+  "$SCUZZ" check examples/themes
+  "$SCUZZ" package --target web --out-dir "$web_tmp/themes output" examples/themes
+  node crates/embedder-web/test.cjs "$web_tmp/themes output/package/web" '' themes
+  "$SCUZZ" check examples/text
+  "$SCUZZ" package --target web --out-dir "$web_tmp/text output" examples/text
+  node crates/embedder-web/test.cjs "$web_tmp/text output/package/web" '' text
+  "$SCUZZ" check examples/measured
+  "$SCUZZ" package --target web --out-dir "$web_tmp/measured output" examples/measured
+  node crates/embedder-web/test.cjs "$web_tmp/measured output/package/web" '' measured
+)
+
+slice_web_motion() (
+  need_scuzz
+  need_cmd python3 'Install Python 3 to build for the web'
+  need_cmd node 'Install Node.js and Playwright 1.63.0 with Chromium'
+  web_tmp="$(mktemp -d)"
+  trap 'rm -rf "$web_tmp"' EXIT
   "$SCUZZ" check examples/motion
   "$SCUZZ" package --target web --out-dir "$web_tmp/motion output" examples/motion
   node crates/embedder-web/test.cjs "$web_tmp/motion output/package/web" '' motion
@@ -3990,25 +4030,7 @@ print('Motion Unicode: native JSON preserves complete UTF-8 characters', flush=T
 PY_MOTION_UTF8
   "$SCUZZ" package --target web --out-dir "$web_tmp/motion Unicode output" "$web_tmp/motion Unicode"
   node crates/embedder-web/test.cjs "$web_tmp/motion Unicode output/package/web" '' motion-unicode
-  "$SCUZZ" check examples/select
-  "$SCUZZ" package --target web --out-dir "$web_tmp/select output" examples/select
-  node crates/embedder-web/test.cjs "$web_tmp/select output/package/web" '' select
-  "$SCUZZ" check examples/choices
-  "$SCUZZ" package --target web --out-dir "$web_tmp/choices output" examples/choices
-  node crates/embedder-web/test.cjs "$web_tmp/choices output/package/web" '' choices
-  "$SCUZZ" check examples/split
-  "$SCUZZ" package --target web --out-dir "$web_tmp/split output" examples/split
-  node crates/embedder-web/test.cjs "$web_tmp/split output/package/web" '' split
-  "$SCUZZ" check examples/themes
-  "$SCUZZ" package --target web --out-dir "$web_tmp/themes output" examples/themes
-  node crates/embedder-web/test.cjs "$web_tmp/themes output/package/web" '' themes
-  "$SCUZZ" check examples/text
-  "$SCUZZ" package --target web --out-dir "$web_tmp/text output" examples/text
-  node crates/embedder-web/test.cjs "$web_tmp/text output/package/web" '' text
-  "$SCUZZ" check examples/measured
-  "$SCUZZ" package --target web --out-dir "$web_tmp/measured output" examples/measured
-  node crates/embedder-web/test.cjs "$web_tmp/measured output/package/web" '' measured
-  "$SCUZZ" fuzz --iterations 0 examples/docs
+  SCUZZ_FUZZ_ENGINE=compiled "$SCUZZ" fuzz --iterations 0 examples/docs
   if "$SCUZZ" package --target web examples/hello; then
     echo 'web must reject a package without [ui]' >&2
     exit 1
@@ -4086,7 +4108,9 @@ case "$SLICE" in
   mobile) slice_mobile ;;
   ios) slice_ios ;;
   macos-app) slice_macos_app ;;
-  web) slice_web ;;
+  web-net) slice_web_net ;;
+  web-ui) slice_web_ui ;;
+  web-motion) slice_web_motion ;;
   oracles) slice_oracles ;;
   *)
     echo "unknown slice: $SLICE"

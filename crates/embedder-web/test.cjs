@@ -5,6 +5,32 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 
+const sharedBrowsers = new Map();
+
+async function sharedBrowser(browserType) {
+  let real = sharedBrowsers.get(browserType);
+  if (!real) {
+    real = await browserType.launch({headless: true});
+    sharedBrowsers.set(browserType, real);
+  }
+  const contexts = [];
+  return {
+    newContext: async options => {
+      const context = await real.newContext(options);
+      contexts.push(context);
+      return context;
+    },
+    close: async () => {
+      for (const context of contexts.splice(0)) await context.close().catch(() => {});
+    },
+  };
+}
+
+async function closeSharedBrowsers() {
+  for (const real of sharedBrowsers.values()) await real.close();
+  sharedBrowsers.clear();
+}
+
 function collectPageErrors(page, errors) {
   page.on('pageerror', error => {
     const text = error.stack || String(error);
@@ -36,7 +62,7 @@ function easeFramesF(from, target, duration, count = duration) {
 }
 
 async function check(browserType, url, mobile) {
-  const browser = await browserType.launch({headless: true});
+  const browser = await sharedBrowser(browserType);
   try {
     const context = await browser.newContext({viewport: mobile ? {width: 390, height: 720} : {width: 1000, height: 720},
       hasTouch: mobile, isMobile: mobile, deviceScaleFactor: 2});
@@ -410,7 +436,7 @@ async function check(browserType, url, mobile) {
 }
 
 async function checkLayout(browserType, url, mobile) {
-  const browser = await browserType.launch({headless: true});
+  const browser = await sharedBrowser(browserType);
   try {
     const context = await browser.newContext({viewport: {width: 640, height: 480},
       deviceScaleFactor: mobile ? 2 : 1, hasTouch: mobile, isMobile: mobile});
@@ -463,7 +489,7 @@ async function checkLayout(browserType, url, mobile) {
 }
 
 async function checkList(browserType, url, mobile) {
-  const browser = await browserType.launch({headless: true});
+  const browser = await sharedBrowser(browserType);
   try {
     const context = await browser.newContext({viewport: {width: 640, height: 480},
       deviceScaleFactor: mobile ? 2 : 1, hasTouch: mobile, isMobile: mobile});
@@ -524,7 +550,7 @@ async function checkList(browserType, url, mobile) {
 }
 
 async function checkMeasured(browserType, url, mobile) {
-  const browser = await browserType.launch({headless: true});
+  const browser = await sharedBrowser(browserType);
   try {
     const context = await browser.newContext({viewport: {width: 640, height: 720},
       deviceScaleFactor: mobile ? 2 : 1, hasTouch: mobile, isMobile: mobile});
@@ -591,7 +617,7 @@ async function checkMeasured(browserType, url, mobile) {
 }
 
 async function checkText(browserType, url, mobile) {
-  const browser = await browserType.launch({headless: true});
+  const browser = await sharedBrowser(browserType);
   try {
     const context = await browser.newContext({viewport: {width: mobile ? 390 : 640, height: 720},
       deviceScaleFactor: mobile ? 2 : 1, hasTouch: mobile, isMobile: mobile});
@@ -687,7 +713,7 @@ async function checkText(browserType, url, mobile) {
 }
 
 async function checkThemes(browserType, url, mobile) {
-  const browser = await browserType.launch({headless: true});
+  const browser = await sharedBrowser(browserType);
   try {
     const context = await browser.newContext({viewport: {width: 640, height: 720},
       deviceScaleFactor: mobile ? 2 : 1, hasTouch: mobile, isMobile: mobile});
@@ -732,7 +758,7 @@ async function checkThemes(browserType, url, mobile) {
 }
 
 async function checkMotionUnicode(browserType, url, mobile) {
-  const browser = await browserType.launch({headless: true});
+  const browser = await sharedBrowser(browserType);
   try {
     const context = await browser.newContext({viewport: {width: mobile ? 390 : 640, height: 720},
       deviceScaleFactor: mobile ? 2 : 1, hasTouch: mobile, isMobile: mobile});
@@ -778,7 +804,7 @@ async function openMotionPage(page, url) {
 }
 
 async function checkMotion(browserType, url, mobile) {
-  const browser = await browserType.launch({headless: true});
+  const browser = await sharedBrowser(browserType);
   try {
     const context = await browser.newContext({viewport: {width: mobile ? 390 : 640, height: 720},
       deviceScaleFactor: mobile ? 2 : 1, hasTouch: mobile, isMobile: mobile, reducedMotion: 'no-preference'});
@@ -878,7 +904,7 @@ async function checkMotion(browserType, url, mobile) {
 }
 
 async function checkSizeLimit(browserType, url, mobile) {
-  const browser = await browserType.launch({headless: true});
+  const browser = await sharedBrowser(browserType);
   try {
     const context = await browser.newContext({viewport: {width: 64, height: 64},
       deviceScaleFactor: mobile ? 2 : 1, hasTouch: mobile, isMobile: mobile});
@@ -902,7 +928,7 @@ async function checkSizeLimit(browserType, url, mobile) {
 }
 
 async function checkPositionLimit(browserType, url, mobile) {
-  const browser = await browserType.launch({headless: true});
+  const browser = await sharedBrowser(browserType);
   try {
     const context = await browser.newContext({viewport: {width: 64, height: 96},
       deviceScaleFactor: mobile ? 2 : 1, hasTouch: mobile, isMobile: mobile, reducedMotion: 'reduce'});
@@ -939,7 +965,7 @@ async function checkPositionLimit(browserType, url, mobile) {
 }
 
 async function checkSizeMotion(browserType, url, mobile) {
-  const browser = await browserType.launch({headless: true});
+  const browser = await sharedBrowser(browserType);
   try {
     const context = await browser.newContext({viewport: {width: mobile ? 390 : 640, height: 1400},
       deviceScaleFactor: mobile ? 2 : 1, hasTouch: mobile, isMobile: mobile, reducedMotion: 'no-preference'});
@@ -1059,7 +1085,7 @@ async function checkSizeMotion(browserType, url, mobile) {
 }
 
 async function checkContentMotion(browserType, url, mobile) {
-  const browser = await browserType.launch({headless: true});
+  const browser = await sharedBrowser(browserType);
   try {
     const context = await browser.newContext({viewport: {width: mobile ? 390 : 640, height: 2000},
       deviceScaleFactor: mobile ? 2 : 1, hasTouch: mobile, isMobile: mobile, reducedMotion: 'no-preference'});
@@ -1171,7 +1197,7 @@ async function checkContentMotion(browserType, url, mobile) {
 }
 
 async function checkScaleLimit(browserType, url, mobile) {
-  const browser = await browserType.launch({headless: true});
+  const browser = await sharedBrowser(browserType);
   try {
     const context = await browser.newContext({viewport: {width: mobile ? 390 : 640, height: 720},
       deviceScaleFactor: mobile ? 2 : 1, hasTouch: mobile, isMobile: mobile});
@@ -1213,7 +1239,7 @@ async function checkScaleLimit(browserType, url, mobile) {
 }
 
 async function checkScaleInput(browserType, url, mobile) {
-  const browser = await browserType.launch({headless: true});
+  const browser = await sharedBrowser(browserType);
   try {
     const context = await browser.newContext({viewport: {width: mobile ? 390 : 640, height: 720},
       deviceScaleFactor: mobile ? 2 : 1, hasTouch: mobile, isMobile: mobile});
@@ -1273,7 +1299,7 @@ async function checkScaleInput(browserType, url, mobile) {
 }
 
 async function checkScaleGlyph(browserType, url, mobile) {
-  const browser = await browserType.launch({headless: true});
+  const browser = await sharedBrowser(browserType);
   try {
     const context = await browser.newContext({viewport: {width: mobile ? 390 : 640, height: 720}, deviceScaleFactor: mobile ? 2 : 1,
       hasTouch: mobile, isMobile: mobile, reducedMotion: 'reduce'});
@@ -1322,7 +1348,7 @@ async function checkScaleGlyph(browserType, url, mobile) {
 }
 
 async function checkScaleMotion(browserType, url, mobile) {
-  const browser = await browserType.launch({headless: true});
+  const browser = await sharedBrowser(browserType);
   try {
     const context = await browser.newContext({viewport: {width: mobile ? 390 : 640, height: 2000},
       deviceScaleFactor: mobile ? 2 : 1, hasTouch: mobile, isMobile: mobile, reducedMotion: 'no-preference'});
@@ -1427,7 +1453,7 @@ async function checkScaleMotion(browserType, url, mobile) {
 }
 
 async function checkRotationMotion(browserType, url, mobile) {
-  const browser = await browserType.launch({headless: true});
+  const browser = await sharedBrowser(browserType);
   try {
     const context = await browser.newContext({viewport: {width: mobile ? 390 : 640, height: 2000},
       deviceScaleFactor: mobile ? 2 : 1, hasTouch: mobile, isMobile: mobile, reducedMotion: 'no-preference'});
@@ -1537,7 +1563,7 @@ async function checkRotationMotion(browserType, url, mobile) {
 }
 
 async function checkPositionMotion(browserType, url, mobile) {
-  const browser = await browserType.launch({headless: true});
+  const browser = await sharedBrowser(browserType);
   try {
     const context = await browser.newContext({viewport: {width: mobile ? 390 : 640, height: 2000},
       deviceScaleFactor: mobile ? 2 : 1, hasTouch: mobile, isMobile: mobile, reducedMotion: 'no-preference'});
@@ -1654,7 +1680,7 @@ async function checkPositionMotion(browserType, url, mobile) {
 }
 
 async function checkSelect(browserType, url, mobile) {
-  const browser = await browserType.launch({headless: true});
+  const browser = await sharedBrowser(browserType);
   try {
     const context = await browser.newContext({viewport: {width: mobile ? 390 : 640, height: 720},
       deviceScaleFactor: mobile ? 2 : 1, hasTouch: mobile, isMobile: mobile});
@@ -2076,7 +2102,7 @@ async function checkShapingParagraphs(page, browserType, mobile) {
 }
 
 async function checkShaping(browserType, url, mobile) {
-  const browser = await browserType.launch({headless: true});
+  const browser = await sharedBrowser(browserType);
   try {
     const context = await browser.newContext({viewport: {width: mobile ? 390 : 640, height: 720},
       deviceScaleFactor: mobile ? 2 : 1, hasTouch: mobile, isMobile: mobile});
@@ -2383,7 +2409,7 @@ async function checkShaping(browserType, url, mobile) {
 }
 
 async function checkTooltips(browserType, url, mobile) {
-  const browser = await browserType.launch({headless: true});
+  const browser = await sharedBrowser(browserType);
   try {
     const context = await browser.newContext({viewport: {width: mobile ? 390 : 640, height: 480},
       deviceScaleFactor: mobile ? 2 : 1, hasTouch: mobile, isMobile: mobile});
@@ -2505,7 +2531,7 @@ async function checkTooltips(browserType, url, mobile) {
 }
 
 async function checkInline(browserType, url, mobile) {
-  const browser = await browserType.launch({headless: true});
+  const browser = await sharedBrowser(browserType);
   try {
     const context = await browser.newContext({viewport: {width: mobile ? 390 : 640, height: 720},
       deviceScaleFactor: mobile ? 2 : 1, hasTouch: mobile, isMobile: mobile});
@@ -2633,7 +2659,7 @@ async function checkInline(browserType, url, mobile) {
 }
 
 async function checkDisclosure(browserType, url, mobile) {
-  const browser = await browserType.launch({headless: true});
+  const browser = await sharedBrowser(browserType);
   try {
     const context = await browser.newContext({viewport: {width: mobile ? 390 : 640, height: 720},
       deviceScaleFactor: mobile ? 2 : 1, hasTouch: mobile, isMobile: mobile});
@@ -2818,7 +2844,7 @@ async function checkDisclosure(browserType, url, mobile) {
 }
 
 async function checkChoices(browserType, url, mobile) {
-  const browser = await browserType.launch({headless: true});
+  const browser = await sharedBrowser(browserType);
   try {
     const context = await browser.newContext({viewport: {width: mobile ? 390 : 640, height: 600},
       deviceScaleFactor: mobile ? 2 : 1, hasTouch: mobile, isMobile: mobile});
@@ -2896,7 +2922,7 @@ async function checkChoices(browserType, url, mobile) {
 }
 
 async function checkSplit(browserType, url, mobile) {
-  const browser = await browserType.launch({headless: true});
+  const browser = await sharedBrowser(browserType);
   try {
     const context = await browser.newContext({viewport: {width: 640, height: 480},
       deviceScaleFactor: mobile ? 2 : 1, hasTouch: mobile, isMobile: mobile});
@@ -2979,7 +3005,7 @@ async function checkSplit(browserType, url, mobile) {
 }
 
 async function checkRangeBoundary(browserType, url, mobile) {
-  const browser = await browserType.launch({headless: true});
+  const browser = await sharedBrowser(browserType);
   try {
     const context = await browser.newContext({viewport: {width: mobile ? 390 : 640, height: 720},
       deviceScaleFactor: mobile ? 2 : 1, hasTouch: mobile, isMobile: mobile});
@@ -3032,7 +3058,7 @@ async function checkRangeBoundary(browserType, url, mobile) {
 }
 
 async function checkProgress(browserType, url, mobile) {
-  const browser = await browserType.launch({headless: true});
+  const browser = await sharedBrowser(browserType);
   try {
     const context = await browser.newContext({viewport: {width: 640, height: 1400},
       deviceScaleFactor: mobile ? 2 : 1, hasTouch: mobile, isMobile: mobile});
@@ -3124,7 +3150,7 @@ async function checkProgress(browserType, url, mobile) {
 }
 
 async function checkControls(browserType, url, mobile) {
-  const browser = await browserType.launch({headless: true});
+  const browser = await sharedBrowser(browserType);
   try {
     const context = await browser.newContext({viewport: {width: 640, height: 720},
       deviceScaleFactor: mobile ? 2 : 1, hasTouch: mobile, isMobile: mobile});
@@ -3355,7 +3381,7 @@ function resetHang() {
 
 async function checkWebGetTimeout(browserType, url, mobile) {
   resetHang();
-  const browser = await browserType.launch({headless: true});
+  const browser = await sharedBrowser(browserType);
   try {
     const context = await browser.newContext({viewport: mobile ? {width: 390, height: 720} : {width: 1000, height: 720},
       hasTouch: mobile, isMobile: mobile, deviceScaleFactor: 2});
@@ -3403,7 +3429,7 @@ async function checkWebGetTimeout(browserType, url, mobile) {
 }
 
 async function checkWebGet(browserType, url, mobile) {
-  const browser = await browserType.launch({headless: true});
+  const browser = await sharedBrowser(browserType);
   try {
     const context = await browser.newContext({viewport: mobile ? {width: 390, height: 720} : {width: 1000, height: 720},
       hasTouch: mobile, isMobile: mobile, deviceScaleFactor: 2});
@@ -3439,7 +3465,7 @@ async function checkWebGet(browserType, url, mobile) {
 }
 
 async function checkWebPost(browserType, url, mobile) {
-  const browser = await browserType.launch({headless: true});
+  const browser = await sharedBrowser(browserType);
   try {
     const context = await browser.newContext({viewport: mobile ? {width: 390, height: 720} : {width: 1000, height: 720},
       hasTouch: mobile, isMobile: mobile, deviceScaleFactor: 2});
@@ -3475,7 +3501,7 @@ async function checkWebPost(browserType, url, mobile) {
 }
 
 async function checkWebBytes(browserType, url, mobile) {
-  const browser = await browserType.launch({headless: true});
+  const browser = await sharedBrowser(browserType);
   try {
     const context = await browser.newContext({viewport: mobile ? {width: 390, height: 720} : {width: 1000, height: 720},
       hasTouch: mobile, isMobile: mobile, deviceScaleFactor: 2});
@@ -3511,7 +3537,7 @@ async function checkWebBytes(browserType, url, mobile) {
 }
 
 async function checkWebFile(browserType, url, mobile) {
-  const browser = await browserType.launch({headless: true});
+  const browser = await sharedBrowser(browserType);
   try {
     const context = await browser.newContext({viewport: mobile ? {width: 390, height: 720} : {width: 1000, height: 720},
       hasTouch: mobile, isMobile: mobile, deviceScaleFactor: 2});
@@ -3724,6 +3750,6 @@ async function main() {
       await run(type, url, false);
       if (type !== firefox) await run(type, url, true);
     }
-  } finally { await new Promise(resolve => server.close(resolve)); }
+  } finally { await closeSharedBrowsers(); await new Promise(resolve => server.close(resolve)); }
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

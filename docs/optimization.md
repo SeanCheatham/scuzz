@@ -3,16 +3,17 @@
 ## Type-checker evaluation cost
 
 One idle type-checker probe on the evaluator takes 1041 seconds on Linux 6.12.
-The required idle probe exits 0.
-`scuzz fuzz --iterations 0` replays the corpus and finishes that probe.
-The campaign compares the evaluator with the compiled program.
-The command does not check more programs.
-Accept a long run only when it checks more programs.
+On CI runners the same probe exceeds its 1250-second deadline.
+`scuzz fuzz --iterations 0` replays the corpus on the compiled binary after the idle check.
+The `tyck-replay`, `codegen-replay`, and `web-motion` slices set `SCUZZ_FUZZ_ENGINE=compiled` so corpus replay skips that idle check.
+These runs still check every corpus entry and its claims on the compiled binary.
+Evaluator and compiled parity comes from `prove_evaluator_replay` in `scripts/ci.sh`.
 
 The empty-script evaluator deadline is 1250 seconds.
 A drive or UI script probe keeps a 20-second deadline.
 A compiled shell probe keeps a 20-second deadline.
 The client waits 1250 seconds for an evaluator probe response.
+A client timeout stops the evaluator child and returns code 124.
 Startup has a separate 30-second wait.
 
 ## Later execution strategy
