@@ -33,7 +33,7 @@ A live session restores every saved tool from `.scuzz/os/tools.json` with its St
 CI checks `examples/repair` and `examples/os`, runs the OS chat on Headless, proves tool restore, and replays the OS corpus.
 
 **Current measurements and limits.**
-OS fuzz with the compiled engine passes 63 required claims with 16 of 16 triggers fired. The `tyck` corpus replay passes 39 of 39 required claims. The full CI `ui` slice passed with the checkout CLI on macOS ARM64.
+OS fuzz with the compiled engine passes 67 required claims with 16 of 16 triggers fired. The `tyck` corpus replay passes 39 of 39 required claims. The full CI `ui` slice passed with the checkout CLI on macOS ARM64.
 The local 3-case tool suite (`SCUZZ_OS_KIMI_PROOF=local`) passes 3 of 3 in 4m 25s (counter 83.2 s, reading list 100.8 s, slider volume 58.6 s). This is one finite run on one host.
 The local model runs with a 4096-token context, about 3072 prompt tokens, and a 1024-token output cap. Wide or multi-statement source can exceed the output cap, and a multi-attempt local repair can take several minutes per attempt on CPU.
 Unseeded `scripts/os_kimi_session.py` passes end to end on macOS ARM64 for Kimi (35.9 s to 105.8 s total on simple domains) and Local (237.3 s total, one local repair). It checks chat proposal, `Use for tool`, candidate gates, source preview, Desktop Open and Close, Accept provenance, and session 2 restore.
@@ -41,7 +41,7 @@ Its optional `--persist-check`, `--input-check VALUE=EXPECT`, and `--revise-wish
 The Kimi 6-job tool sweep passes 6 of 6 in about 111 s and the 4-job Kimi revision suite passes 4 of 4 in about 52 s. These finite suites do not prove broad reliability.
 Kimi thinking tool calls take about 50 to 120 s per call on complex tools. Kimi checks need network and a credential and do not run in default CI.
 Tool generation keeps single-file sources below about 60 lines. Multi-page tools, tools with background schedules, and large multi-module projects are outside the current generator contract.
-`Undo revision` keeps one snapshot in `.scuzz/os/undo.json` for the latest accepted revision only. Multi-step undo is later work.
+`Undo revision` keeps one LIFO stack of at most five snapshots in `.scuzz/os/undo.json`, newest first. Only the stack top is undoable, so a newer revision on another tool blocks Undo on an older selection until that top entry is undone. Stack deeper than five is dropped. A live Kimi two-revision proof passed with a session restart mid-stack: startup restored a two-entry `undo.json` with Undo available, first Undo restored V2 with one step left, second Undo restored V1 and deleted `undo.json`, and a third session restored V1 with Undo disabled.
 Single-line `Repair.repairLine` still cannot restructure multi-line blocks.
 Sustained human usefulness across many sessions is unproven. Live checks ran on one macOS ARM64 host.
 The OS application runs on a host. It is not a machine bootloader.
@@ -73,7 +73,8 @@ The native dump records the unsigned color.
 
 **Compiler scope proof.** Generated compiler proofs check repeated names in separate match arms, nested expressions, closure captures, aliases, and heap results.
 A compiled regression checks nested `match` field offsets on a cross-module record when an earlier record also has `summary` and `source` fields.
-Bare zero-argument function names now fail check instead of typing as return values while emitting closures.
+Bare zero-argument function names fail check instead of typing as return values while emitting closures.
+String interpolation never applies the `_u` SSA-name unbox heuristic to a `String` expression. This fixes record `.copy` inside loops corrupting interpolated string values. `MatchLib.copyInLoopOk` is a native regression and passes in `tyck-ok`.
 Thirteen behavior seeds compare evaluator output, native output, and compiled corpus replay with an independent host model.
 These finite checks do not prove all binding scopes correct.
 

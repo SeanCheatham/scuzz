@@ -504,7 +504,7 @@ def emitInterpExpr(e: Expr, prefix: String, strs: Strs, defs: Ftab, ens: List[En
 
 def emitInterpExpr2(s: Slot, prefix: String, i64: Bool, ps: List[Param], fl: Bool, ty: String): Slot =
   s match {
-    case Slot(c, v, o) => if (ty == "Float" || fl) emitInterpFloat(s, prefix) else if (isI64Ty(ty) || i64 || hasSub(v, "_u")) emitInterpI64(if (!isUnboxVal(c, v) && thenIsPtr(c, v, o, ps)) unboxBin(s, ps, prefix) else s, prefix) else emitInterpPtr(s, prefix, ty)
+    case Slot(c, v, o) => if (ty == "Float" || fl) emitInterpFloat(s, prefix) else if (isI64Ty(ty) || i64 || ty != "String" && hasSub(v, "_u")) emitInterpI64(if (!isUnboxVal(c, v) && thenIsPtr(c, v, o, ps)) unboxBin(s, ps, prefix) else s, prefix) else emitInterpPtr(s, prefix, ty)
   }
 
 def emitInterpPtr(s: Slot, prefix: String, ty: String): Slot =

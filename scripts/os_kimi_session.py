@@ -235,6 +235,15 @@ def run_input_check(root: Path, cli: Path, tool_dir: Path, spec: str, must_label
             store_p.unlink()
 
 
+def tap_label_by_index(runner: SessionRunner, label: str, wait: float = 1.5):
+    runner.exec("pump", "3", wait=0.5)
+    d = runner.read() or {}
+    entry = next((t for t in d.get("taps", []) if t.get("label") == label), None)
+    if entry is None:
+        raise RuntimeError(f"tap label {label!r} not found in current taps")
+    runner.exec("tap", str(entry["i"]), wait=wait)
+
+
 def run_persistence_check(root: Path, cli: Path, tool_dir: Path):
     run_ops, _ = make_headless_runner(root, cli, tool_dir)
 
@@ -409,7 +418,7 @@ def main() -> int:
             print(f"revision accepted ({len(orig_source)} -> {len(revised_source)} chars); undo available", flush=True)
             if args.revise_input_check:
                 run_input_check(root, cli, Path(runner.sig("acceptedDir")), args.revise_input_check, args.revise_must_label)
-            runner.exec("tap", "id:outlined:Undo revision", wait=2.5)
+            tap_label_by_index(runner, "Undo revision", 2.5)
             assert runner.sig("undoAvailable") == 0, runner.sig("undoAvailable")
             assert runner.sig("diagnostic") == "Undid last accepted revision.", runner.sig("diagnostic")
             assert runner.sig("acceptedSource") == orig_source, "Undo did not restore original accepted source"

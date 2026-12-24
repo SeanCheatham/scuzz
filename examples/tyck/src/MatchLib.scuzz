@@ -1,5 +1,7 @@
 record Candidate(id: String, dir: String, summary: String, source: String)
 
+record CopyLabel(id: String, text: String)
+
 def parseMatchEdit(j: Json): Result[String, MatchTypes.Edit] =
   if (Json.isObj(j)) Result.Ok(MatchTypes.Edit(summary = "Km converter", source = "src")) else Result.Err("bad")
 
@@ -14,4 +16,16 @@ def nestedFieldMatchOk(): Bool =
   case Result.Ok(edit) => edit.summary == "Km converter" && edit.source == "src"
 }
   }
+
+def copyLabel(n: Int, base: CopyLabel): CopyLabel =
+  base.copy(text = s"item-${Str.fromInt(n)}")
+
+def copyInLoopOk(): Bool =
+  for {
+    base = CopyLabel("c1", "seed")
+    built = List.foldLeft(List.range(1, 7), []: List[CopyLabel], __tup => __tup match {
+  case (acc, n) => copyLabel(n, base) :: acc
+})
+    texts = List.map(built, x => x.text)
+  } yield List.len(built) == 6 && List.join(texts, ",") == "item-6,item-5,item-4,item-3,item-2,item-1" && List.at(built, 5).id == "c1" && copyLabel(99, base).text == "item-99"
 

@@ -4,7 +4,7 @@ record UndoSnap(id: String, summary: String, source: String, gen: String, store:
 
 record Saved(id: String, dir: String, summary: String, source: String, gen: String)
 
-record Session(slot: Ref[List[Process]], stage: Signal[Int], candidateId: Signal[String], candidateDir: Signal[String], candidateSource: Signal[String], acceptedDir: Signal[String], acceptedSource: Signal[String], summary: Signal[String], diagnostic: Signal[String], child: Ref[Int], openStage: Signal[Int], epoch: Signal[Int], testMode: Signal[Int], saved: Signal[List[Saved]], savedCount: Signal[Int], selectedId: Signal[String], reviseMode: Signal[Int], provider: Signal[Int], apiKey: Kimi.Secret, context: Signal[String], showSource: Signal[Int], sourceText: Signal[String], candidateGen: Signal[String], selectedGenLabel: Signal[String], undoAvailable: Signal[Int], prevSource: Signal[String], prevSummary: Signal[String])
+record Session(slot: Ref[List[Process]], stage: Signal[Int], candidateId: Signal[String], candidateDir: Signal[String], candidateSource: Signal[String], acceptedDir: Signal[String], acceptedSource: Signal[String], summary: Signal[String], diagnostic: Signal[String], child: Ref[Int], openStage: Signal[Int], epoch: Signal[Int], testMode: Signal[Int], saved: Signal[List[Saved]], savedCount: Signal[Int], selectedId: Signal[String], reviseMode: Signal[Int], provider: Signal[Int], apiKey: Kimi.Secret, context: Signal[String], showSource: Signal[Int], sourceText: Signal[String], candidateGen: Signal[String], selectedGenLabel: Signal[String], undoAvailable: Signal[Int], prevSource: Signal[String], prevSummary: Signal[String], undoStack: Signal[List[UndoSnap]])
 
 import Generate.Process
 
@@ -32,11 +32,12 @@ def make(slot: Ref[List[Process]], provider: Signal[Int], apiKey: Kimi.Secret, c
     undoAvailable = Signal.make(0)
     prevSource = Signal.make("")
     prevSummary = Signal.make("")
+    undoStack = Signal.make([]: List[UndoSnap])
     epoch = Signal.make(0)
     mode <- Sys.getenv("SCUZZ_TESTRT")
     _ = Signal.set(testMode, if (mode == "") 0 else 1)
     _ = Property.sometimes("workspaceTools")
-    session = Session(slot, stage, candidateId, candidateDir, candidateSource, acceptedDir, acceptedSource, summary, diagnostic, child, openStage, epoch, testMode, saved, savedCount, selectedId, reviseMode, provider, apiKey, context, showSource, sourceText, candidateGen, selectedGenLabel, undoAvailable, prevSource, prevSummary)
+    session = Session(slot, stage, candidateId, candidateDir, candidateSource, acceptedDir, acceptedSource, summary, diagnostic, child, openStage, epoch, testMode, saved, savedCount, selectedId, reviseMode, provider, apiKey, context, showSource, sourceText, candidateGen, selectedGenLabel, undoAvailable, prevSource, prevSummary, undoStack)
     _ <- if (mode != "") IO.pure(()) else restore(session)
   } yield session
 
@@ -952,7 +953,17 @@ def restore(session: Session): IO[Unit] =
   for {
     hit <- Fs.exists(catalogPath())
     _ <- if (hit == 0) IO.pure(()) else restoreHit(session).handleErrorWith(_ => IO.pure(()))
+    _ <- restoreUndo(session)
   } yield ()
+
+private def restoreUndo(session: Session): IO[Unit] =
+  for {
+    hit <- Fs.exists(undoFilePath())
+    raw <- if (hit != 0) Fs.read(undoFilePath()).handleErrorWith(_ => IO.pure("")) else IO.pure("")
+    parsed = if (hit == 0) []: List[UndoSnap] else parseUndoStack(raw)
+    stack = List.filter(parsed, snap => !List.isEmpty(findSaved(Signal.get(session.saved), snap.id)))
+    _ = Signal.set(session.undoStack, stack)
+  } yield Signal.set(session.undoAvailable, undoAvailableFor(stack, Signal.get(session.selectedId)))
 
 def restoreHit(session: Session): IO[Unit] =
   for {
@@ -1036,7 +1047,10 @@ def markAccepted(session: Session, tool: Saved): Unit =
     _ = Property.sometimes("toolAccepted")
     _ = rememberSaved(session, next, tool)
     _ = Signal.set(session.diagnostic, "Accepted. The next revision starts from this source.")
-    _ = Signal.set(session.undoAvailable, if (Signal.get(session.reviseMode) != 0) 1 else 0)
+    curStack = Signal.get(session.undoStack)
+    stack = if (Signal.get(session.testMode) != 0 && Signal.get(session.reviseMode) != 0) pushUndoStack(curStack, UndoSnap(tool.id, Signal.get(session.prevSummary), Signal.get(session.prevSource), tool.gen, "", 0)) else curStack
+    _ = Signal.set(session.undoStack, stack)
+    _ = Signal.set(session.undoAvailable, if (Signal.get(session.reviseMode) != 0) undoAvailableFor(stack, tool.id) else 0)
     _ = Signal.set(session.reviseMode, 0)
   } yield Signal.set(session.stage, 3)
 
@@ -1049,31 +1063,38 @@ def restoredSaved(snap: UndoSnap): Saved =
 def undoSavedList(saved: List[Saved], snap: UndoSnap): List[Saved] =
   replaceSaved(saved, restoredSaved(snap))
 
-def applyUndoState(session: Session, snap: UndoSnap): Unit =
+def pushUndoStack(xs: List[UndoSnap], snap: UndoSnap): List[UndoSnap] =
+  snap :: List.slice(xs, 0, 4)
+
+def undoAvailableFor(stack: List[UndoSnap], selectedId: String): Int =
+  if (selectedId == "" || List.isEmpty(stack)) 0 else if (List.at(stack, 0).id == selectedId) 1 else 0
+
+def applyUndoState(session: Session, snap: UndoSnap, remaining: List[UndoSnap]): Unit =
   for {
     next = undoSavedList(Signal.get(session.saved), snap)
     _ = rememberSaved(session, next, restoredSaved(snap))
-    _ = Signal.set(session.undoAvailable, 0)
-    _ = Signal.set(session.diagnostic, "Undid last accepted revision.")
+    _ = Signal.set(session.undoStack, remaining)
+    _ = Signal.set(session.undoAvailable, undoAvailableFor(remaining, snap.id))
+    _ = Signal.set(session.diagnostic, if (List.isEmpty(remaining)) "Undid last accepted revision." else "Undid last revision. More undo steps remain.")
   } yield Signal.set(session.stage, 3)
 
-def undoToJson(snap: UndoSnap): String =
-  jsonText(Json.Obj([("id", Json.Str(snap.id)), ("summary", Json.Str(snap.summary)), ("source", Json.Str(snap.source)), ("gen", Json.Str(snap.gen)), ("store", Json.Str(snap.store)), ("hadStore", Json.Int(snap.hadStore))]))
+private def undoSnapJson(snap: UndoSnap): Json =
+  Json.Obj([("id", Json.Str(snap.id)), ("summary", Json.Str(snap.summary)), ("source", Json.Str(snap.source)), ("gen", Json.Str(snap.gen)), ("store", Json.Str(snap.store)), ("hadStore", Json.Int(snap.hadStore))])
 
-def parseUndoSnap(raw: String): UndoSnap =
-  parseUndoParsed(Json.parse(raw))
+def undoStackToJson(xs: List[UndoSnap]): String =
+  jsonText(Json.Obj([("items", Json.Arr(List.map(xs, undoSnapJson)))]))
 
-private def parseUndoParsed(r: Result[String, Json]): UndoSnap =
+def parseUndoStack(raw: String): List[UndoSnap] =
+  parseUndoStackParsed(Json.parse(raw))
+
+private def parseUndoStackParsed(r: Result[String, Json]): List[UndoSnap] =
   r match {
-    case Result.Err(_) => UndoSnap("", "", "", "", "", 0)
-    case Result.Ok(j) => UndoSnap(Json.getStr(j, "id", ""), Json.getStr(j, "summary", ""), Json.getStr(j, "source", ""), Json.getStr(j, "gen", "Local"), Json.getStr(j, "store", ""), Json.getInt(j, "hadStore", 0))
+    case Result.Err(_) => []: List[UndoSnap]
+    case Result.Ok(j) => List.filter(List.map(fieldList(j, "items"), undoSnapFromJson), snap => idOk(snap.id))
   }
 
-def writeUndoSnap(snap: UndoSnap): IO[Unit] =
-  for {
-    _ <- Fs.mkdirs(".scuzz/os")
-    _ <- Fs.write(undoFilePath(), undoToJson(snap))
-  } yield ()
+private def undoSnapFromJson(j: Json): UndoSnap =
+  UndoSnap(Json.getStr(j, "id", ""), Json.getStr(j, "summary", ""), Json.getStr(j, "source", ""), Json.getStr(j, "gen", "Local"), Json.getStr(j, "store", ""), Json.getInt(j, "hadStore", 0))
 
 private def writeToolStoreText(dest: String, text: String): IO[Unit] =
   for {
@@ -1088,31 +1109,38 @@ def writeRevisionUndo(session: Session): IO[Unit] =
     destStore = Fs.join(Fs.join(toolDir(prevTool.id), ".scuzz"), "store.json")
     hit <- Fs.exists(destStore)
     oldStore <- if (hit != 0) Fs.read(destStore).handleErrorWith(_ => IO.pure("")) else IO.pure("")
-    _ <- writeUndoSnap(UndoSnap(prevTool.id, prevTool.summary, prevTool.source, prevTool.gen, oldStore, if (hit != 0) 1 else 0))
+    stack = pushUndoStack(Signal.get(session.undoStack), UndoSnap(prevTool.id, prevTool.summary, prevTool.source, prevTool.gen, oldStore, if (hit != 0) 1 else 0))
+    _ <- Fs.mkdirs(".scuzz/os")
+    _ <- Fs.write(undoFilePath(), undoStackToJson(stack))
+    _ = Signal.set(session.undoStack, stack)
   } yield ()
 
-private def applyUndoFiles(snap: UndoSnap, saved: List[Saved]): IO[Unit] =
+private def writeUndoRemaining(remaining: List[UndoSnap]): IO[Unit] =
+  if (List.isEmpty(remaining)) Fs.delete(undoFilePath()).handleErrorWith(_ => IO.pure(())) else Fs.write(undoFilePath(), undoStackToJson(remaining))
+
+private def applyUndoFiles(snap: UndoSnap, saved: List[Saved], remaining: List[UndoSnap]): IO[Unit] =
   for {
     dest = toolDir(snap.id)
     _ <- Fs.write(Fs.join(Fs.join(dest, "src"), "Main.scuzz"), snap.source)
     _ <- if (snap.hadStore != 0) writeToolStoreText(dest, snap.store) else dropStore(dest)
     _ <- writeCatalog(undoSavedList(saved, snap))
-    _ <- Fs.delete(undoFilePath()).handleErrorWith(_ => IO.pure(()))
+    _ <- writeUndoRemaining(remaining)
   } yield ()
 
 def undoLive(session: Session): IO[Unit] =
-  if (Signal.get(session.stage) != 3 || Signal.get(session.undoAvailable) == 0) IO.pure(()) else for {
-  raw <- Fs.read(undoFilePath())
-  snap = parseUndoSnap(raw)
+  if (Signal.get(session.stage) != 3 || Signal.get(session.undoAvailable) == 0 || List.isEmpty(Signal.get(session.undoStack))) IO.pure(()) else for {
+  stack = Signal.get(session.undoStack)
+  snap = List.at(stack, 0)
+  remaining = List.tail(stack)
   saved = Signal.get(session.saved)
-  _ <- if (!idOk(snap.id) || snap.id != Signal.get(session.selectedId) || List.isEmpty(findSaved(saved, snap.id))) IO.fail("No undo snapshot matches the selected saved tool.") else applyUndoFiles(snap, saved)
-} yield applyUndoState(session, snap)
+  _ <- if (!idOk(snap.id) || snap.id != Signal.get(session.selectedId) || List.isEmpty(findSaved(saved, snap.id))) IO.pure(Signal.set(session.undoAvailable, 0)) else applyUndoFiles(snap, saved, remaining).map(_ => applyUndoState(session, snap, remaining))
+} yield ()
 
 def undoFake(session: Session): Unit =
-  if (Signal.get(session.stage) != 3 || Signal.get(session.undoAvailable) == 0 || List.isEmpty(findSaved(Signal.get(session.saved), Signal.get(session.selectedId)))) () else for {
-  cur = List.at(findSaved(Signal.get(session.saved), Signal.get(session.selectedId)), 0)
-  snap = UndoSnap(cur.id, Signal.get(session.prevSummary), Signal.get(session.prevSource), cur.gen, "", 0)
-} yield applyUndoState(session, snap)
+  if (Signal.get(session.stage) != 3 || Signal.get(session.undoAvailable) == 0 || List.isEmpty(Signal.get(session.undoStack))) () else for {
+  stack = Signal.get(session.undoStack)
+  snap = List.at(stack, 0)
+} yield if (snap.id != Signal.get(session.selectedId) || List.isEmpty(findSaved(Signal.get(session.saved), snap.id))) Signal.set(session.undoAvailable, 0) else applyUndoState(session, snap, List.tail(stack))
 
 def undoControl(session: Session): View =
   View.wrap([View.showWhen(session.testMode, 0, View.outlinedButton("Undo revision", _ => undoLive(session))), View.showWhen(session.testMode, 1, View.outlinedButton("Undo revision", _ => undoFake(session)))])
@@ -1144,6 +1172,7 @@ def selectSaved(session: Session, tool: Saved): Unit =
   _ = Property.sometimes("toolSelected")
   _ = rememberSaved(session, Signal.get(session.saved), tool)
   _ = Signal.set(session.diagnostic, "")
+  _ = Signal.set(session.undoAvailable, undoAvailableFor(Signal.get(session.undoStack), tool.id))
 } yield Signal.set(session.stage, 3)
 
 def closeFake(session: Session): Unit =

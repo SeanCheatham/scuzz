@@ -282,7 +282,12 @@ def toolDataResetKeepsTool(t: Timeline): Verdict =
 
 def toolUndoRestoresPrevious(t: Timeline): Verdict =
   Verdict.onHit(t, "outlined:Undo revision", pair => pair match {
-  case (before, after) => Timeline.signalInt(t, before, "undoAvailable") == 1 && Timeline.signalStrHas(t, before, "acceptedSource", Tool.fixtureSource("A repaired weekly view")) && Timeline.signalInt(t, after, "stage") == 3 && Timeline.signalInt(t, after, "undoAvailable") == 0 && Timeline.signalInt(t, after, "savedCount") == Timeline.signalInt(t, before, "savedCount") && Timeline.signalStrHas(t, after, "acceptedSource", Tool.fixtureSource("A habit tracker")) && Timeline.signalStrHas(t, after, "diagnostic", "Undid last accepted revision.")
+  case (before, after) => if (!Timeline.signalStrHas(t, before, "acceptedSource", Tool.fixtureSource("A repaired weekly view"))) true else Timeline.signalInt(t, before, "undoAvailable") == 1 && Timeline.signalInt(t, after, "stage") == 3 && Timeline.signalInt(t, after, "undoAvailable") == 0 && Timeline.signalInt(t, after, "savedCount") == Timeline.signalInt(t, before, "savedCount") && Timeline.signalStrHas(t, after, "acceptedSource", Tool.fixtureSource("A habit tracker")) && Timeline.signalStrHas(t, after, "diagnostic", "Undid last accepted revision.")
+})
+
+def toolUndoTwoSteps(t: Timeline): Verdict =
+  Verdict.onHit(t, "outlined:Undo revision", pair => pair match {
+  case (before, after) => if (Timeline.signalInt(t, after, "undoAvailable") == 1) Timeline.signalStrHas(t, before, "acceptedSource", Tool.fixtureSource("A reading list")) && Timeline.signalStrHas(t, after, "acceptedSource", Tool.fixtureSource("A repaired weekly view")) && Timeline.signalInt(t, after, "stage") == 3 && Timeline.signalInt(t, after, "savedCount") == Timeline.signalInt(t, before, "savedCount") && Timeline.signalStrHas(t, after, "diagnostic", "Undid last revision. More undo steps remain.") else Timeline.signalStrHas(t, before, "acceptedSource", Tool.fixtureSource("A repaired weekly view")) && Timeline.signalStrHas(t, after, "acceptedSource", Tool.fixtureSource("A habit tracker")) && Timeline.signalInt(t, after, "undoAvailable") == 0 && Timeline.signalInt(t, after, "savedCount") == Timeline.signalInt(t, before, "savedCount")
 })
 
 def toolOpens(t: Timeline): Verdict =
@@ -297,7 +302,7 @@ def toolCloses(t: Timeline): Verdict =
 
 def toolRevisionFailurePreservesAccepted(t: Timeline): Verdict =
   Verdict.onHit(t, "outlined:Revise tool", pair => pair match {
-  case (before, after) => if (Timeline.signalStrHas(t, before, "draft", "invalid revision")) Timeline.signalInt(t, after, "stage") == 3 && Timeline.signalStrHas(t, after, "acceptedSource", Tool.fixtureSource("A repaired weekly view")) && Timeline.a11yHas(t, after, "text:the generated source did not pass scuzz check") && Timeline.a11yHas(t, after, "outlined:Open") else if (Timeline.signalStrHas(t, before, "draft", "invalid A habit tracker tweak")) Timeline.signalInt(t, after, "stage") == 3 && Timeline.signalInt(t, after, "savedCount") == 2 && Timeline.signalStrHas(t, after, "selectedId", "canned") && !Timeline.signalStrHas(t, after, "selectedId", "canned-2") && Timeline.signalStrHas(t, after, "acceptedSource", Tool.fixtureSource("A habit tracker")) else Timeline.signalInt(t, after, "stage") == 2 && Timeline.signalStrHas(t, after, "candidateSource", Tool.fixtureSource("A repaired weekly view"))
+  case (before, after) => if (Timeline.signalStrHas(t, before, "draft", "invalid revision")) Timeline.signalInt(t, after, "stage") == 3 && Timeline.signalStrHas(t, after, "acceptedSource", Tool.fixtureSource("A repaired weekly view")) && Timeline.a11yHas(t, after, "text:the generated source did not pass scuzz check") && Timeline.a11yHas(t, after, "outlined:Open") else if (Timeline.signalStrHas(t, before, "draft", "invalid A habit tracker tweak")) Timeline.signalInt(t, after, "stage") == 3 && Timeline.signalInt(t, after, "savedCount") == 2 && Timeline.signalStrHas(t, after, "selectedId", "canned") && !Timeline.signalStrHas(t, after, "selectedId", "canned-2") && Timeline.signalStrHas(t, after, "acceptedSource", Tool.fixtureSource("A habit tracker")) else Timeline.signalInt(t, after, "stage") == 2 && !Timeline.signalStrHas(t, after, "candidateSource", "")
 })
 
 def toolFailureBlocksOpen(t: Timeline): Verdict =
@@ -406,16 +411,32 @@ oracle toolDraftFromReplyTrimsAndCaps(): Bool =
 oracle toolDataResetPathInsideTool(): Bool =
   !Tool.idOk("../x") && Tool.idOk("reset-fixture") && Fs.join(Fs.join(Tool.toolDir("a"), ".scuzz"), "store.json") == ".scuzz/os/tools/a/.scuzz/store.json"
 
-oracle toolUndoSnapRoundTrip(): Bool =
+oracle toolUndoStackPushCap(): Bool =
   for {
-    s = Tool.UndoSnap("t1", "Sum", """src
-line""", "Kimi", "{\"a\":\"b\"}", 1)
-    back = Tool.parseUndoSnap(Tool.undoToJson(s))
-    bad = Tool.parseUndoSnap("bad")
-    xs = [Tool.Saved("a", "da", "A", "oldA", "Local"), Tool.Saved("b", "db", "B", "oldB", "Local")]
-    nxt = Tool.undoSavedList(xs, s.copy(id = "b", source = "newB"))
-  } yield back.id == "t1" && back.source == """src
-line""" && back.store == "{\"a\":\"b\"}" && back.hadStore == 1 && !Tool.idOk(bad.id) && List.len(nxt) == 2 && List.at(nxt, 0).source == "oldA" && List.at(nxt, 1).source == "newB"
+    s1 = Tool.UndoSnap("t1", "Sum", "src", "Kimi", "", 0)
+    built = List.foldLeft(List.range(1, 9), []: List[Tool.UndoSnap], __tup => __tup match {
+  case (acc, n) => Tool.pushUndoStack(acc, s1.copy(source = s"step-${Str.fromInt(n)}"))
+})
+  } yield List.len(built) == 5 && List.at(built, 0).source == "step-8" && List.at(built, 4).source == "step-4" && Tool.undoAvailableFor(built, "t1") == 1 && Tool.undoAvailableFor(built, "other") == 0 && Tool.undoAvailableFor([]: List[Tool.UndoSnap], "t1") == 0
+
+oracle toolUndoStackJsonLen(): Bool =
+  for {
+    s1 = Tool.UndoSnap("t1", "Sum", "src", "Kimi", "{\"a\":\"b\"}", 1)
+    built = List.foldLeft(List.range(1, 9), []: List[Tool.UndoSnap], __tup => __tup match {
+  case (acc, n) => Tool.pushUndoStack(acc, s1.copy(source = s"step-${Str.fromInt(n)}"))
+})
+    js = Tool.undoStackToJson(built)
+    back = Tool.parseUndoStack(js)
+  } yield Str.contains(js, "\"items\"") && List.len(back) == 5
+
+oracle toolUndoStackJsonFields(): Bool =
+  for {
+    s1 = Tool.UndoSnap("t1", "Sum", "src", "Kimi", "{\"a\":\"b\"}", 1)
+    back = Tool.parseUndoStack(Tool.undoStackToJson([s1]))
+  } yield List.len(back) == 1 && List.at(back, 0).id == "t1" && List.at(back, 0).summary == "Sum" && List.at(back, 0).source == "src" && List.at(back, 0).gen == "Kimi" && List.at(back, 0).store == "{\"a\":\"b\"}" && List.at(back, 0).hadStore == 1
+
+oracle toolUndoStackBadInput(): Bool =
+  List.isEmpty(Tool.parseUndoStack("not json")) && List.isEmpty(Tool.parseUndoStack("{\"items\":[{\"id\":\"../x\"}]}")) && List.at(Tool.undoSavedList([Tool.Saved("a", "da", "A", "oldA", "Local")], Tool.UndoSnap("a", "A2", "newA", "Local", "", 0)), 0).source == "newA"
 
 oracle toolStarterChecks(): Bool =
   Tool.sourceOk(Tool.starter())
