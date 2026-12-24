@@ -303,7 +303,7 @@ oracle providerStoreRoundTrip(): Bool =
   Main.providerIndex(Main.providerStored(1)) == 1 && Main.providerIndex(Main.providerStored(0)) == 0 && Main.providerIndex("bad") == 0 && Main.providerStored(1) == "1"
 
 oracle toolWithoutSavedRemovesOne(): Bool =
-  List.len(Tool.withoutSaved([Tool.Saved("a", "d1", "A", "s"), Tool.Saved("b", "d2", "B", "s")], "a")) == 1 && List.len(Tool.withoutSaved([Tool.Saved("a", "d1", "A", "s")], "missing")) == 1
+  List.len(Tool.withoutSaved([Tool.Saved("a", "d1", "A", "s", "Local"), Tool.Saved("b", "d2", "B", "s", "Local")], "a")) == 1 && List.len(Tool.withoutSaved([Tool.Saved("a", "d1", "A", "s", "Local")], "missing")) == 1
 
 oracle toolOpenExecRunsBinaryDirectly(): Bool =
   Str.indexOf(Tool.openExecCmd("/h", "/t"), "exec ") < Str.indexOf(Tool.openExecCmd("/h", "/t"), "env -u") && Str.contains(Tool.openExecCmd("/h", "/t"), "./build/tool") && Str.contains(Tool.openExecCmd("/h", "/t"), "SCUZZ_UI_RUNTIME=desktop") && !Str.contains(Tool.openExecCmd("/h", "/t"), "scuzz run") && Tool.idOk("canned") && !Tool.idOk("../bad")
@@ -330,6 +330,12 @@ oracle chatTurnsCapAndFilter(): Bool =
 
 oracle toolFriendlyErrorFormatsJsonDiag(): Bool =
   Tool.friendlyError("prefix\n[{\"line\":12,\"message\":\"type error: x\",\"severity\":\"error\"}]") == "Line 12: type error: x" && Tool.friendlyError("plain failure") == "plain failure" && Str.len(Tool.friendlyError(Str.repeat("a", 2000))) <= 800
+
+oracle toolCatalogRecordsGenerator(): Bool =
+  for {
+    parsed = Tool.parseCatalog(Tool.catalogJson([Tool.Saved("proof-a", "d1", "A", "s", "Local"), Tool.Saved("proof-b", "d2", "B", "s", "Kimi")]))
+    legacy = Tool.parseCatalog("{\"tools\":[{\"id\":\"x\",\"summary\":\"X\"}]}")
+  } yield List.len(parsed) == 2 && List.at(parsed, 1)._3 == "Kimi" && List.len(legacy) == 1 && List.at(legacy, 0)._3 == "Local" && Tool.generatorLabel(1) == "Kimi" && Tool.generatorLabel(0) == "Local" && Tool.countSweepPasses(["a pass ms=1", "b fail ms=2"]) == 1
 
 oracle toolStarterChecks(): Bool =
   Tool.sourceOk(Tool.starter())
@@ -359,5 +365,5 @@ oracle toolClearsParentChannels(): Bool =
   List.forall(["SCUZZ_UI_DEBUG_DUMP", "SCUZZ_UI_RECORD", "SCUZZ_UI_INJECT", "SCUZZ_UI_SCRIPT", "SCUZZ_UI_SERVE", "SCUZZ_FUZZ_DUMP", "SCUZZ_OS_KIMI_PROOF"], name => Str.contains(Tool.childEnv(), Str.concat("-u ", name)))
 
 oracle toolCatalogKeepsTwoIds(): Bool =
-  Tool.idOk("proof-a") && Tool.idOk("canned-2") && !Tool.idOk("../x") && Str.contains(Tool.catalogJson([Tool.Saved("proof-a", ".scuzz/os/tools/proof-a", "A habit tracker", "src"), Tool.Saved("proof-b", ".scuzz/os/tools/proof-b", "A reading list", "src")]), "proof-b")
+  Tool.idOk("proof-a") && Tool.idOk("canned-2") && !Tool.idOk("../x") && Str.contains(Tool.catalogJson([Tool.Saved("proof-a", ".scuzz/os/tools/proof-a", "A habit tracker", "src", "Local"), Tool.Saved("proof-b", ".scuzz/os/tools/proof-b", "A reading list", "src", "Kimi")]), "proof-b")
 
