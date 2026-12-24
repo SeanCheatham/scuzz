@@ -781,6 +781,11 @@ private def friendlyFromItem(raw: String, item: Json): String =
 private def friendlyFromFields(raw: String, item: Json, msg: String, line: Int): String =
   if (msg == "") Str.take(raw, 800) else if (line <= 0) Str.take(msg, 800) else Str.concat("Line ", Str.concat(Str.fromInt(line), Str.concat(": ", Str.take(msg, 700))))
 
+def failToDraft(session: Session, draft: Signal[String], error: String, request: String): Unit =
+  for {
+    _ = fail(session, error)
+  } yield Signal.set(draft, request)
+
 def fail(session: Session, error: String): Unit =
   for {
     _ = Property.sometimes("toolFailed")
@@ -913,13 +918,13 @@ def cancelControl(session: Session): View =
 def busyStage(session: Session): Signal[Int] =
   Signal.map(session.stage, n => if (n == 1) 1 else 0)
 
-def finishCreate(session: Session, result: Result[String, Candidate], epochN: Int): IO[Unit] =
+def finishCreate(session: Session, draft: Signal[String], result: Result[String, Candidate], epochN: Int, request: String): IO[Unit] =
   for {
     _ <- if (Signal.get(session.epoch) != epochN) result match {
   case Result.Ok(candidate) => removeDir(candidate.dir)
   case Result.Err(_) => IO.pure(())
 } else result match {
-  case Result.Err(error) => IO.pure(fail(session, error))
+  case Result.Err(error) => IO.pure(failToDraft(session, draft, error, request))
   case Result.Ok(candidate) => close(session).map(_ => publish(session, candidate))
 }
   } yield ()
@@ -950,7 +955,7 @@ def create(session: Session, draft: Signal[String], revise: Bool): IO[Unit] =
   _ = Signal.set(session.diagnostic, "Preparing the tool request.")
   _ = Signal.set(draft, "")
   result <- IO.attempt(generateFor(session, request, base, revise, epochN))
-  _ <- finishCreate(session, result, epochN)
+  _ <- finishCreate(session, draft, result, epochN, request)
 } yield ()
   } yield ()
 
@@ -1201,7 +1206,7 @@ def createFake(session: Session, draft: Signal[String], revise: Bool): Unit =
   _ = Signal.set(session.diagnostic, "Preparing the tool request.")
   _ = Signal.set(draft, "")
 } yield fakeSessionCandidate(session, request, revise) match {
-  case Result.Err(error) => fail(session, error)
+  case Result.Err(error) => failToDraft(session, draft, error, request)
   case Result.Ok(candidate) => for {
   _ = Property.sometimes("toolCandidateReady")
   _ = closeFake(session)

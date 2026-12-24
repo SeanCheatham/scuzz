@@ -133,6 +133,7 @@ Assistant chat bubbles show a `Use for tool` button.
 New chat clears `turns` and `count` and writes an empty turn list to `os.turns` in live sessions.
 New chat does not change saved tools or tool Store data.
 A tool failure diagnostic from JSON checker output shows the first line number and message.
+A failed tool generation restores its request text into the shared draft field so the user can edit and retry without retyping. On Cancel the draft stays cleared.
 Enter in the message field sends that message.
 The same field supplies a tool request.
 Create tool and Revise tool use that request.
