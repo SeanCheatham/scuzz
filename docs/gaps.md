@@ -80,6 +80,10 @@ This finite result still does not prove broad reliability.
 Source preview is also verified.
 Corpus claims check candidate and accepted source view and hide steps and pass in fuzz.
 A live Headless session on a saved tool also showed and cleared its source on toggle.
+Live chat history persistence also passed a restart proof.
+One live session chatted with Kimi and saved `os.turns` in workspace Store with no API key.
+A new Headless session restored those turns and rendered them in the transcript.
+Round-trip, cap, and role-filter oracles also pass in OS fuzz.
 The OS application runs on a host.
 It is not a machine bootloader.
 

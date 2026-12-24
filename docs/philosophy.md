@@ -122,6 +122,11 @@ Chat and tools share one workspace.
 Headless and Desktop run the same session.
 The macOS window can enter full screen.
 The session keeps each message.
+The session saves the last 30 valid chat turns in workspace Store key `os.turns` on send and on reply.
+Each saved turn text holds at most 3000 characters.
+Only `you` and `scuzz` roles with non-empty text are restored.
+Live startup restores saved turns and sets the count signal to the restored length.
+Simulation does not read or write `os.turns`.
 Enter in the message field sends that message.
 The same field supplies a tool request.
 Create tool and Revise tool use that request.

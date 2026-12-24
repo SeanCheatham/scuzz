@@ -306,6 +306,23 @@ oracle toolOpenExecRunsBinaryDirectly(): Bool =
 oracle toolCancelledStageMatchesState(): Bool =
   Tool.cancelledStage("") == 0 && Tool.cancelledStage("src") == 3
 
+private def turn0Matches(xs: List[Main.Turn], role: String, text: String): Bool =
+  List.head(xs) match {
+    case Option.Some(t) => t.role == role && t.text == text
+    case Option.None => false
+  }
+
+oracle chatTurnsRoundTrip(): Bool =
+  for {
+    xs = Main.parseSavedTurns(Main.turnsToJsonText([Main.Turn("you", "Hello \"Kimi\"\nline2"), Main.Turn("scuzz", "Reply")]))
+  } yield List.len(xs) == 2 && turn0Matches(xs, "you", "Hello \"Kimi\"\nline2") && List.at(xs, 1).text == "Reply"
+
+oracle chatTurnsCapAndFilter(): Bool =
+  for {
+    big = List.map(List.range(1, 41), n => Main.Turn("you", Str.repeat("x", 3500)))
+    capped = Main.parseSavedTurns(Main.turnsToJsonText(big))
+  } yield List.len(capped) == 30 && List.forall(capped, t => Str.len(t.text) <= 3000) && List.len(Main.parseSavedTurns("{\"turns\":[{\"role\":\"system\",\"text\":\"drop\"},{\"role\":\"you\",\"text\":\"keep\"}]}")) == 1 && List.isEmpty(Main.parseSavedTurns("not json"))
+
 oracle toolStarterChecks(): Bool =
   Tool.sourceOk(Tool.starter())
 

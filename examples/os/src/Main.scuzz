@@ -10,6 +10,49 @@ def prompt(): String =
 def history(xs: List[Turn]): List[(String, String)] =
   List.map(xs, t => (t.role, t.text))
 
+private def turnsJsonList(xs: List[Turn]): List[Json] =
+  List.map(xs, t => Json.Obj([("role", Json.Str(t.role)), ("text", Json.Str(t.text))]))
+
+def compactTurns(xs: List[Turn]): List[Turn] =
+  List.map(List.takeRight(xs, 30), t => Turn(role = t.role, text = Str.take(t.text, 3000)))
+
+def turnsToJsonText(xs: List[Turn]): String =
+  jsonObjText(Json.Obj([("turns", Json.Arr(turnsJsonList(compactTurns(xs))))]))
+
+private def jsonObjText(j: Json): String =
+  Json.stringify(j) match {
+    case Result.Ok(text) => text
+    case Result.Err(_) => "{\"turns\":[]}"
+  }
+
+private def headOrNull(xs: List[Json]): Json =
+  List.head(xs) match {
+    case Option.Some(value) => value
+    case Option.None => Json.Null()
+  }
+
+private def parseTurnItems(xs: List[Json]): List[Turn] =
+  if (List.isEmpty(xs)) [] else parseOneTurn(List.at(xs, 0), List.tail(xs))
+
+private def parseOneTurn(j: Json, rest: List[Json]): List[Turn] =
+  for {
+    role = Json.getStr(j, "role", "")
+    text = Json.getStr(j, "text", "")
+    tailTurns = parseTurnItems(rest)
+  } yield if ((role == "you" || role == "scuzz") && text != "") Turn(role = role, text = text) :: tailTurns else tailTurns
+
+def parseSavedTurns(raw: String): List[Turn] =
+  List.takeRight(parseTurnsParsed(Json.parse(raw)), 30)
+
+private def parseTurnsParsed(r: Result[String, Json]): List[Turn] =
+  r match {
+    case Result.Err(_) => []
+    case Result.Ok(j) => parseTurnItems(Json.arr(headOrNull(Json.get(j, "turns"))))
+  }
+
+def saveTurns(c: Chat): IO[Unit] =
+  if (Signal.get(c.tool.testMode) != 0) IO.pure(()) else Store.set("os.turns", turnsToJsonText(Signal.get(c.turns))).handleErrorWith(_ => IO.pure(()))
+
 def failText(provider: Int, e: String): String =
   if (provider == 0 && (Str.contains(e, "unavailable") || Str.contains(e, "Download"))) "The pinned model is not cached. Run scuzz models download inkling-2-mini. Then open this chat again." else Str.concat(if (provider == 0) "The local model did not reply. " else "Kimi did not reply. ", Str.take(e, 160))
 
@@ -24,6 +67,7 @@ def once(c: Chat): IO[Unit] =
     text <- reply(c)
     _ = Signal.set(c.turns, List.append(Signal.get(c.turns), Turn(role = "scuzz", text = text)))
     _ = Signal.set(c.status, "")
+    _ <- saveTurns(c)
   } yield ()
 
 def serve(c: Chat): IO[Unit] =
@@ -53,6 +97,7 @@ def send(c: Chat): IO[Unit] =
   _ = Signal.set(c.turns, List.append(Signal.get(c.turns), Turn(role = "you", text = text)))
   _ = Signal.set(c.count, Signal.get(c.count) + 1)
 } yield Signal.set(c.draft, ""))
+    _ <- if (Str.len(text) == 0) IO.pure(()) else saveTurns(c)
     _ <- if (Str.len(text) == 0) IO.pure(()) else kick(c)
   } yield ()
 
@@ -79,6 +124,11 @@ def providerIndex(raw: String): Int =
 
 def providerStored(n: Int): String =
   if (n == 1) "1" else "0"
+
+def restoreTurns(turns: Signal[List[Turn]], count: Signal[Int], xs: List[Turn]): Unit =
+  for {
+    _ = Signal.set(turns, xs)
+  } yield Signal.set(count, List.len(xs))
 
 def backFromSettingsLive(c: Chat): IO[Unit] =
   Store.set("os.provider", providerStored(Signal.get(c.provider))).handleErrorWith(_ => IO.pure(())).flatMap(_ => IO.pure(Signal.set(c.page, 0)))
@@ -132,6 +182,8 @@ def chat(): IO[Unit] =
     tool <- Tool.make(slot, provider, apiKey, context)
     savedProvider <- if (Signal.get(tool.testMode) != 0) IO.pure("") else Store.get("os.provider").handleErrorWith(_ => IO.pure(""))
     _ = Signal.set(provider, providerIndex(savedProvider))
+    savedTurns <- if (Signal.get(tool.testMode) != 0) IO.pure([]: List[Turn]) else Store.get("os.turns").map(raw => parseSavedTurns(raw)).handleErrorWith(_ => IO.pure([]: List[Turn]))
+    _ = if (List.isEmpty(savedTurns)) () else restoreTurns(turns, count, savedTurns)
     chat = Chat(turns, draft, count, blank, status, gate, slot, page, provider, providers, apiKey, tool, fraction)
     _ <- IO.ensure(Ui.run(_ => session(chat, empty, filled, away, hasStatus, providerLabel)).require(Signal.get(count) >= 0).require(Signal.get(count) <= List.len(Signal.get(turns))).require(Signal.get(blank) == 0 || Signal.get(blank) == 1).require(Str.len(Signal.get(draft)) >= 0), Tool.closeSession(tool).flatMap(_ => stopSlot(slot)))
   } yield ()
