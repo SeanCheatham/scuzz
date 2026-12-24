@@ -211,6 +211,7 @@ When Kimi is selected and the message field is empty, Create tool and Revise too
 Local tool generation still requires request text in the field.
 Local tool generation parses structured JSON edits and uses at most three full-file model calls per tool request, with compact verified kit rules and a gate-failure repair prompt on retries.
 Local generation and repair check the session epoch before model calls and after replies, so Cancel stops late publication.
+Local generation writes each attempt's raw reply and gate error to `build/os/generation/local-reply-<n>.json` and `local-error-<n>.txt`.
 Reject removes an unaccepted candidate directory from disk.
 Session exit removes an unaccepted candidate directory that was never accepted.
 Host-command detection stays later.
