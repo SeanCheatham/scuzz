@@ -234,12 +234,20 @@ def generateLive(session: Session, request: String, base: String, revise: Bool):
     candidate <- checkGenerated(session, edit, revise)
   } yield candidate
 
+def removeDir(dir: String): IO[Unit] =
+  if (dir == "") IO.pure(()) else Fs.delete(dir).handleErrorWith(_ => IO.pure(()))
+
 def checkGenerated(session: Session, edit: Repair.Edit, revise: Bool): IO[Candidate] =
   for {
     _ <- if (sourceOk(edit.source)) IO.pure(()) else IO.fail(Str.take(Str.concat("""generated source is not one checked UI tool
 """, Repair.report(edit.source)), 4096))
     id <- Uuid.v4()
     dir = toolDir(id)
+    candidate <- writeAndGate(session, id, dir, edit, revise).handleErrorWith(error => removeDir(dir).flatMap(_ => IO.fail(error)))
+  } yield candidate
+
+def writeAndGate(session: Session, id: String, dir: String, edit: Repair.Edit, revise: Bool): IO[Candidate] =
+  for {
     _ <- writeCandidate(dir, edit.source)
     _ <- if (revise) seedStore(dir, Signal.get(session.acceptedDir)) else IO.pure(())
     exe <- cli()
@@ -249,24 +257,35 @@ def checkGenerated(session: Session, edit: Repair.Edit, revise: Bool): IO[Candid
 def generateKimi(session: Session, request: String, base: String, revise: Bool): IO[Candidate] =
   for {
     _ = Signal.set(session.diagnostic, "Kimi is writing and checking the tool.")
-    first <- IO.attempt(Kimi.editTool(session.apiKey, request, base))
-    candidate <- kimiToolRounds(session, request, base, first, revise, 3)
+    first <- freshKimiEdit(session, request, base, revise, 2)
+    candidate <- kimiAttempt(session, request, first, revise, 5)
   } yield candidate
 
-def kimiToolRounds(session: Session, request: String, base: String, previous: Result[String, Repair.Edit], revise: Bool, left: Int): IO[Candidate] =
-  previous match {
-    case Result.Err(error) => if (left <= 1) IO.fail(error) else retryKimiSource(session, request, base, error, revise, left - 1)
-    case Result.Ok(edit) => IO.attempt(checkGenerated(session, edit, revise)).flatMap(result => result match {
-  case Result.Ok(candidate) => IO.pure(candidate)
-  case Result.Err(error) => if (left <= 1) IO.fail(error) else retryKimiSource(session, request, edit.source, error, revise, left - 1)
+def freshKimiEdit(session: Session, request: String, base: String, revise: Bool, left: Int): IO[Repair.Edit] =
+  IO.attempt(Kimi.editTool(session.apiKey, request, base, revise)).flatMap(result => result match {
+  case Result.Ok(edit) => IO.pure(edit)
+  case Result.Err(error) => if (left <= 1) IO.fail(error) else for {
+  _ = Signal.set(session.diagnostic, "Kimi did not return a tool payload. Retrying the request.")
+  retry <- freshKimiEdit(session, request, base, revise, left - 1)
+} yield retry
 })
-  }
 
-def retryKimiSource(session: Session, request: String, src: String, error: String, revise: Bool, left: Int): IO[Candidate] =
+def kimiAttempt(session: Session, request: String, edit: Repair.Edit, revise: Bool, left: Int): IO[Candidate] =
+  IO.attempt(checkGenerated(session, edit, revise)).flatMap(result => result match {
+  case Result.Ok(candidate) => IO.pure(candidate)
+  case Result.Err(error) => if (left <= 1) IO.fail(error) else retryKimiSource(session, request, edit, error, revise, left - 1)
+})
+
+def retryKimiSource(session: Session, request: String, prev: Repair.Edit, error: String, revise: Bool, left: Int): IO[Candidate] =
   for {
     _ = Signal.set(session.diagnostic, "Kimi is repairing a check or Headless failure.")
-    next <- IO.attempt(Kimi.fixTool(session.apiKey, request, src, error))
-    candidate <- kimiToolRounds(session, request, src, next, revise, left)
+    fixed <- IO.attempt(Kimi.fixTool(session.apiKey, request, prev.summary, prev.source, error))
+    candidate <- fixed match {
+  case Result.Ok(next) => kimiAttempt(session, request, next, revise, left - 1)
+  case Result.Err(fixError) => if (left <= 1) IO.fail(Str.concat(error, Str.concat("""
+Previous fix reply failed: """, Str.take(fixError, 300)))) else retryKimiSource(session, request, prev, Str.concat(error, Str.concat("""
+Previous fix reply was invalid: """, Str.take(fixError, 200))), revise, left - 1)
+}
   } yield candidate
 
 def generateFor(session: Session, request: String, base: String, revise: Bool): IO[Candidate] =
@@ -286,6 +305,37 @@ def liveKimiProof(): IO[Unit] =
   case Result.Err(error) => IO.fail(error)
   case Result.Ok(revised) => IO.ensure(if (Str.contains(revised.source, "My Counter")) IO.pure(()) else IO.fail("Kimi revision missed heading"), Fs.delete(revised.dir).handleErrorWith(_ => IO.pure(())).flatMap(_ => IO.println("kimi tool proof ok")))
 }
+  } yield ()
+
+def kimiBenchCase(session: Session, slug: String, request: String): IO[String] =
+  for {
+    start <- Clock.monotonic()
+    result <- IO.attempt(generateKimi(session, request, starter(), false))
+    stop <- Clock.monotonic()
+    ms = stop - start
+    line <- result match {
+  case Result.Ok(candidate) => removeDir(candidate.dir).map(_ => Str.concat("kimi-suite ", Str.concat(slug, Str.concat(" pass ms=", Str.concat(Str.fromInt(ms), Str.concat(" summary=", candidate.summary))))))
+  case Result.Err(error) => for {
+  src <- Fs.read("build/os/generation/last-source.scuzz").handleErrorWith(_ => IO.pure(""))
+  _ <- Fs.write(Str.concat("build/os/generation/fail-", Str.concat(slug, ".scuzz")), Str.concat(src, Str.concat("""
+
+FAILURE:
+""", error)))
+} yield Str.concat("kimi-suite ", Str.concat(slug, Str.concat(" fail ms=", Str.concat(Str.fromInt(ms), Str.concat(" error=", Str.take(error, 300))))))
+}
+  } yield line
+
+def liveKimiSuite(): IO[Unit] =
+  for {
+    slot <- Generate.chatSlot()
+    provider = Signal.make(1)
+    session <- make(slot, provider, Kimi.secret())
+    a <- kimiBenchCase(session, "list-store", "A reading list tool. Add a book title from a text field with an Add button. Keep titles in a List[String] signal and persist them across restarts with Store. Show each title with a Remove button that removes that item.")
+    _ <- IO.println(a)
+    b <- kimiBenchCase(session, "input-validate", "A Celsius to Fahrenheit converter. A text field holds a Celsius integer. Pressing Convert computes c * 9 / 5 + 32 and shows the Fahrenheit result. Show a short error text for invalid integer input instead of crashing.")
+    _ <- IO.println(b)
+    c <- kimiBenchCase(session, "multi-state", "A two-team scoreboard for Team A and Team B. Each team has its own score and its own +1 button. Add a Reset button that sets both scores to 0. Persist both scores with Store.")
+    _ <- IO.println(c)
   } yield ()
 
 def fakeId(session: Session, revise: Bool): String =

@@ -42,6 +42,11 @@ It opened and closed the candidate, accepted it, revised it with Kimi, accepted 
 No UI dump contained the API key.
 Live Kimi checks need a credential and network access.
 Default CI does not run live Kimi requests.
+A bounded live suite also ran three diverse jobs on Kimi.
+The jobs were a Store-backed list with removal, a validated Celsius converter, and a two-team scoreboard.
+All three passed source and Headless gates in about 63 seconds total with short tool names.
+The baseline on the same host with single-line repair passed 1 of 3 in 161 seconds.
+This finite result does not prove reliability across broader jobs or model changes.
 The OS application runs on a host.
 It is not a machine bootloader.
 

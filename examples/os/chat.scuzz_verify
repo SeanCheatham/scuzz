@@ -106,17 +106,42 @@ private def rejectsEditInput(summary: String, source: String): Bool =
 oracle kimiRejectsBadToolEditInput(): Bool =
   rejectsEditInput("", "src") && rejectsEditInput("   ", "src") && rejectsEditInput("ok", "") && rejectsEditInput(Str.repeat("a", 241), "src")
 
-oracle kimiLineInputChecked(): Bool =
-  Kimi.lineFromInput(Json.Obj([("line", Json.Str("  View.text(x)"))])) match {
-  case Result.Ok(text) => text == "  View.text(x)"
-  case Result.Err(_) => false
-} && rejectsLineInput("""a
-b""") && rejectsLineInput("")
+oracle kimiUnfencesJson(): Bool =
+  Kimi.unfence("```json\n{\"summary\":\"List\"}\n```") == "{\"summary\":\"List\"}" && Kimi.unfence("{\"summary\":\"List\"}") == "{\"summary\":\"List\"}"
 
-private def rejectsLineInput(text: String): Bool =
-  Kimi.lineFromInput(Json.Obj([("line", Json.Str(text))])) match {
-    case Result.Ok(_) => false
-    case Result.Err(_) => true
+oracle kimiParsesFencedToolPayload(): Bool =
+  Kimi.payloadInputFrom("{\"stop_reason\":\"end_turn\",\"content\":[{\"type\":\"text\",\"text\":\"```json\\n{\\\"summary\\\":\\\"List\\\",\\\"source\\\":\\\"src\\\"}\\n```\"}]}") match {
+    case Result.Ok(j) => Json.getStr(j, "summary", "") == "List"
+    case Result.Err(_) => false
+  }
+
+oracle kimiParsesTaggedToolPayload(): Bool =
+  Kimi.cleanModelText("<result>\n```json\n{\"summary\":\"List\"}\n```\n</result>") == "{\"summary\":\"List\"}" && Kimi.payloadInputFrom("{\"stop_reason\":\"end_turn\",\"content\":[{\"type\":\"text\",\"text\":\"<result>\\n{\\\"summary\\\":\\\"Score\\\",\\\"source\\\":\\\"src\\\"}\\n</result>\"}]}") match {
+  case Result.Ok(j) => Json.getStr(j, "summary", "") == "Score"
+  case Result.Err(_) => false
+}
+
+private def textPayloadReply(inner: String): String =
+  for {
+    block = Json.Obj([("type", Json.Str("text")), ("text", Json.Str(inner))])
+    body = Json.Obj([("stop_reason", Json.Str("end_turn")), ("content", Json.Arr([block]))])
+    encoded = Json.stringify(body)
+  } yield encoded match {
+  case Result.Ok(text) => text
+  case Result.Err(_) => ""
+}
+
+private def invokeEditOk(j: Json): Bool =
+  Kimi.editFromInput(j) match {
+    case Result.Ok(edit) => edit.summary == "Reading list" && edit.source == """def ok(n: Int): Bool = n < 10
+next line"""
+    case Result.Err(_) => false
+  }
+
+oracle kimiParsesInvokeToolPayload(): Bool =
+  Kimi.payloadInputFrom(textPayloadReply("<result>\n<invoke name=\"tool\">\n<parameter name=\"summary\">Reading list</parameter>\n<parameter name=\"source\">def ok(n: Int): Bool = n &lt; 10\nnext line</parameter>\n</invoke>\n</result>")) match {
+    case Result.Err(_) => false
+    case Result.Ok(j) => invokeEditOk(j)
   }
 
 private def headJson(xs: List[Json]): Json =
@@ -125,10 +150,15 @@ private def headJson(xs: List[Json]): Json =
     case Option.None => Json.Null()
   }
 
-oracle kimiToolBodyForcesNamedTool(): Bool =
+oracle kimiToolBodyUsesThinkingAndTool(): Bool =
   for {
-    body = Kimi.toolBody("sys", "user", 512, "tool", "desc", Repair.toolSchema())
-  } yield Json.getStr(body, "model", "") == "kimi-for-coding" && Json.getInt(body, "max_tokens", 0) == 512 && List.len(Json.arr(headJson(Json.get(body, "tools")))) == 1 && Json.getStr(headJson(Json.get(body, "tool_choice")), "name", "") == "tool"
+    body = Kimi.toolBody("sys", "user", 12288, "tool", "desc", Repair.toolSchema())
+    thinking = headJson(Json.get(body, "thinking"))
+    choice = headJson(Json.get(body, "tool_choice"))
+  } yield Json.getStr(body, "model", "") == "kimi-for-coding" && Json.getInt(body, "max_tokens", 0) == 12288 && List.len(Json.arr(headJson(Json.get(body, "tools")))) == 1 && Json.getStr(choice, "type", "") == "auto" && Json.getStr(thinking, "type", "") == "enabled" && Json.getInt(thinking, "budget_tokens", 0) == 4096
+
+oracle kimiReferenceExamplesCheck(): Bool =
+  Tool.sourceOk(Kimi.referenceApp()) && Repair.report(Kimi.parseExample()) == "[]"
 
 def workspaceKeepsChatAndTools(t: Timeline): Verdict =
   Verdict.every(t, i => Timeline.signalInt(t, i, "page") != 0 || Timeline.a11yHas(t, i, "text:Tools") && Timeline.a11yHas(t, i, "iconleading:Create tool") && Timeline.a11yHas(t, i, "textfield:Message") && Timeline.a11yHas(t, i, "iconleading:Send"))

@@ -164,8 +164,9 @@ Record the command name and the terms decision for the session.
 A local model stays the default when a host command is also available.
 Do not add a provider SDK or a Scuzz-operated remote model service for this path.
 The direct Kimi provider handles chat and tool generation with the Settings or environment credential described above.
-Kimi tool candidates use structured tool replies or JSON text replies.
-Kimi repair repeats within bounded attempts before the gate.
+Kimi tool calls enable thinking with a 4096-token budget and auto tool choice.
+Kimi tool candidates accept tool calls or JSON text replies, including fenced, tag, and invoke wrappers.
+Kimi repairs source with full-file rewrites within bounded attempts.
 Kimi tool candidates pass the same source check and Headless gate as local candidates.
 Host-command detection stays later.
 
