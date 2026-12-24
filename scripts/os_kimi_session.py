@@ -244,6 +244,55 @@ def tap_label_by_index(runner: SessionRunner, label: str, wait: float = 1.5):
     runner.exec("tap", str(entry["i"]), wait=wait)
 
 
+def run_editor_check(root: Path, cli: Path, tool_dir: Path, text: str):
+    run_ops, tdir = make_headless_runner(root, cli, tool_dir)
+    store_p = tdir / ".scuzz/store.json"
+    had_store = store_p.exists()
+    prior_store = store_p.read_bytes() if had_store else None
+    try:
+        store_p.parent.mkdir(parents=True, exist_ok=True)
+        store_p.write_text("{}")
+        init = run_ops([{"op": "pump", "k": 2}], "ed-init")
+        eds = init.get("editors", [])
+        assert eds, "no View.editor found in editors dump"
+        roles: list[str] = []
+        def walk(ns):
+            for n in ns:
+                roles.append(str(n.get("role", "")))
+                walk(n.get("children", []))
+        walk(init.get("a11y", []))
+        assert "editor" in roles, f"no editor role in a11y roles: {roles}"
+        ed_a11y_idx = roles.index("editor")
+        taps = init.get("taps", [])
+        assert taps, "no button tap target in editor tool"
+        btn_idx = taps[0]["i"]
+        after = run_ops([
+            {"op": "accessibility", "i": ed_a11y_idx, "action": "focus"},
+            {"op": "type", "value": text},
+            {"op": "pump", "k": 2},
+            {"op": "tap", "i": btn_idx},
+            {"op": "pump", "k": 3},
+        ], "ed-typed")
+        eds_after = after.get("editors", [])
+        assert eds_after and text in eds_after[0].get("value", ""), (text, eds_after[:1] if eds_after else [])
+        stored = store_p.read_text() if store_p.exists() else ""
+        assert text in stored or json_escaped_in(text, stored), f"typed text not found in Store after button tap: {stored[:200]}"
+        fresh = run_ops([{"op": "pump", "k": 3}], "ed-fresh")
+        eds_fresh = fresh.get("editors", [])
+        assert eds_fresh and text in eds_fresh[0].get("value", ""), (text, eds_fresh[:1] if eds_fresh else [])
+        print(f"EDITOR_CHECK_OK editor_value={eds_fresh[0]['value'][:60]!r} store_len={len(stored)}", flush=True)
+    finally:
+        if had_store and prior_store is not None:
+            store_p.parent.mkdir(parents=True, exist_ok=True)
+            store_p.write_bytes(prior_store)
+        elif store_p.exists():
+            store_p.unlink()
+
+
+def json_escaped_in(needle: str, hay: str) -> bool:
+    return json.dumps(needle)[1:-1] in hay
+
+
 def run_persist_input_check(root: Path, cli: Path, tool_dir: Path, spec: str):
     if "=" not in spec:
         raise ValueError("--persist-input-check expects VALUE=SUBSTR")
@@ -459,6 +508,7 @@ def main() -> int:
     ap.add_argument("--provider", choices=["kimi", "local"], default="kimi", help="chat and tool provider (default: kimi)")
     ap.add_argument("--select-check", action="store_true", help="Headless-check a View.select changes selected index via ArrowDown+Enter and stays responsive")
     ap.add_argument("--checkbox-check", action="store_true", help="Headless-check checkbox toggle changes label after action button and persists across restart")
+    ap.add_argument("--editor-check", default="", help="TEXT: focus View.editor on Headless, type TEXT, tap first button, require TEXT in editor and Store and in fresh process editor")
     ap.add_argument("--persist-input-check", default="", help="VALUE=SUBSTR: type VALUE into field 0, tap primary action on Headless, require SUBSTR in labels then also in a fresh process")
     ap.add_argument("--input-check", default="", help="VALUE=EXPECT: type VALUE into first field, tap primary button on Headless, expect EXPECT in labels")
     ap.add_argument("--revise-wish", default="", help="revise accepted tool via UI Revise tool button, accept, then Undo before session 2")
@@ -563,6 +613,9 @@ def main() -> int:
 
         if args.checkbox_check:
             run_checkbox_check(root, cli, Path(runner.sig("acceptedDir")))
+
+        if args.editor_check:
+            run_editor_check(root, cli, Path(runner.sig("acceptedDir")), args.editor_check)
 
         if args.persist_input_check:
             run_persist_input_check(root, cli, Path(runner.sig("acceptedDir")), args.persist_input_check)
