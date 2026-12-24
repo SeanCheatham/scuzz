@@ -127,6 +127,9 @@ Each saved turn text holds at most 3000 characters.
 Only `you` and `scuzz` roles with non-empty text are restored.
 Live startup restores saved turns and sets the count signal to the restored length.
 Simulation does not read or write `os.turns`.
+Assistant chat bubbles show a `Use for tool` button.
+`Use for tool` copies the trimmed reply text capped at 2000 characters into the shared `draft` field.
+`Use for tool` does not send a chat message or start tool generation by itself.
 New chat clears `turns` and `count` and writes an empty turn list to `os.turns` in live sessions.
 New chat does not change saved tools or tool Store data.
 A tool failure diagnostic from JSON checker output shows the first line number and message.

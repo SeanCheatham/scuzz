@@ -107,6 +107,10 @@ The session claim and pure oracle cover unique, ambiguous, and absent summary ma
 In a live Kimi session with two saved tools, Beta was selected and the draft named Alpha.
 Revise tool switched selection to Alpha, used Alpha source and Store, and passed gates on the first candidate.
 Accept updated only Alpha source while keeping Alpha Store and leaving Beta source and Store untouched.
+`Use for tool` also passed a live Headless proof.
+A restored assistant bubble showed exactly one `Use for tool` button while the user bubble showed none.
+Tapping it filled the shared draft with the proposal and sent no chat message.
+Create tool then used Kimi to reach a gated stage 2 candidate, and Reject removed it with zero leaked directories or processes.
 The OS application runs on a host.
 It is not a machine bootloader.
 

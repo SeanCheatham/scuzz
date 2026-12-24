@@ -356,6 +356,9 @@ oracle toolReviseTargetUniqueSummary(): Bool =
     none = Tool.reviseTarget(xs, "make something new")
   } yield List.len(one) == 1 && List.at(one, 0).id == "1" && List.isEmpty(amb) && List.isEmpty(none)
 
+oracle toolDraftFromReplyTrimsAndCaps(): Bool =
+  Main.toolDraftText("  Counter tool  ") == "Counter tool" && Str.len(Main.toolDraftText(Str.repeat("a", 2500))) == 2000
+
 oracle toolStarterChecks(): Bool =
   Tool.sourceOk(Tool.starter())
 

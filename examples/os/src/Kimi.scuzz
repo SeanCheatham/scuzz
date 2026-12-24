@@ -179,7 +179,7 @@ private def toolThinking(): Json =
   Json.Obj([("type", Json.Str("enabled")), ("budget_tokens", Json.Int(4096))])
 
 private def request(history: List[(String, String)]): Json =
-  Json.Obj([("model", Json.Str("kimi-for-coding")), ("max_tokens", Json.Int(1024)), ("thinking", noThinking()), ("system", Json.Str("Reply to the user. Use short sentences. The chat session creates checked Scuzz tools.")), ("messages", Json.Arr(List.map(List.takeRight(history, 16), message)))])
+  Json.Obj([("model", Json.Str("kimi-for-coding")), ("max_tokens", Json.Int(1024)), ("thinking", noThinking()), ("system", Json.Str("Reply to the user. Use short sentences. When the user asks for a tool or app, describe one concrete small Scuzz UI tool in one or two short sentences without code. The chat window turns proposals into checked tools.")), ("messages", Json.Arr(List.map(List.takeRight(history, 16), message)))])
 
 def toolBody(system: String, prompt: String, maxTokens: Int, name: String, description: String, schema: Json): Json =
   for {
