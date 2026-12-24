@@ -35,6 +35,11 @@ The initial generation took 61.54 s.
 The revision took 53.84 s.
 Both replies needed zero repairs and were accepted.
 One session does not establish sustained usefulness.
+Later local counter runs on Headless used the strengthened gate with interaction smoke and reload.
+Two local runs failed before prompt and starter changes (134 s and 98 s).
+After exact kit signatures in `Repair.editRules` and a short-line `starter()`, one local counter build passed all gates in 71.2 s.
+Single runs do not prove sustained local reliability. Single-line repair still cannot restructure multi-line blocks.
+The full CI `ui` slice also passed with the checkout CLI.
 One macOS ARM64 session also used `KIMI_API_KEY` from the environment with an empty Settings key.
 It ran Kimi chat in the Headless UI.
 It created a counter tool with Kimi and passed `scuzz check` and the finite Headless gate.
