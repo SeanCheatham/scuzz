@@ -199,7 +199,7 @@ Kimi tool calls enable thinking with a 4096-token budget and auto tool choice.
 Kimi tool candidates accept tool calls or text payloads, including fenced JSON, tag, invoke, fenced Scuzz code blocks inside prose, and raw Scuzz source replies.
 An unparsed tool reply writes its error and raw body to `build/os/generation/last-payload-error.json` before failing the call.
 Kimi tool system prompts state verified kit signatures for checkbox, switch, slider, segmented, select, editor, and local date `Clock` helpers, and exclude `Time`, `View.spacer`, and `View.label`.
-Kimi chat proposals describe one or two sentences without code and limit tool proposals to simple local controls with Store persistence, without automatic daily resets, background timers, notifications, or network services.
+Kimi and local chat proposals describe one or two sentences without code and limit tool proposals to simple local controls with Store persistence, without automatic daily resets, background timers, notifications, or network services.
 Kimi repairs source with full-file rewrites.
 Kimi tool generation and repair use at most three model calls per tool request.
 The user can cancel tool generation while it is in progress.
