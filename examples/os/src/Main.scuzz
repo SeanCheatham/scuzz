@@ -136,6 +136,17 @@ def backFromSettingsLive(c: Chat): IO[Unit] =
 def settingsBackBtn(c: Chat): View =
   View.wrap([View.showWhen(c.tool.testMode, 0, View.outlinedButton("Back", _ => backFromSettingsLive(c))), View.showWhen(c.tool.testMode, 1, View.outlinedButton("Back", _ => openChat(c)))])
 
+def clearChatTurns(c: Chat): Unit =
+  for {
+    _ = Signal.set(c.turns, []: List[Turn])
+  } yield Signal.set(c.count, 0)
+
+def newChatLive(c: Chat): IO[Unit] =
+  Store.set("os.turns", "{\"turns\":[]}").handleErrorWith(_ => IO.pure(())).map(_ => clearChatTurns(c))
+
+def newChatControl(c: Chat): View =
+  View.wrap([View.showWhen(c.tool.testMode, 0, View.outlinedButton("New chat", _ => newChatLive(c))), View.showWhen(c.tool.testMode, 1, View.outlinedButton("New chat", _ => clearChatTurns(c)))])
+
 def openSettings(c: Chat): Unit =
   for {
     _ = Property.sometimes("openedSettings")
@@ -149,11 +160,13 @@ def kimiSettings(c: Chat): View =
 def settingsScreen(c: Chat): View =
   View.scroll(View.padding(24, View.align(1, 0, View.maxSize(560, 0, View.card(View.padding(24, View.gap(16, View.column([View.row([View.icon(Icon.settings(), Theme.accent()), View.heading(2, View.text("Settings"))]), View.textColor(Theme.muted(), View.text("Choose the chat provider for this session.")), View.select(c.provider, "Provider", c.providers), View.showWhen(c.provider, 1, kimiSettings(c)), settingsBackBtn(c)]))))))))
 
-def barActions(c: Chat, away: Signal[Int], hasStatus: Signal[Int], providerLabel: Signal[String]): View =
-  View.wrap([View.textColor(Theme.muted(), View.bindText(providerLabel)), View.showWhen(hasStatus, 1, View.bindText(c.status)), View.showWhen(away, 1, View.wrap([View.showWhen(c.tool.testMode, 0, View.textButton("Chat", _ => backFromSettingsLive(c))), View.showWhen(c.tool.testMode, 1, View.textButton("Chat", _ => openChat(c)))])), View.outlinedButton("Settings", _ => openSettings(c))])
+def barActions(c: Chat, away: Signal[Int], hasStatus: Signal[Int], providerLabel: Signal[String], filled: Signal[Int]): View =
+  for {
+    noStatus = Signal.map(hasStatus, n => if (n == 0) 1 else 0)
+  } yield View.wrap([View.textColor(Theme.muted(), View.bindText(providerLabel)), View.showWhen(hasStatus, 1, View.bindText(c.status)), View.showWhen(away, 1, View.wrap([View.showWhen(c.tool.testMode, 0, View.textButton("Chat", _ => backFromSettingsLive(c))), View.showWhen(c.tool.testMode, 1, View.textButton("Chat", _ => openChat(c)))])), View.showWhen(filled, 1, View.showWhen(noStatus, 1, newChatControl(c))), View.outlinedButton("Settings", _ => openSettings(c))])
 
 def session(c: Chat, empty: Signal[Int], filled: Signal[Int], away: Signal[Int], hasStatus: Signal[Int], providerLabel: Signal[String]): View =
-  View.appShell(View.appBar(View.text("Scuzz"), barActions(c, away, hasStatus, providerLabel)), View.column([View.showWhen(c.page, 0, workspace(c, empty, filled)), View.showWhen(c.page, 0, composer(c)), View.showWhen(c.page, 1, View.expanded(1, settingsScreen(c)))]))
+  View.appShell(View.appBar(View.text("Scuzz"), barActions(c, away, hasStatus, providerLabel, filled)), View.column([View.showWhen(c.page, 0, workspace(c, empty, filled)), View.showWhen(c.page, 0, composer(c)), View.showWhen(c.page, 1, View.expanded(1, settingsScreen(c)))]))
 
 def stopSlot(slot: Ref[List[Process]]): IO[Unit] =
   Ref.get(slot).flatMap(xs => if (List.isEmpty(xs)) IO.pure(()) else Generate.stop(List.at(xs, 0)).handleErrorWith(_ => IO.pure(())))

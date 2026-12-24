@@ -423,10 +423,40 @@ def fakeOne(request: String, id: String): Result[String, Candidate] =
     source = if (Str.contains(Str.toLower(request), "repaired")) Repair.finish(unrepairedFixture(request)) else fixtureSource(request)
   } yield if (Str.contains(Str.toLower(request), "invalid")) Result.Err("the generated source did not pass scuzz check") else if (!sourceOk(source)) Result.Err(Str.take(Repair.report(source), 4096)) else Result.Ok(Candidate(id, toolDir(id), request, source))
 
+def friendlyError(raw: String): String =
+  friendlyFromItem(raw, diagFirstItem(raw))
+
+private def diagSlice(raw: String): String =
+  diagSliceBounds(raw, Str.indexOf(raw, "[{"), Str.lastIndexOf(raw, "}]"))
+
+private def diagSliceBounds(raw: String, first: Int, last: Int): String =
+  if (first < 0 || last <= first) "" else Str.slice(raw, first, last + 2)
+
+private def diagItemParsed(r: Result[String, Json]): Json =
+  r match {
+    case Result.Err(_) => Json.Null()
+    case Result.Ok(j) => firstJsonItem(Json.arr(j))
+  }
+
+private def firstJsonItem(xs: List[Json]): Json =
+  List.head(xs) match {
+    case Option.Some(v) => v
+    case Option.None => Json.Null()
+  }
+
+private def diagFirstItem(raw: String): Json =
+  diagItemParsed(Json.parse(diagSlice(raw)))
+
+private def friendlyFromItem(raw: String, item: Json): String =
+  if (!Json.isObj(item)) Str.take(raw, 800) else friendlyFromFields(raw, item, Json.getStr(item, "message", ""), Json.getInt(item, "line", 0))
+
+private def friendlyFromFields(raw: String, item: Json, msg: String, line: Int): String =
+  if (msg == "") Str.take(raw, 800) else if (line <= 0) Str.take(msg, 800) else Str.concat("Line ", Str.concat(Str.fromInt(line), Str.concat(": ", Str.take(msg, 700))))
+
 def fail(session: Session, error: String): Unit =
   for {
     _ = Property.sometimes("toolFailed")
-    _ = Signal.set(session.diagnostic, Str.take(error, 4096))
+    _ = Signal.set(session.diagnostic, friendlyError(error))
   } yield Signal.set(session.stage, if (Signal.get(session.acceptedSource) == "") 0 else 3)
 
 def toolBinaryPath(dir: String): String =

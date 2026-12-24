@@ -84,6 +84,9 @@ Live chat history persistence also passed a restart proof.
 One live session chatted with Kimi and saved `os.turns` in workspace Store with no API key.
 A new Headless session restored those turns and rendered them in the transcript.
 Round-trip, cap, and role-filter oracles also pass in OS fuzz.
+New chat clearing also passed a live restart proof.
+New chat wrote an empty `os.turns` list while keeping `os.provider` and other Store keys.
+A new session restored zero turns.
 The OS application runs on a host.
 It is not a machine bootloader.
 

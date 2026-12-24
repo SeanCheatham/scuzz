@@ -226,6 +226,11 @@ def toolCandidatePassesGate(t: Timeline): Verdict =
   case (before, after) => if (Timeline.signalStrHas(t, before, "draft", "invalid tool")) Timeline.signalInt(t, after, "stage") == 0 && Timeline.signalStrHas(t, after, "acceptedSource", "") && Timeline.a11yHas(t, after, "text:the generated source did not pass scuzz check") && !Timeline.a11yHas(t, after, "outlined:Open") else Timeline.signalInt(t, after, "stage") == 2 && !Timeline.signalStrHas(t, after, "summary", "") && Timeline.signalStrHas(t, after, "draft", "") && Timeline.a11yHas(t, after, "button:Accept") && Timeline.a11yHas(t, after, "outlined:Open")
 })
 
+def newChatClearsTurns(t: Timeline): Verdict =
+  Verdict.onHit(t, "outlined:New chat", pair => pair match {
+  case (before, after) => Timeline.signalInt(t, after, "count") == 0 && Timeline.signalListLen(t, after, "turns") == 0 && Timeline.signalInt(t, after, "count") < Timeline.signalInt(t, before, "count") && Timeline.a11yHas(t, after, "text:Send a message.") && !Timeline.a11yHas(t, after, "outlined:New chat")
+})
+
 def toolOpenIsGated(t: Timeline): Verdict =
   Verdict.every(t, i => !Timeline.a11yHas(t, i, "outlined:Open") || Timeline.signalInt(t, i, "stage") == 2 || Timeline.signalInt(t, i, "stage") == 3)
 
@@ -322,6 +327,9 @@ oracle chatTurnsCapAndFilter(): Bool =
     big = List.map(List.range(1, 41), n => Main.Turn("you", Str.repeat("x", 3500)))
     capped = Main.parseSavedTurns(Main.turnsToJsonText(big))
   } yield List.len(capped) == 30 && List.forall(capped, t => Str.len(t.text) <= 3000) && List.len(Main.parseSavedTurns("{\"turns\":[{\"role\":\"system\",\"text\":\"drop\"},{\"role\":\"you\",\"text\":\"keep\"}]}")) == 1 && List.isEmpty(Main.parseSavedTurns("not json"))
+
+oracle toolFriendlyErrorFormatsJsonDiag(): Bool =
+  Tool.friendlyError("prefix\n[{\"line\":12,\"message\":\"type error: x\",\"severity\":\"error\"}]") == "Line 12: type error: x" && Tool.friendlyError("plain failure") == "plain failure" && Str.len(Tool.friendlyError(Str.repeat("a", 2000))) <= 800
 
 oracle toolStarterChecks(): Bool =
   Tool.sourceOk(Tool.starter())
