@@ -40,6 +40,8 @@ Two local runs failed before prompt and starter changes (134 s and 98 s).
 After exact kit signatures in `Repair.editRules` and a short-line `starter()`, one local counter build passed all gates in 71.2 s.
 Single runs do not prove sustained local reliability. Single-line repair still cannot restructure multi-line blocks.
 The full CI `ui` slice also passed with the checkout CLI.
+The Headless smoke gate now derives its script from the initial structural dump and checks labels and typed field text after taps. OS fuzz passed 61 required claims and pure oracle cases for field-present, field-removed, button-only, and blank-view outcomes.
+Unseeded `scripts/os_kimi_session.py --wish` runs on macOS ARM64 with Kimi passed four varied domains: water intake tracker, reading list with Add and Remove, Celsius to Fahrenheit converter with Convert, and button-only tally counter with +1 and Reset. Each reached a checked and smoke-gated stage 2 candidate, opened and closed on Desktop, accepted, and restored in a second session. The reading list passed first try in 35.9 s total. The converter and tally counter each used one automatic repair before passing in 44.0 s and 61.6 s.
 Per-tool Reset data also passed simulation and live checks.
 Simulation claim and path oracle pass in OS fuzz with `toolDataReset` reached.
 Live Reset data deleted only the selected tool's Store file and kept source, catalog, selection, and workspace Store.

@@ -303,11 +303,19 @@ oracle toolRequestConversationFallback(): Bool =
 oracle toolJobAddsContext(): Bool =
   Tool.toolJob("make it", "") == "make it" && Str.contains(Tool.toolJob("make it", "you: a counter"), "you: a counter") && Str.contains(Tool.toolJob("make it", "you: a counter"), "Tool job from the user:")
 
-oracle toolSmokeJsonParses(): Bool =
-  Json.parse(Tool.smokeJson()) match {
-    case Result.Ok(j) => List.len(Json.arr(headJson(Json.get(j, "events")))) == 5
-    case Result.Err(_) => false
-  }
+oracle toolSmokeScriptAndStateCheck(): Bool =
+  for {
+    init = "{\"fields\":[{\"i\":0,\"label\":\"Name\",\"value\":\"\"}],\"taps\":[{\"i\":0,\"label\":\"Add\"},{\"i\":1,\"label\":\"Clear\"}],\"a11y\":[{\"role\":\"text\",\"label\":\"Name\"}]}"
+    btnOnly = "{\"fields\":[],\"taps\":[{\"i\":2,\"label\":\"+1\"}],\"a11y\":[{\"role\":\"text\",\"label\":\"0\"}]}"
+    eventsOf = (raw: String) => Json.parse(Tool.smokeScript(raw)) match {
+  case Result.Ok(j) => Json.arr(headJson(Json.get(j, "events")))
+  case Result.Err(_) => []: List[Json]
+}
+    afterGood = "{\"fields\":[{\"i\":0,\"label\":\"Name\",\"value\":\"12\"}],\"a11y\":[{\"role\":\"text\",\"label\":\"2\"}]}"
+    afterBadValue = "{\"fields\":[{\"i\":0,\"label\":\"Name\",\"value\":\"2\"}],\"a11y\":[{\"role\":\"text\",\"label\":\"2\"}]}"
+    afterRemovedField = "{\"fields\":[],\"a11y\":[{\"role\":\"text\",\"label\":\"Done\"}]}"
+    afterBlank = "{\"fields\":[],\"a11y\":[]}"
+  } yield List.len(eventsOf(init)) == 8 && List.len(eventsOf(btnOnly)) == 3 && Tool.smokeStateOk(init, afterGood) && !Tool.smokeStateOk(init, afterBadValue) && Tool.smokeStateOk(init, afterRemovedField) && !Tool.smokeStateOk(init, afterBlank)
 
 oracle providerStoreRoundTrip(): Bool =
   Main.providerIndex(Main.providerStored(1)) == 1 && Main.providerIndex(Main.providerStored(0)) == 0 && Main.providerIndex("bad") == 0 && Main.providerStored(1) == "1"

@@ -167,8 +167,8 @@ The starter habit tracker loads and saves habits through Store.
 The current request and raw model reply live under `build/os/generation/`.
 Scuzz resolves the CLI through `SCUZZ`, then `SCUZZ_HOME/bin/scuzz`, then `scuzz` on PATH.
 It checks the candidate and runs it on Headless before enabling Open.
-It also runs a finite Headless interaction script that types into the first field and taps buttons.
-It restores candidate Store data after that script and reloads the candidate on Headless.
+It also builds a finite Headless interaction script from the initial structural dump. The script taps up to the first two buttons and selects and types into the first field when one exists. It restores candidate Store data after that script and reloads the candidate on Headless.
+The smoke run must exit cleanly, leave non-empty labels, and keep the typed text in that field when the same field label remains present. A smoke state failure triggers the same repair path as a check failure.
 Open runs an incremental desktop build and executes the tool binary directly with Desktop runtime environment and the tool directory as working directory.
 Close, replacement, and session exit stop the owned tool process by its direct pid.
 Delete tool on a selected saved tool removes its catalog entry, its tool directory, and its Store data.

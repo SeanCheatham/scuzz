@@ -105,8 +105,53 @@ def homePrefix(home: String): String =
 def toolCmd(home: String, dir: String, exe: String, args: String): String =
   Str.concat("cd ", Str.concat(quote(dir), Str.concat(" && ", Str.concat(childEnv(), Str.concat(homePrefix(home), Str.concat(quote(exe), args))))))
 
-def smokeJson(): String =
-  "{\"v\":1,\"kind\":\"inject\",\"events\":[{\"op\":\"type\",\"i\":0,\"value\":\"2\"},{\"op\":\"tap\",\"i\":0},{\"op\":\"type\",\"i\":0,\"value\":\"abc\"},{\"op\":\"tap\",\"i\":0},{\"op\":\"pump\",\"k\":2}]}"
+def smokeScript(initRaw: String): String =
+  smokeScriptFrom(Json.parse(initRaw))
+
+private def smokeScriptFrom(r: Result[String, Json]): String =
+  r match {
+    case Result.Err(_) => "{\"v\":1,\"kind\":\"inject\",\"events\":[{\"op\":\"pump\",\"k\":2}]}"
+    case Result.Ok(j) => jsonText(Json.Obj([("v", Json.Int(1)), ("kind", Json.Str("inject")), ("events", Json.Arr(smokeOps(j)))]))
+  }
+
+private def fieldSetOps(i: Int, value: String): List[Json] =
+  [Json.Obj([("op", Json.Str("select")), ("i", Json.Int(i)), ("start", Json.Int(0)), ("end", Json.Int(99))]), Json.Obj([("op", Json.Str("type")), ("i", Json.Int(i)), ("value", Json.Str(value))])]
+
+private def tapIndices(xs: List[Json]): List[Int] =
+  if (List.isEmpty(xs)) [] else if (List.len(xs) < 2) [Json.getInt(List.at(xs, 0), "i", 0)] else [Json.getInt(List.at(xs, 0), "i", 0), Json.getInt(List.at(xs, 1), "i", 1)]
+
+private def smokeOps(j: Json): List[Json] =
+  for {
+    fields = fieldList(j, "fields")
+    hasField = List.len(fields) > 0
+    fieldIdx = Json.getInt(firstJson(fields, Json.Obj([])), "i", 0)
+    tIdxs = tapIndices(fieldList(j, "taps"))
+    startOps = if (hasField) fieldSetOps(fieldIdx, "2") else []: List[Json]
+    tapOps = List.map(tIdxs, i => Json.Obj([("op", Json.Str("tap")), ("i", Json.Int(i))]))
+    midOps = List.concat(tapOps, [Json.Obj([("op", Json.Str("pump")), ("k", Json.Int(2))])])
+    endOps = List.concat(if (hasField) fieldSetOps(fieldIdx, "12") else []: List[Json], [Json.Obj([("op", Json.Str("pump")), ("k", Json.Int(2))])])
+  } yield List.concat(List.concat(startOps, midOps), endOps)
+
+def smokeStateOk(initRaw: String, afterRaw: String): Bool =
+  smokeStatePair(Json.parse(initRaw), Json.parse(afterRaw))
+
+private def smokeStatePair(ir: Result[String, Json], ar: Result[String, Json]): Bool =
+  ir match {
+    case Result.Err(_) => false
+    case Result.Ok(ij) => ar match {
+  case Result.Err(_) => false
+  case Result.Ok(aj) => List.len(labelsFromList(fieldList(aj, "a11y"))) > 0 && smokeFieldOk(ij, aj)
+}
+  }
+
+private def smokeFieldOk(ij: Json, aj: Json): Bool =
+  for {
+    fields = fieldList(ij, "fields")
+    label = Json.getStr(firstJson(fields, Json.Obj([])), "label", "")
+  } yield if (List.isEmpty(fields)) true else smokeFieldValueOk(fieldList(aj, "fields"), label)
+
+private def smokeFieldValueOk(fields: List[Json], label: String): Bool =
+  if (List.isEmpty(fields)) true else if (Json.getStr(List.at(fields, 0), "label", "") == label) Json.getStr(List.at(fields, 0), "value", "") == "12" else smokeFieldValueOk(List.tail(fields), label)
 
 def restoreStoreFile(path: String, hadStore: Bool, prior: String): IO[Unit] =
   if (hadStore) Fs.write(path, prior) else Fs.delete(path).handleErrorWith(_ => IO.pure(()))
@@ -116,16 +161,19 @@ def runGate(exe: String, dir: String): IO[Unit] =
     checked <- IO.timeout(120000, Sys.exec(Str.concat(quote(exe), Str.concat(" check ", quote(dir)))))
     _ <- if (checked._1 == 0) IO.pure(()) else IO.fail(commandError("generated tool failed scuzz check", checked))
     home <- crateHome()
-    painted <- IO.timeout(120000, Sys.exec(toolCmd(home, dir, exe, " run --target headless --exec '' .")))
+    painted <- IO.timeout(120000, Sys.exec(toolCmd(home, dir, exe, " run --target headless --exec '' --dump build/gate-init.json .")))
     _ <- if (painted._1 == 0) IO.pure(()) else IO.fail(commandError("generated tool failed its finite Headless run", painted))
+    initRaw <- Fs.read(Fs.join(dir, "build/gate-init.json"))
     storePath = Fs.join(Fs.join(dir, ".scuzz"), "store.json")
     storeHit <- Fs.exists(storePath)
     hadStore = storeHit != 0
     prior <- if (hadStore) Fs.read(storePath).handleErrorWith(_ => IO.pure("")) else IO.pure("")
-    smokeArg = Str.concat(" run --target headless --exec ", Str.concat(quote(smokeJson()), " ."))
+    smokeArg = Str.concat(" run --target headless --exec ", Str.concat(quote(smokeScript(initRaw)), " --dump build/gate-after.json ."))
     smoked <- IO.timeout(120000, Sys.exec(toolCmd(home, dir, exe, smokeArg)))
     _ <- restoreStoreFile(storePath, hadStore, prior)
     _ <- if (smoked._1 == 0) IO.pure(()) else IO.fail(commandError("generated tool failed its Headless interaction smoke run", smoked))
+    afterRaw <- Fs.read(Fs.join(dir, "build/gate-after.json")).handleErrorWith(_ => IO.pure(""))
+    _ <- if (smokeStateOk(initRaw, afterRaw)) IO.pure(()) else IO.fail("generated tool smoke left an empty view or lost typed field input")
     reloaded <- IO.timeout(120000, Sys.exec(toolCmd(home, dir, exe, " run --target headless --exec '' .")))
     _ <- if (reloaded._1 == 0) IO.pure(()) else IO.fail(commandError("generated tool failed its Headless reload after smoke", reloaded))
   } yield ()
