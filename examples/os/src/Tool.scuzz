@@ -1,8 +1,10 @@
 record Candidate(id: String, dir: String, summary: String, source: String)
 
+record UndoSnap(id: String, summary: String, source: String, gen: String, store: String, hadStore: Int)
+
 record Saved(id: String, dir: String, summary: String, source: String, gen: String)
 
-record Session(slot: Ref[List[Process]], stage: Signal[Int], candidateId: Signal[String], candidateDir: Signal[String], candidateSource: Signal[String], acceptedDir: Signal[String], acceptedSource: Signal[String], summary: Signal[String], diagnostic: Signal[String], child: Ref[Int], openStage: Signal[Int], epoch: Signal[Int], testMode: Signal[Int], saved: Signal[List[Saved]], savedCount: Signal[Int], selectedId: Signal[String], reviseMode: Signal[Int], provider: Signal[Int], apiKey: Kimi.Secret, context: Signal[String], showSource: Signal[Int], sourceText: Signal[String], candidateGen: Signal[String], selectedGenLabel: Signal[String])
+record Session(slot: Ref[List[Process]], stage: Signal[Int], candidateId: Signal[String], candidateDir: Signal[String], candidateSource: Signal[String], acceptedDir: Signal[String], acceptedSource: Signal[String], summary: Signal[String], diagnostic: Signal[String], child: Ref[Int], openStage: Signal[Int], epoch: Signal[Int], testMode: Signal[Int], saved: Signal[List[Saved]], savedCount: Signal[Int], selectedId: Signal[String], reviseMode: Signal[Int], provider: Signal[Int], apiKey: Kimi.Secret, context: Signal[String], showSource: Signal[Int], sourceText: Signal[String], candidateGen: Signal[String], selectedGenLabel: Signal[String], undoAvailable: Signal[Int], prevSource: Signal[String], prevSummary: Signal[String])
 
 import Generate.Process
 
@@ -27,11 +29,14 @@ def make(slot: Ref[List[Process]], provider: Signal[Int], apiKey: Kimi.Secret, c
     sourceText = Signal.make("")
     candidateGen = Signal.make("")
     selectedGenLabel = Signal.make("")
+    undoAvailable = Signal.make(0)
+    prevSource = Signal.make("")
+    prevSummary = Signal.make("")
     epoch = Signal.make(0)
     mode <- Sys.getenv("SCUZZ_TESTRT")
     _ = Signal.set(testMode, if (mode == "") 0 else 1)
     _ = Property.sometimes("workspaceTools")
-    session = Session(slot, stage, candidateId, candidateDir, candidateSource, acceptedDir, acceptedSource, summary, diagnostic, child, openStage, epoch, testMode, saved, savedCount, selectedId, reviseMode, provider, apiKey, context, showSource, sourceText, candidateGen, selectedGenLabel)
+    session = Session(slot, stage, candidateId, candidateDir, candidateSource, acceptedDir, acceptedSource, summary, diagnostic, child, openStage, epoch, testMode, saved, savedCount, selectedId, reviseMode, provider, apiKey, context, showSource, sourceText, candidateGen, selectedGenLabel, undoAvailable, prevSource, prevSummary)
     _ <- if (mode != "") IO.pure(()) else restore(session)
   } yield session
 
@@ -849,6 +854,7 @@ def persistNew(session: Session): IO[Unit] =
 
 def persistRevision(session: Session): IO[Unit] =
   for {
+    _ <- writeRevisionUndo(session)
     dest = Signal.get(session.acceptedDir)
     source = Signal.get(session.candidateSource)
     cand = Signal.get(session.candidateDir)
@@ -890,8 +896,86 @@ def markAccepted(session: Session, tool: Saved): Unit =
     _ = Property.sometimes("toolAccepted")
     _ = rememberSaved(session, next, tool)
     _ = Signal.set(session.diagnostic, "Accepted. The next revision starts from this source.")
+    _ = Signal.set(session.undoAvailable, if (Signal.get(session.reviseMode) != 0) 1 else 0)
     _ = Signal.set(session.reviseMode, 0)
   } yield Signal.set(session.stage, 3)
+
+def undoFilePath(): String =
+  ".scuzz/os/undo.json"
+
+def restoredSaved(snap: UndoSnap): Saved =
+  Saved(snap.id, toolDir(snap.id), snap.summary, snap.source, snap.gen)
+
+def undoSavedList(saved: List[Saved], snap: UndoSnap): List[Saved] =
+  replaceSaved(saved, restoredSaved(snap))
+
+def applyUndoState(session: Session, snap: UndoSnap): Unit =
+  for {
+    next = undoSavedList(Signal.get(session.saved), snap)
+    _ = rememberSaved(session, next, restoredSaved(snap))
+    _ = Signal.set(session.undoAvailable, 0)
+    _ = Signal.set(session.diagnostic, "Undid last accepted revision.")
+  } yield Signal.set(session.stage, 3)
+
+def undoToJson(snap: UndoSnap): String =
+  jsonText(Json.Obj([("id", Json.Str(snap.id)), ("summary", Json.Str(snap.summary)), ("source", Json.Str(snap.source)), ("gen", Json.Str(snap.gen)), ("store", Json.Str(snap.store)), ("hadStore", Json.Int(snap.hadStore))]))
+
+def parseUndoSnap(raw: String): UndoSnap =
+  parseUndoParsed(Json.parse(raw))
+
+private def parseUndoParsed(r: Result[String, Json]): UndoSnap =
+  r match {
+    case Result.Err(_) => UndoSnap("", "", "", "", "", 0)
+    case Result.Ok(j) => UndoSnap(Json.getStr(j, "id", ""), Json.getStr(j, "summary", ""), Json.getStr(j, "source", ""), Json.getStr(j, "gen", "Local"), Json.getStr(j, "store", ""), Json.getInt(j, "hadStore", 0))
+  }
+
+def writeUndoSnap(snap: UndoSnap): IO[Unit] =
+  for {
+    _ <- Fs.mkdirs(".scuzz/os")
+    _ <- Fs.write(undoFilePath(), undoToJson(snap))
+  } yield ()
+
+private def writeToolStoreText(dest: String, text: String): IO[Unit] =
+  for {
+    _ <- Fs.mkdirs(Fs.join(dest, ".scuzz"))
+    _ <- Fs.write(Fs.join(Fs.join(dest, ".scuzz"), "store.json"), text)
+  } yield ()
+
+def writeRevisionUndo(session: Session): IO[Unit] =
+  for {
+    prevList = findSaved(Signal.get(session.saved), Signal.get(session.selectedId))
+    prevTool = if (List.isEmpty(prevList)) Saved(Signal.get(session.selectedId), Signal.get(session.acceptedDir), Signal.get(session.summary), Signal.get(session.acceptedSource), "Local") else List.at(prevList, 0)
+    destStore = Fs.join(Fs.join(toolDir(prevTool.id), ".scuzz"), "store.json")
+    hit <- Fs.exists(destStore)
+    oldStore <- if (hit != 0) Fs.read(destStore).handleErrorWith(_ => IO.pure("")) else IO.pure("")
+    _ <- writeUndoSnap(UndoSnap(prevTool.id, prevTool.summary, prevTool.source, prevTool.gen, oldStore, if (hit != 0) 1 else 0))
+  } yield ()
+
+private def applyUndoFiles(snap: UndoSnap, saved: List[Saved]): IO[Unit] =
+  for {
+    dest = toolDir(snap.id)
+    _ <- Fs.write(Fs.join(Fs.join(dest, "src"), "Main.scuzz"), snap.source)
+    _ <- if (snap.hadStore != 0) writeToolStoreText(dest, snap.store) else dropStore(dest)
+    _ <- writeCatalog(undoSavedList(saved, snap))
+    _ <- Fs.delete(undoFilePath()).handleErrorWith(_ => IO.pure(()))
+  } yield ()
+
+def undoLive(session: Session): IO[Unit] =
+  if (Signal.get(session.stage) != 3 || Signal.get(session.undoAvailable) == 0) IO.pure(()) else for {
+  raw <- Fs.read(undoFilePath())
+  snap = parseUndoSnap(raw)
+  saved = Signal.get(session.saved)
+  _ <- if (!idOk(snap.id) || snap.id != Signal.get(session.selectedId) || List.isEmpty(findSaved(saved, snap.id))) IO.fail("No undo snapshot matches the selected saved tool.") else applyUndoFiles(snap, saved)
+} yield applyUndoState(session, snap)
+
+def undoFake(session: Session): Unit =
+  if (Signal.get(session.stage) != 3 || Signal.get(session.undoAvailable) == 0 || List.isEmpty(findSaved(Signal.get(session.saved), Signal.get(session.selectedId)))) () else for {
+  cur = List.at(findSaved(Signal.get(session.saved), Signal.get(session.selectedId)), 0)
+  snap = UndoSnap(cur.id, Signal.get(session.prevSummary), Signal.get(session.prevSource), cur.gen, "", 0)
+} yield applyUndoState(session, snap)
+
+def undoControl(session: Session): View =
+  View.wrap([View.showWhen(session.testMode, 0, View.outlinedButton("Undo revision", _ => undoLive(session))), View.showWhen(session.testMode, 1, View.outlinedButton("Undo revision", _ => undoFake(session)))])
 
 def accept(session: Session): IO[Unit] =
   if (Signal.get(session.stage) != 2) IO.pure(()) else if (Signal.get(session.testMode) != 0) IO.pure(markAccepted(session, acceptedTool(session))) else persistAccepted(session).map(_ => markAccepted(session, acceptedTool(session)))
@@ -934,6 +1018,8 @@ def createFake(session: Session, draft: Signal[String], revise: Bool): Unit =
   _ = Property.sometimes("toolCreateRequested")
   _ = if (Str.contains(Str.toLower(request), "repaired")) Property.sometimes("toolRepaired") else ()
   _ = if (revise) applyReviseTarget(session, reviseTarget(Signal.get(session.saved), request)) else ()
+  _ = if (revise) Signal.set(session.prevSource, Signal.get(session.acceptedSource)) else ()
+  _ = if (revise) Signal.set(session.prevSummary, Signal.get(session.summary)) else ()
   _ = Signal.set(session.reviseMode, if (revise) 1 else 0)
   _ = Signal.set(session.stage, 1)
   _ = Signal.set(session.candidateGen, generatorLabel(Signal.get(session.provider)))
@@ -1024,5 +1110,5 @@ def pane(session: Session, draft: Signal[String]): View =
     hasGen = Signal.map(session.selectedGenLabel, text => if (text == "") 0 else 1)
     state = Signal.map(session.stage, stageText)
     summaryTitle = Signal.map(session.summary, text => if (text == "") "" else "Model summary")
-  } yield View.scroll(View.padding(16, View.gap(12, View.column([View.row([View.icon(Icon.plus(), Theme.accent()), View.heading(2, View.text("Tools"))]), View.textColor(Theme.muted(), View.text("Describe a tool in the chat field, or discuss it in chat first. Create here with the provider from Settings. Scuzz checks and runs each candidate before Open.")), View.showWhen(hasSaved, 1, View.gap(8, View.each(session.saved, tool => savedRow(session, tool)))), View.wrap([View.showWhen(idle, 1, createControl(session, draft, false)), View.showWhen(accepted, 1, View.showWhen(idle, 1, createControl(session, draft, true))), View.showWhen(ready, 1, View.button("Accept", _ => accept(session))), View.showWhen(ready, 1, rejectControl(session)), View.showWhen(canOpen, 1, openControl(session)), View.showWhen(opened, 1, closeControl(session)), View.showWhen(selectedStage(session), 1, deleteControl(session)), View.showWhen(selectedStage(session), 1, resetDataControl(session)), View.showWhen(busyStage(session), 1, cancelControl(session))]), View.card(View.padding(16, View.gap(8, View.column([View.bindText(state), View.showWhen(hasGen, 1, View.bindText(session.selectedGenLabel)), View.showWhen(hasSummary, 1, View.column([View.textColor(Theme.muted(), View.bindText(summaryTitle)), View.bindText(session.summary)])), View.showWhen(hasDiagnostic, 1, View.bindText(session.diagnostic)), sourceToggleRow(session, canOpen), sourcePreviewBox(session)]))))]))))
+  } yield View.scroll(View.padding(16, View.gap(12, View.column([View.row([View.icon(Icon.plus(), Theme.accent()), View.heading(2, View.text("Tools"))]), View.textColor(Theme.muted(), View.text("Describe a tool in the chat field, or discuss it in chat first. Create here with the provider from Settings. Scuzz checks and runs each candidate before Open.")), View.showWhen(hasSaved, 1, View.gap(8, View.each(session.saved, tool => savedRow(session, tool)))), View.wrap([View.showWhen(idle, 1, createControl(session, draft, false)), View.showWhen(accepted, 1, View.showWhen(idle, 1, createControl(session, draft, true))), View.showWhen(ready, 1, View.button("Accept", _ => accept(session))), View.showWhen(ready, 1, rejectControl(session)), View.showWhen(canOpen, 1, openControl(session)), View.showWhen(opened, 1, closeControl(session)), View.showWhen(selectedStage(session), 1, deleteControl(session)), View.showWhen(selectedStage(session), 1, resetDataControl(session)), View.showWhen(session.undoAvailable, 1, undoControl(session)), View.showWhen(busyStage(session), 1, cancelControl(session))]), View.card(View.padding(16, View.gap(8, View.column([View.bindText(state), View.showWhen(hasGen, 1, View.bindText(session.selectedGenLabel)), View.showWhen(hasSummary, 1, View.column([View.textColor(Theme.muted(), View.bindText(summaryTitle)), View.bindText(session.summary)])), View.showWhen(hasDiagnostic, 1, View.bindText(session.diagnostic)), sourceToggleRow(session, canOpen), sourcePreviewBox(session)]))))]))))
 

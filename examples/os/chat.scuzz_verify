@@ -257,6 +257,11 @@ def toolDataResetKeepsTool(t: Timeline): Verdict =
   case (before, after) => Timeline.signalInt(t, after, "stage") == 3 && Timeline.signalInt(t, after, "savedCount") == Timeline.signalInt(t, before, "savedCount") && !Timeline.signalStrHas(t, after, "selectedId", "") && Timeline.signalStrHas(t, after, "diagnostic", "Reset tool Store data.")
 })
 
+def toolUndoRestoresPrevious(t: Timeline): Verdict =
+  Verdict.onHit(t, "outlined:Undo revision", pair => pair match {
+  case (before, after) => Timeline.signalInt(t, before, "undoAvailable") == 1 && Timeline.signalStrHas(t, before, "acceptedSource", Tool.fixtureSource("A repaired weekly view")) && Timeline.signalInt(t, after, "stage") == 3 && Timeline.signalInt(t, after, "undoAvailable") == 0 && Timeline.signalInt(t, after, "savedCount") == Timeline.signalInt(t, before, "savedCount") && Timeline.signalStrHas(t, after, "acceptedSource", Tool.fixtureSource("A habit tracker")) && Timeline.signalStrHas(t, after, "diagnostic", "Undid last accepted revision.")
+})
+
 def toolOpens(t: Timeline): Verdict =
   Verdict.onHit(t, "outlined:Open", pair => pair match {
   case (before, after) => Timeline.signalInt(t, after, "stage") == 4 && Timeline.a11yHas(t, after, "outlined:Close") && !Timeline.a11yHas(t, after, "outlined:Open")
@@ -366,6 +371,17 @@ oracle toolDraftFromReplyTrimsAndCaps(): Bool =
 
 oracle toolDataResetPathInsideTool(): Bool =
   !Tool.idOk("../x") && Tool.idOk("reset-fixture") && Fs.join(Fs.join(Tool.toolDir("a"), ".scuzz"), "store.json") == ".scuzz/os/tools/a/.scuzz/store.json"
+
+oracle toolUndoSnapRoundTrip(): Bool =
+  for {
+    s = Tool.UndoSnap("t1", "Sum", """src
+line""", "Kimi", "{\"a\":\"b\"}", 1)
+    back = Tool.parseUndoSnap(Tool.undoToJson(s))
+    bad = Tool.parseUndoSnap("bad")
+    xs = [Tool.Saved("a", "da", "A", "oldA", "Local"), Tool.Saved("b", "db", "B", "oldB", "Local")]
+    nxt = Tool.undoSavedList(xs, s.copy(id = "b", source = "newB"))
+  } yield back.id == "t1" && back.source == """src
+line""" && back.store == "{\"a\":\"b\"}" && back.hadStore == 1 && !Tool.idOk(bad.id) && List.len(nxt) == 2 && List.at(nxt, 0).source == "oldA" && List.at(nxt, 1).source == "newB"
 
 oracle toolStarterChecks(): Bool =
   Tool.sourceOk(Tool.starter())

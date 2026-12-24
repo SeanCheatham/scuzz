@@ -44,6 +44,10 @@ Per-tool Reset data also passed simulation and live checks.
 Simulation claim and path oracle pass in OS fuzz with `toolDataReset` reached.
 Live Reset data deleted only the selected tool's Store file and kept source, catalog, selection, and workspace Store.
 A new session restored the tool with its Store file still absent.
+One-step revision Undo passed simulation and one live Kimi run on macOS ARM64.
+OS fuzz passed 61 required claims with 16 of 16 triggers fired. Its claim checks the revision-to-original source transition, summary reset, and `undoAvailable` reset.
+In the live Kimi run, a revision reached stage 2, accept wrote `.scuzz/os/undo.json` and replaced the source, and Undo restored exact V1 source and prior Store JSON text, removed `undo.json`, and survived a session restart in 52.5 s.
+Undo keeps one snapshot for the latest accepted revision only. Undo history across multiple revisions is later work.
 One macOS ARM64 session also used `KIMI_API_KEY` from the environment with an empty Settings key.
 It ran Kimi chat in the Headless UI.
 It created a counter tool with Kimi and passed `scuzz check` and the finite Headless gate.

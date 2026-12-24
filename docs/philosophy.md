@@ -175,6 +175,11 @@ Delete tool on a selected saved tool removes its catalog entry, its tool directo
 Deleting one saved tool preserves other saved tools and their Store data.
 Reset data on a selected saved tool deletes only that tool directory's `.scuzz/store.json` file.
 Reset data keeps source, catalog entry, selection, and workspace Store unchanged.
+Before an accepted revision overwrites tool files, Scuzz writes a one-step undo snapshot to `.scuzz/os/undo.json`.
+The snapshot holds the prior catalog summary, source, and generator plus the prior tool Store file text and presence flag.
+Undo revision restores the prior source, Store state, and catalog entry for the selected tool and deletes `.scuzz/os/undo.json`.
+Undo requires the snapshot id to pass `idOk` and match the selected tool in the saved catalog.
+Undo revision is offered once after an accepted revision. Selecting, opening, or creating a tool clears the session undo flag.
 Local chat and local tool generation share one local inference process.
 The owned process bounds thinking to 256 tokens and output to 1024 tokens.
 
