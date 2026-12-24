@@ -454,6 +454,7 @@ Locks (not an API catalog; run `scuzz docs language` and `scuzz docs kits`):
 - Interpolated strings use the same escape rules as ordinary strings.
 - Optional `package`. Top-level `def`, `private def`, `oracle`, and `import`. `@main def ...: IO[Unit]`.
 - Payload enums, `record` sugar, thin traits with static dispatch, and monomorphized generics.
+- Call zero-argument functions with `()`. A bare zero-argument function name in a value position fails check.
 - A nested `match` binds pattern variables from its own scrutinee type. Outer generic `match` specializations do not change inner pattern field types.
 - Named types in declarations must resolve. A single capital letter can be an open type.
 - A file stem names a module. Enums, records, aliases, and traits use the declaring module in their type identity.

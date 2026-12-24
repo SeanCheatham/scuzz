@@ -359,8 +359,17 @@ private def strTokenValue(xs: List[Lexer.SpTok]): String =
   case _ => strTokenValue(List.tail(xs))
 }
 
+def zeroArgCallSyntaxOk(): Bool =
+  Str.contains(Check.check("""def f(): Int = 1
+def g(x: Int): Int = x
+def h(): Int = g(f)
+"""), "zero-argument function needs parentheses") && Check.check("""def f(): Int = 1
+def g(x: Int): Int = x
+def h(): Int = g(f())
+""") == "[]"
+
 def tyckCore(): Bool =
-  MatchLib.nestedFieldMatchOk() && stringEscapeRoundTrip() && sourceOffsets() && funLookup() && integerLiteralFormat() && tyckDiff(srcOk(), wantOk()) && tyckDiff(srcUnbound(), wantUnbound()) && tyckDiff(srcArith(), wantArith()) && tyckDiff(srcArity(), wantArity()) && tyckDiff(srcRet(), wantRet()) && tyckDiff(srcPrint(), wantPrint()) && tyckDiff(srcUnk(), wantUnk()) && tyckDiff(srcCmp(), wantCmp()) && tyckDiff(srcMainTy(), wantMainTy()) && tyckDiff(srcArg(), wantArg()) && tyckDiff(srcWatch(), wantWatch()) && tyckDiff(srcDup(), wantDup()) && tyckFiles()
+  zeroArgCallSyntaxOk() && MatchLib.nestedFieldMatchOk() && stringEscapeRoundTrip() && sourceOffsets() && funLookup() && integerLiteralFormat() && tyckDiff(srcOk(), wantOk()) && tyckDiff(srcUnbound(), wantUnbound()) && tyckDiff(srcArith(), wantArith()) && tyckDiff(srcArity(), wantArity()) && tyckDiff(srcRet(), wantRet()) && tyckDiff(srcPrint(), wantPrint()) && tyckDiff(srcUnk(), wantUnk()) && tyckDiff(srcCmp(), wantCmp()) && tyckDiff(srcMainTy(), wantMainTy()) && tyckDiff(srcArg(), wantArg()) && tyckDiff(srcWatch(), wantWatch()) && tyckDiff(srcDup(), wantDup()) && tyckFiles()
 
 def tyckFlow(): Bool =
   tyckDiff(srcUnBool(), wantUnBool()) && tyckDiff(srcIfMis(), wantIfMis()) && tyckDiff(srcMapHandle(), wantMapHandle()) && tyckDiff(srcJoinMis(), wantJoinMis()) && tyckDiff(srcNope(), wantNope()) && tyckDiff(srcStrUnk(), wantStrUnk()) && tyckDiff(srcStrConcatTy(), wantStrConcatTy()) && tyckDiff(srcSysExit(), wantSysExit()) && unaryNumTypes()
@@ -2221,7 +2230,7 @@ def dumpFunKitHead(): String =
   if (Type.headName(Type.parse("List[Int] => String")) != "List[Int] => String") "headNameFun" else if (Type.headName(Type.parse("List[Int]")) != "List") "headNameList" else if (Check.check(srcFunListTailOk()) != "[]") Str.concat("funListTailOk ", Check.check(srcFunListTailOk())) else if (!rejects(srcFunListTailMis(), "unknown function .tail")) Str.concat("funListTailMis ", Check.check(srcFunListTailMis())) else if (Check.check(srcFunIoForeverOk()) != "[]") Str.concat("funIoForeverOk ", Check.check(srcFunIoForeverOk())) else if (!rejects(srcFunIoForeverMis(), "unknown function .forever")) Str.concat("funIoForeverMis ", Check.check(srcFunIoForeverMis())) else if (Check.check(srcViewEachOk()) != "[]") Str.concat("viewEachOk ", Check.check(srcViewEachOk())) else if (!rejects(srcFunViewEachMis(), "View.each arg type mismatch")) Str.concat("funViewEachMis ", Check.check(srcFunViewEachMis())) else if (Check.check(srcFunSubstId()) != "[]") Str.concat("funKitHeadEq ", Check.check(srcFunSubstId())) else "funKitHead-other"
 
 def dumpTyckCore(): String =
-  if (!MatchLib.nestedFieldMatchOk()) "nestedFieldMatchOk" else if (!stringEscapeRoundTrip()) "stringEscapeRoundTrip" else if (!sourceOffsets()) dumpSourceOffsets() else if (!funLookup()) "funLookup" else "tyckCore"
+  if (!zeroArgCallSyntaxOk()) "zeroArgCallSyntaxOk" else if (!MatchLib.nestedFieldMatchOk()) "nestedFieldMatchOk" else if (!stringEscapeRoundTrip()) "stringEscapeRoundTrip" else if (!sourceOffsets()) dumpSourceOffsets() else if (!funLookup()) "funLookup" else "tyckCore"
 
 def dumpSourceOffsets(): String =
   if (!numericTokenRanges()) "numericTokenRanges" else if (!scanMarkers()) "scanMarkers" else "sourceOffsets"

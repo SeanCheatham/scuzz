@@ -3174,7 +3174,7 @@ def inferFieldVar(en: String, name: String, env: List[(String, Ty)], funs: Ftab,
   inferFieldHit(ftabGetMod(funs.tab, en, name), en, name, env, funs, ens, span)
 
 def inferFieldHit(hit: List[Fun], en: String, name: String, env: List[(String, Ty)], funs: Ftab, ens: List[En], span: (String, Int)): Out =
-  if (List.isEmpty(hit)) fieldOf(inferVar(en, env, funs, ens, span), name, ens, span) else okTy(funTyOf(List.at(hit, 0)))
+  if (List.isEmpty(hit)) fieldOf(inferVar(en, env, funs, ens, span), name, ens, span) else inferFunValue(List.at(hit, 0), Str.concat(en, Str.concat(".", name)), span)
 
 def fieldOf(o: Out, name: String, ens: List[En], span: (String, Int)): Out =
   if (hasErr(o)) o else fieldOf2(tyStr(o), name, ens, span)
@@ -4024,7 +4024,15 @@ def inferVar2(s: String, t: Ty, env: List[(String, Ty)], funs: Ftab, ens: List[E
   if (s == "") bad("unexpected token", span) else if (Type.show(t) == "") inferVarFun(s, findFunPrefer(funs, s, env), env, funs, ens, span) else varOut(t, s, ens)
 
 def inferVarFun(s: String, hit: List[Fun], env: List[(String, Ty)], funs: Ftab, ens: List[En], span: (String, Int)): Out =
-  if (List.isEmpty(hit)) inferVarCase(s, env, funs, ens, span) else okTy(funTyOf(List.at(hit, 0)))
+  if (List.isEmpty(hit)) inferVarCase(s, env, funs, ens, span) else inferFunValue(List.at(hit, 0), s, span)
+
+def inferFunValue(f: Fun, label: String, span: (String, Int)): Out =
+  f match {
+    case Fun(_, _, _, _, ps, _, _, _, _) => if (List.isEmpty(ps)) bad(zeroArgCallMessage(label), span) else okTy(funTyOf(f))
+  }
+
+def zeroArgCallMessage(label: String): String =
+  Str.concat("zero-argument function needs parentheses; call ", Str.concat(label, "()"))
 
 def inferVarCase(s: String, env: List[(String, Ty)], funs: Ftab, ens: List[En], span: (String, Int)): Out =
   if (enOfCase(ens, s) == "") bad(Str.concat("unbound variable ", s), span) else inferBareCtor(enOfCase(ens, s), s, env, funs, ens, span)
