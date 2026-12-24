@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run an unseeded Kimi chat-to-tool session on Headless OS and restore the workspace."""
+"""Run an unseeded chat-to-tool session on Headless OS and restore the workspace. Supports Kimi or Local and optional behavior, persistence, and revision-undo checks."""
 
 import argparse
 import json
@@ -190,7 +190,7 @@ def make_headless_runner(root: Path, cli: Path, tool_dir: Path):
     return run_ops, tool_dir
 
 
-def run_input_check(root: Path, cli: Path, tool_dir: Path, spec: str):
+def run_input_check(root: Path, cli: Path, tool_dir: Path, spec: str, must_label: str = "") -> list[str]:
     if "=" not in spec:
         raise ValueError("--input-check expects VALUE=EXPECT")
     value, expect = spec.split("=", 1)
@@ -223,7 +223,10 @@ def run_input_check(root: Path, cli: Path, tool_dir: Path, spec: str):
         joined = "\n".join(labels)
         print(f"input check value={value!r} expect={expect!r} labels={labels}", flush=True)
         assert expect in joined, f"{expect!r} not found in labels after input: {labels}"
+        if must_label:
+            assert must_label in labels, f"{must_label!r} not found in labels: {labels}"
         print("INPUT_CHECK_OK", flush=True)
+        return labels
     finally:
         if had_store and prior_store is not None:
             store_p.parent.mkdir(parents=True, exist_ok=True)
@@ -280,6 +283,9 @@ def main() -> int:
     ap.add_argument("--persist-check", action="store_true", help="check Headless labels survive a fresh process after taps")
     ap.add_argument("--provider", choices=["kimi", "local"], default="kimi", help="chat and tool provider (default: kimi)")
     ap.add_argument("--input-check", default="", help="VALUE=EXPECT: type VALUE into first field, tap primary button on Headless, expect EXPECT in labels")
+    ap.add_argument("--revise-wish", default="", help="revise accepted tool via UI Revise tool button, accept, then Undo before session 2")
+    ap.add_argument("--revise-input-check", default="", help="VALUE=EXPECT input check on accepted revision before Undo")
+    ap.add_argument("--revise-must-label", default="", help="label expected in revision and absent after Undo (used with revise-input-check)")
     args = ap.parse_args()
 
     root = Path(__file__).resolve().parent.parent
@@ -374,6 +380,44 @@ def main() -> int:
 
         if args.input_check:
             run_input_check(root, cli, Path(runner.sig("acceptedDir")), args.input_check)
+
+        if args.revise_wish:
+            orig_source = runner.sig("acceptedSource")
+            runner.exec("type", args.revise_wish)
+            assert runner.sig("draft") == args.revise_wish, runner.sig("draft")
+            runner.exec("tap", "id:outlined:Revise tool", wait=1.0)
+            rdead = time.time() + (480 if args.provider == "local" else 280)
+            last = ""
+            while time.time() < rdead:
+                stage = runner.sig("stage")
+                diag = str(runner.sig("diagnostic", ""))
+                note = f"revise stage={stage} diag={diag[:100]}"
+                if note != last:
+                    print(note, flush=True)
+                    last = note
+                if stage != 1:
+                    break
+                time.sleep(2.0)
+            if runner.sig("stage") != 2:
+                raise RuntimeError(f"{gen_label} revision did not reach stage 2: {runner.sig('diagnostic')}")
+            assert runner.sig("undoAvailable") == 0, "undoAvailable must be 0 before revision accept"
+            print("revision candidate gated at stage 2", flush=True)
+            runner.exec("tap", "id:button:Accept", wait=3.0)
+            assert runner.sig("stage") == 3 and runner.sig("undoAvailable") == 1, (runner.sig("stage"), runner.sig("undoAvailable"))
+            revised_source = runner.sig("acceptedSource")
+            assert revised_source != orig_source, "accepted revision must change accepted source"
+            print(f"revision accepted ({len(orig_source)} -> {len(revised_source)} chars); undo available", flush=True)
+            if args.revise_input_check:
+                run_input_check(root, cli, Path(runner.sig("acceptedDir")), args.revise_input_check, args.revise_must_label)
+            runner.exec("tap", "id:outlined:Undo revision", wait=2.5)
+            assert runner.sig("undoAvailable") == 0, runner.sig("undoAvailable")
+            assert runner.sig("diagnostic") == "Undid last accepted revision.", runner.sig("diagnostic")
+            assert runner.sig("acceptedSource") == orig_source, "Undo did not restore original accepted source"
+            print("Undo restored original accepted source after live revision", flush=True)
+            if args.input_check:
+                labs_undo = run_input_check(root, cli, Path(runner.sig("acceptedDir")), args.input_check)
+                if args.revise_must_label:
+                    assert args.revise_must_label not in labs_undo, (args.revise_must_label, labs_undo)
 
         runner.stop()
         runner.start()
