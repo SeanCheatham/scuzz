@@ -94,6 +94,10 @@ Catalog entries without `gen` load as `Local`.
 One six-job sweep passed 5 of 6 before a search filter reference example was added (`live-search` failed on a JavaScript-style `(() => { ... })()` block).
 After adding the checked search reference example and anti-IIFE rule, the six-job sweep passed 6 of 6 in about 111 seconds total (13.7 to 26.9 s per job).
 One finite sweep does not prove sustained reliability across all jobs.
+Kimi revision also passed a bounded suite on fixed checked base sources.
+The four revisions were adding Reset to a counter, adding Store persistence to a counter, adding a second search text field, and adding Clear all.
+Each revision had to pass all gates and increase a feature marker count over its base source.
+All four passed in about 52 seconds total (6.3 to 23.7 s per job).
 The OS application runs on a host.
 It is not a machine bootloader.
 

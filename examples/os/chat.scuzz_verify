@@ -337,6 +337,12 @@ oracle toolCatalogRecordsGenerator(): Bool =
     legacy = Tool.parseCatalog("{\"tools\":[{\"id\":\"x\",\"summary\":\"X\"}]}")
   } yield List.len(parsed) == 2 && List.at(parsed, 1)._3 == "Kimi" && List.len(legacy) == 1 && List.at(legacy, 0)._3 == "Local" && Tool.generatorLabel(1) == "Kimi" && Tool.generatorLabel(0) == "Local" && Tool.countSweepPasses(["a pass ms=1", "b fail ms=2"]) == 1
 
+oracle toolCounterBaseChecks(): Bool =
+  Tool.sourceOk(Tool.counterBase())
+
+oracle toolRevisionAddsMarker(): Bool =
+  Tool.revisionAddsMarker("a textField textField", "a textField", "textField") && !Tool.revisionAddsMarker("a textField", "a textField", "textField")
+
 oracle toolStarterChecks(): Bool =
   Tool.sourceOk(Tool.starter())
 

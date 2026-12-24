@@ -434,6 +434,52 @@ def liveKimiSweep(): IO[Unit] =
     _ <- IO.println(Str.concat("kimi-sweep passes=", Str.concat(Str.fromInt(countSweepPasses(lines)), "/6")))
   } yield ()
 
+def counterBase(): String =
+  "def bump(count: Signal[Int]): IO[Unit] =\n  IO.pure(Signal.set(count, Signal.get(count) + 1))\n\ndef appView(count: Signal[Int]): View =\n  View.padding(24, View.gap(12, View.column([View.heading(2, View.text(\"Counter\")), View.bindText(Signal.map(count, n => Str.fromInt(n))), View.iconLeadingButton(Icon.plus(), \"+1\", _ => bump(count))])))\n\n@main def main: IO[Unit] =\n  for {\n    count = Signal.make(0)\n    _ <- Ui.run(_ => appView(count))\n  } yield ()\n"
+
+def revisionAddsMarker(src: String, base: String, marker: String): Bool =
+  src != base && List.len(Str.split(src, marker)) > List.len(Str.split(base, marker))
+
+def reviseBenchCase(session: Session, slug: String, base: String, request: String, marker: String): IO[String] =
+  for {
+    start <- Clock.monotonic()
+    result <- IO.attempt(generateKimi(session, request, base, true))
+    stop <- Clock.monotonic()
+    ms = stop - start
+    line <- result match {
+  case Result.Ok(candidate) => for {
+  feat = revisionAddsMarker(candidate.source, base, marker)
+  _ <- removeDir(candidate.dir)
+} yield Str.concat("revise-suite ", Str.concat(slug, Str.concat(if (feat) " pass ms=" else " miss-feature ms=", Str.concat(Str.fromInt(ms), Str.concat(" summary=", candidate.summary)))))
+  case Result.Err(error) => for {
+  src <- Fs.read("build/os/generation/last-source.scuzz").handleErrorWith(_ => IO.pure(""))
+  _ <- Fs.write(Str.concat("build/os/generation/revise-fail-", Str.concat(slug, ".scuzz")), Str.concat(src, Str.concat("""
+
+FAILURE:
+""", error)))
+} yield Str.concat("revise-suite ", Str.concat(slug, Str.concat(" fail ms=", Str.concat(Str.fromInt(ms), Str.concat(" error=", Str.take(error, 240))))))
+}
+  } yield line
+
+def countRevisePasses(lines: List[String]): Int =
+  List.len(List.filter(lines, l => Str.contains(l, " pass ms=")))
+
+def liveKimiReviseSuite(): IO[Unit] =
+  for {
+    slot <- Generate.chatSlot()
+    provider = Signal.make(1)
+    context = Signal.make("")
+    session <- make(slot, provider, Kimi.secret(), context)
+    a <- reviseBenchCase(session, "add-reset", counterBase(), "Add a Reset button next to the +1 button that sets the count signal back to 0. Keep the +1 button working.", "Reset")
+    b <- reviseBenchCase(session, "persist-counter", counterBase(), "Persist the count with Store: load it on startup with Store.get before creating the signal and save it with Store.set inside the increment handler.", "Store.set")
+    c <- reviseBenchCase(session, "add-search-field", Kimi.referenceApp(), "Add a second search text field with hint Filter items and a Filter button that filters the displayed items by that search text. Keep the existing Item text field and Add button working.", "textField")
+    d <- reviseBenchCase(session, "add-clear-all", Kimi.referenceApp(), "Add a Clear all button labeled Clear all that empties the items list and saves the empty list to Store. Keep Add and Remove working.", "Clear all")
+    lines = [a, b, c, d]
+    _ <- IO.println(List.join(lines, """
+"""))
+    _ <- IO.println(Str.concat("revise-suite passes=", Str.concat(Str.fromInt(countRevisePasses(lines)), "/4")))
+  } yield ()
+
 def fakeId(session: Session, revise: Bool): String =
   if (revise) Str.concat(Signal.get(session.selectedId), "-rev") else if (Signal.get(session.savedCount) == 0) "canned" else Str.concat("canned-", Str.fromInt(Signal.get(session.savedCount) + 1))
 
