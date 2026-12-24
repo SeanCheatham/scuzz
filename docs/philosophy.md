@@ -165,9 +165,14 @@ A local model stays the default when a host command is also available.
 Do not add a provider SDK or a Scuzz-operated remote model service for this path.
 The direct Kimi provider handles chat and tool generation with the Settings or environment credential described above.
 Kimi tool calls enable thinking with a 4096-token budget and auto tool choice.
-Kimi tool candidates accept tool calls or JSON text replies, including fenced, tag, and invoke wrappers.
+Kimi tool candidates accept tool calls or text payloads, including fenced JSON, tag, invoke, and raw Scuzz source replies.
 Kimi repairs source with full-file rewrites within bounded attempts.
 Kimi tool candidates pass the same source check and Headless gate as local candidates.
+Kimi tool generation and repair include recent chat turns from the shared workspace.
+When Kimi is selected and the message field is empty, Create tool and Revise tool use the recent conversation as the request.
+Local tool generation still requires request text in the field.
+Reject removes an unaccepted candidate directory from disk.
+Session exit removes an unaccepted candidate directory that was never accepted.
 Host-command detection stays later.
 
 Peer-to-peer networking is later work.
@@ -439,6 +444,7 @@ Locks (not an API catalog; run `scuzz docs language` and `scuzz docs kits`):
 - Interpolated strings use the same escape rules as ordinary strings.
 - Optional `package`. Top-level `def`, `private def`, `oracle`, and `import`. `@main def ...: IO[Unit]`.
 - Payload enums, `record` sugar, thin traits with static dispatch, and monomorphized generics.
+- A nested `match` binds pattern variables from its own scrutinee type. Outer generic `match` specializations do not change inner pattern field types.
 - Named types in declarations must resolve. A single capital letter can be an open type.
 - A file stem names a module. Enums, records, aliases, and traits use the declaring module in their type identity.
 - Indent trait and `impl` methods. A top-level `def` starts in column 1.

@@ -107,7 +107,9 @@ oracle kimiRejectsBadToolEditInput(): Bool =
   rejectsEditInput("", "src") && rejectsEditInput("   ", "src") && rejectsEditInput("ok", "") && rejectsEditInput(Str.repeat("a", 241), "src")
 
 oracle kimiUnfencesJson(): Bool =
-  Kimi.unfence("```json\n{\"summary\":\"List\"}\n```") == "{\"summary\":\"List\"}" && Kimi.unfence("{\"summary\":\"List\"}") == "{\"summary\":\"List\"}"
+  Kimi.unfence("```json\n{\"summary\":\"List\"}\n```") == "{\"summary\":\"List\"}" && Kimi.unfence("{\"summary\":\"List\"}") == "{\"summary\":\"List\"}" && Kimi.unfence("""```scuzz
+def x(): Int = 1
+```""") == "def x(): Int = 1"
 
 oracle kimiParsesFencedToolPayload(): Bool =
   Kimi.payloadInputFrom("{\"stop_reason\":\"end_turn\",\"content\":[{\"type\":\"text\",\"text\":\"```json\\n{\\\"summary\\\":\\\"List\\\",\\\"source\\\":\\\"src\\\"}\\n```\"}]}") match {
@@ -144,6 +146,28 @@ oracle kimiParsesInvokeToolPayload(): Bool =
     case Result.Ok(j) => invokeEditOk(j)
   }
 
+oracle kimiParsesTypedInvokeParams(): Bool =
+  Kimi.payloadInputFrom(textPayloadReply("<function_calls>\n<invoke name=\"tool\">\n<parameter name=\"summary\" type=\"string\">Km converter</parameter>\n<parameter name=\"source\" type=\"string\">def f(x: Int): Int = x + 1</parameter>\n</invoke>\n</function_calls>")) match {
+    case Result.Err(_) => false
+    case Result.Ok(j) => Kimi.editFromInput(j) match {
+  case Result.Ok(edit) => edit.summary == "Km converter" && edit.source == "def f(x: Int): Int = x + 1"
+  case Result.Err(_) => false
+}
+  }
+
+private def rawSourcePayloadOk(j: Json): Bool =
+  Kimi.editFromInput(j) match {
+    case Result.Ok(edit) => Tool.sourceOk(edit.source)
+    case Result.Err(_) => false
+  }
+
+oracle kimiParsesFencedSourcePayload(): Bool =
+  Kimi.payloadInputFrom(textPayloadReply(Str.concat("""```scuzz
+""", Str.concat(Tool.fixtureSource("Notes"), "```")))) match {
+    case Result.Ok(j) => rawSourcePayloadOk(j)
+    case Result.Err(_) => false
+  }
+
 private def headJson(xs: List[Json]): Json =
   List.head(xs) match {
     case Option.Some(value) => value
@@ -158,7 +182,7 @@ oracle kimiToolBodyUsesThinkingAndTool(): Bool =
   } yield Json.getStr(body, "model", "") == "kimi-for-coding" && Json.getInt(body, "max_tokens", 0) == 12288 && List.len(Json.arr(headJson(Json.get(body, "tools")))) == 1 && Json.getStr(choice, "type", "") == "auto" && Json.getStr(thinking, "type", "") == "enabled" && Json.getInt(thinking, "budget_tokens", 0) == 4096
 
 oracle kimiReferenceExamplesCheck(): Bool =
-  Tool.sourceOk(Kimi.referenceApp()) && Repair.report(Kimi.parseExample()) == "[]"
+  Tool.sourceOk(Kimi.referenceApp()) && Repair.report(Kimi.parseExample()) == "[]" && Repair.report(Kimi.parseFloatExample()) == "[]"
 
 def workspaceKeepsChatAndTools(t: Timeline): Verdict =
   Verdict.every(t, i => Timeline.signalInt(t, i, "page") != 0 || Timeline.a11yHas(t, i, "text:Tools") && Timeline.a11yHas(t, i, "iconleading:Create tool") && Timeline.a11yHas(t, i, "textfield:Message") && Timeline.a11yHas(t, i, "iconleading:Send"))
@@ -206,6 +230,21 @@ def toolSelectRestoresChoice(t: Timeline): Verdict =
   Verdict.onHit(t, "outlined:A habit tracker", pair => pair match {
   case (before, after) => Timeline.signalInt(t, after, "savedCount") < 2 || Timeline.signalStrHas(t, after, "selectedId", "canned") && Timeline.signalStrHas(t, after, "acceptedSource", Tool.fixtureSource("A habit tracker"))
 })
+
+oracle toolChatDigestBoundsContext(): Bool =
+  for {
+    xs = [("you", "m-one"), ("you", "m-two"), ("you", "m-three"), ("you", "m-four"), ("you", "m-five"), ("you", "m-six"), ("you", "m-seven"), ("you", "m-eight"), ("you", "m-nine")]
+    d = Tool.chatDigest(xs)
+  } yield !Str.contains(d, "m-one") && Str.contains(d, "m-two") && Str.contains(d, "m-nine") && Str.len(Tool.chatDigest(digestPairs())) <= 1500
+
+private def digestPairs(): List[(String, String)] =
+  List.map(List.range(1, 30), n => ("you", Str.repeat("x", 400)))
+
+oracle toolRequestConversationFallback(): Bool =
+  Tool.toolRequestFor("", "you: notes", 1, false) != "" && Tool.toolRequestFor("", "you: notes", 0, false) == "" && Tool.toolRequestFor("", "", 1, false) == "" && Tool.toolRequestFor("Counter", "ctx", 1, false) == "Counter" && Str.startsWith(Tool.toolRequestFor("", "you: notes", 1, true), "Revise")
+
+oracle toolJobAddsContext(): Bool =
+  Tool.toolJob("make it", "") == "make it" && Str.contains(Tool.toolJob("make it", "you: a counter"), "you: a counter") && Str.contains(Tool.toolJob("make it", "you: a counter"), "Tool job from the user:")
 
 oracle toolStarterChecks(): Bool =
   Tool.sourceOk(Tool.starter())

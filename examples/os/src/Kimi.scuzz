@@ -51,15 +51,22 @@ def toolInputFrom(raw: String): Result[String, Json] =
   toolInputParsed(Json.parse(raw))
 
 def unfence(text: String): String =
-  if (!Str.startsWith(text, "```") || !Str.endsWith(text, "```") || Str.len(text) < 6) text else for {
-  inner = Str.trim(Str.dropRight(Str.drop(text, 3), 3))
-} yield if (Str.toLower(Str.take(inner, 4)) == "json") Str.trim(Str.drop(inner, 4)) else inner
+  if (!Str.startsWith(text, "```") || !Str.endsWith(text, "```") || Str.len(text) < 6) text else unfenceTagLine(Str.trim(Str.dropRight(Str.drop(text, 3), 3)))
+
+private def unfenceTagLine(inner: String): String =
+  unfenceAtNl(inner, Str.indexOf(inner, Hex.decode("0a")))
+
+private def unfenceAtNl(inner: String, nl: Int): String =
+  if (nl <= 0 || nl >= 20) inner else tagLineCheck(inner, nl, Str.slice(inner, 0, nl))
+
+private def tagLineCheck(inner: String, nl: Int, first: String): String =
+  if (Str.contains(first, "{") || Str.contains(first, "def") || Str.contains(first, "(")) inner else Str.trim(Str.drop(inner, nl + 1))
 
 private def stripTag(text: String, openTag: String, closeTag: String): String =
   if (Str.startsWith(text, openTag) && Str.endsWith(text, closeTag) && Str.len(text) >= Str.len(openTag) + Str.len(closeTag)) Str.trim(Str.dropRight(Str.drop(text, Str.len(openTag)), Str.len(closeTag))) else text
 
 def cleanModelText(raw: String): String =
-  unfence(stripTag(stripTag(stripTag(unfence(Str.trim(raw)), "<result>", "</result>"), "<tool_call>", "</tool_call>"), "<output>", "</output>"))
+  unfence(stripTag(stripTag(stripTag(stripTag(unfence(Str.trim(raw)), "<result>", "</result>"), "<tool_call>", "</tool_call>"), "<function_calls>", "</function_calls>"), "<output>", "</output>"))
 
 def payloadInputFrom(raw: String): Result[String, Json] =
   toolInputFrom(raw) match {
@@ -79,14 +86,20 @@ private def textPayloadText(text: String): Result[String, Json] =
 private def jsonOrInvoke(text: String, parsed: Result[String, Json]): Result[String, Json] =
   parsed match {
     case Result.Ok(j) => if (Json.isObj(j)) Result.Ok(j) else Result.Err("Kimi returned a non-object tool result")
-    case Result.Err(_) => invokeInput(text)
+    case Result.Err(_) => invokeOrSource(text, invokeInput(text))
+  }
+
+private def invokeOrSource(text: String, inv: Result[String, Json]): Result[String, Json] =
+  inv match {
+    case Result.Ok(j) => Result.Ok(j)
+    case Result.Err(err) => if (Str.contains(text, "@main") && Str.contains(text, "Ui.run")) Result.Ok(Json.Obj([("summary", Json.Str("Generated Scuzz tool")), ("source", Json.Str(text))])) else Result.Err(err)
   }
 
 private def unXml(s: String): String =
   Str.replace(Str.replace(Str.replace(Str.replace(s, "&lt;", "<"), "&gt;", ">"), "&quot;", "\""), "&amp;", "&")
 
 private def paramOpen(name: String): String =
-  Str.concat("<parameter name=\"", Str.concat(name, "\">"))
+  Str.concat("<parameter name=\"", Str.concat(name, "\""))
 
 private def paramClose(rest: String): String =
   paramCloseAt(rest, Str.indexOf(rest, "</parameter>"))
@@ -95,13 +108,13 @@ private def paramCloseAt(rest: String, endAt: Int): String =
   if (endAt < 0) "" else Str.trim(unXml(Str.slice(rest, 0, endAt)))
 
 def paramValue(text: String, name: String): String =
-  paramValueOpen(text, paramOpen(name))
+  paramStartAt(text, paramOpen(name), Str.indexOf(text, paramOpen(name)))
 
-private def paramValueOpen(text: String, tag: String): String =
-  if (Str.indexOf(text, tag) < 0) "" else paramValueDrop(text, Str.indexOf(text, tag) + Str.len(tag))
+private def paramStartAt(text: String, tag: String, at: Int): String =
+  paramGtAfter(text, at + Str.len(tag), Str.indexOf(Str.drop(text, at + Str.len(tag)), ">"), at)
 
-private def paramValueDrop(text: String, start: Int): String =
-  paramClose(Str.drop(text, start))
+private def paramGtAfter(text: String, afterAttr: Int, rel: Int, at: Int): String =
+  if (at < 0 || rel < 0) "" else paramClose(Str.drop(text, afterAttr + rel + 1))
 
 private def invokeInput(text: String): Result[String, Json] =
   for {
@@ -187,12 +200,15 @@ def referenceApp(): String =
 def parseExample(): String =
   "def applyInput(draft: Signal[String], out: Signal[String]): IO[Unit] =\n  Str.parseInt(Str.trim(Signal.get(draft))) match {\n    case Result.Ok(n) => IO.pure(Signal.set(out, Str.fromInt(n * 9 / 5 + 32)))\n    case Result.Err(_) => IO.pure(Signal.set(out, \"Enter an integer\"))\n  }\n"
 
+def parseFloatExample(): String =
+  "def formatResult(raw: String, factor: Float): String =\n  Float.parse(Str.trim(raw)) match {\n    case Result.Ok(v) => Float.format(v * factor, 4)\n    case Result.Err(_) => \"Enter a number\"\n  }\n"
+
 def kitNotes(): String =
-  Str.concat("""
-Language rules: a lambda always uses => and never uses =. A lambda body is ONE expression. Never write a statement block { ... }. To run several effects from a button, write a top-level def returning IO[Unit] with a for block and call it with _ => helper(args). Signal.make(initial) is pure and creates a signal: bind with items = Signal.make(saved). Never write Signal.init or Signal.of. Bind Signal.get with =. Signal.set is pure Unit: bind with _ = and NEVER with <-. Every IO[Unit] function body must evaluate to IO[Unit]: wrap a pure Unit with IO.pure(...) or end a for block with yield (). List.append, List.filter, List.map, Str.fromInt, and arithmetic are pure so bind with = and NEVER with <-. Bind Store.get, Store.set, and Ui.run with <-. Never put a Signal directly in a View.column or View.row list. Do not use View.text with Signal.get (it never updates). Show a changing String signal with View.bindText(Signal.map(count, n => Str.fromInt(n))). View.icon(icon, color) takes 2 arguments such as View.icon(Icon.book(), Theme.accent()); prefer text buttons over View.icon. Only these icons exist: Icon.plus(), Icon.check(), Icon.close(), Icon.book(), Icon.code(), Icon.link(), Icon.settings(), Icon.send(). Never invent other Icon names. Str.toInt(text, default) takes 2 arguments. Here is a complete checked Scuzz reference app and input parse helper. Copy their exact structure and idioms, but build the tool the user asked for.
-""", Str.concat(referenceApp(), Str.concat("""
-Input validation helper:
-""", parseExample())))
+  Str.concat("\nLanguage rules: a lambda always uses => and never uses =. A lambda body is ONE expression. Never write a statement block { ... }. To run several effects from a button, write a top-level def returning IO[Unit] with a for block and call it with _ => helper(args). Signal.make(initial) is pure and creates a signal: bind with items = Signal.make(saved). Never write Signal.init or Signal.of. Bind Signal.get with =. Signal.set is pure Unit: bind with _ = and NEVER with <-. Every IO[Unit] function body must evaluate to IO[Unit]: wrap a pure Unit with IO.pure(...) or end a for block with yield (). List.append, List.filter, List.map, Str.fromInt, and arithmetic are pure so bind with = and NEVER with <-. Bind Store.get, Store.set, and Ui.run with <-. Never put a Signal directly in a View.column or View.row list. Do not use View.text with Signal.get (it never updates). Show a changing String signal with View.bindText(Signal.map(count, n => Str.fromInt(n))). View.icon(icon, color) takes 2 arguments such as View.icon(Icon.book(), Theme.accent()); prefer text buttons over View.icon. Strings: Str.concat(a, b) takes EXACTLY 2 arguments. Never use ++ and never pass 3 or more arguments to Str.concat. For several parts use s\"...\" interpolation with ${expr}, like s\"${Str.fromInt(n)} items\". Float kits: Float.fromInt(n) converts Int to Float. Float.format(value, 4) formats a Float to String with 4 decimals. Float.parse(text) returns Result[String, Float]. Only these icons exist: Icon.plus(), Icon.check(), Icon.close(), Icon.book(), Icon.code(), Icon.link(), Icon.settings(), Icon.send(). Never invent other Icon names. Str.toInt(text, default) takes 2 arguments. Here is a complete checked Scuzz reference app and input helpers. Copy their exact structure and idioms, but build the tool the user asked for.\n", Str.concat(referenceApp(), Str.concat("""
+Int parse IO helper:
+""", Str.concat(parseExample(), Str.concat("""
+Float format helper:
+""", parseFloatExample())))))
 
 def newToolRules(): String =
   Str.concat("""
@@ -208,7 +224,7 @@ def toolEditFromInput(input: Json): IO[Repair.Edit] =
   }
 
 def editTool(key: Secret, requestText: String, base: String, revise: Bool): IO[Repair.Edit] =
-  if (Str.byteLen(base) > 50000 || Str.byteLen(requestText) > 8000) IO.fail("tool request exceeds the model context limit") else for {
+  if (Str.byteLen(base) > 50000 || Str.byteLen(requestText) > 12000) IO.fail("tool request exceeds the model context limit") else for {
   rules = if (revise) toolRules() else newToolRules()
   user = if (revise) Repair.editUser(requestText, base) else requestText
   input <- postTool(key, rules, user, 12288, "Submit the tool name and complete Scuzz source.", Repair.toolSchema())
@@ -217,7 +233,7 @@ def editTool(key: Secret, requestText: String, base: String, revise: Bool): IO[R
 } yield Repair.Edit(summary = edit.summary, source = Repair.finish(edit.source))
 
 def fixTool(key: Secret, requestText: String, summary: String, src: String, failure: String): IO[Repair.Edit] =
-  if (Str.byteLen(src) > 50000 || Str.byteLen(requestText) > 8000) IO.fail("tool request exceeds the model context limit") else for {
+  if (Str.byteLen(src) > 50000 || Str.byteLen(requestText) > 12000) IO.fail("tool request exceeds the model context limit") else for {
   rules = Str.concat(Str.replace(toolRules(), "The working file is valid Scuzz. ", ""), """
 The previous source failed Scuzz check or its Headless run. Fix every reported error. Keep the behavior the user asked for. summary is a short tool name of 2 to 6 words. Return the full corrected file.""")
   user = Str.concat(requestText, Str.concat("""

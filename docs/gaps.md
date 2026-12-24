@@ -47,6 +47,14 @@ The jobs were a Store-backed list with removal, a validated Celsius converter, a
 All three passed source and Headless gates in about 63 seconds total with short tool names.
 The baseline on the same host with single-line repair passed 1 of 3 in 161 seconds.
 This finite result does not prove reliability across broader jobs or model changes.
+A driven Headless UI session also tested Kimi with recent chat context.
+The user discussed a meters-to-feet converter in chat, then pressed Create tool with an empty message field.
+The first candidate passed the gates.
+Reject removed its directory from disk.
+A second chat message changed the job to kilometers-to-miles with factor 0.621371.
+Create tool with an empty field passed the gates on the first candidate and used 0.621371.
+Accept and a new Headless session restored that tool.
+No UI dump contained the API key.
 The OS application runs on a host.
 It is not a machine bootloader.
 
@@ -76,6 +84,7 @@ A negative color passed through View.border can still differ.
 The native dump records the unsigned color.
 
 **Compiler scope proof.** Generated compiler proofs check repeated names in separate match arms, nested expressions, closure captures, aliases, and heap results.
+A compiled regression checks nested `match` field offsets on a cross-module record when an earlier record also has `summary` and `source` fields.
 Thirteen behavior seeds compare evaluator output, native output, and compiled corpus replay with an independent host model.
 These finite checks do not prove all binding scopes correct.
 

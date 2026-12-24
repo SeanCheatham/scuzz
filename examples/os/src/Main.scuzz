@@ -116,9 +116,10 @@ def chat(): IO[Unit] =
     hasStatus = Signal.map(status, s => if (s == "") 0 else 1)
     gate <- Ref.of(0)
     slot <- Generate.chatSlot()
-    tool <- Tool.make(slot, provider, apiKey)
+    context = Signal.map(turns, ts => Tool.chatDigest(history(ts)))
+    tool <- Tool.make(slot, provider, apiKey, context)
     chat = Chat(turns, draft, count, blank, status, gate, slot, page, provider, providers, apiKey, tool, fraction)
-    _ <- IO.ensure(Ui.run(_ => session(chat, empty, filled, away, hasStatus, providerLabel)).require(Signal.get(count) >= 0).require(Signal.get(count) <= List.len(Signal.get(turns))).require(Signal.get(blank) == 0 || Signal.get(blank) == 1).require(Str.len(Signal.get(draft)) >= 0), Tool.close(tool).flatMap(_ => stopSlot(slot)))
+    _ <- IO.ensure(Ui.run(_ => session(chat, empty, filled, away, hasStatus, providerLabel)).require(Signal.get(count) >= 0).require(Signal.get(count) <= List.len(Signal.get(turns))).require(Signal.get(blank) == 0 || Signal.get(blank) == 1).require(Str.len(Signal.get(draft)) >= 0), Tool.closeSession(tool).flatMap(_ => stopSlot(slot)))
   } yield ()
 
 @main def main: IO[Unit] =

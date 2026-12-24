@@ -2,11 +2,11 @@ record Candidate(id: String, dir: String, summary: String, source: String)
 
 record Saved(id: String, dir: String, summary: String, source: String)
 
-record Session(slot: Ref[List[Process]], stage: Signal[Int], candidateId: Signal[String], candidateDir: Signal[String], candidateSource: Signal[String], acceptedDir: Signal[String], acceptedSource: Signal[String], summary: Signal[String], diagnostic: Signal[String], child: Ref[Int], openStage: Signal[Int], serial: Ref[Int], testMode: Signal[Int], saved: Signal[List[Saved]], savedCount: Signal[Int], selectedId: Signal[String], reviseMode: Signal[Int], provider: Signal[Int], apiKey: Kimi.Secret)
+record Session(slot: Ref[List[Process]], stage: Signal[Int], candidateId: Signal[String], candidateDir: Signal[String], candidateSource: Signal[String], acceptedDir: Signal[String], acceptedSource: Signal[String], summary: Signal[String], diagnostic: Signal[String], child: Ref[Int], openStage: Signal[Int], serial: Ref[Int], testMode: Signal[Int], saved: Signal[List[Saved]], savedCount: Signal[Int], selectedId: Signal[String], reviseMode: Signal[Int], provider: Signal[Int], apiKey: Kimi.Secret, context: Signal[String])
 
 import Generate.Process
 
-def make(slot: Ref[List[Process]], provider: Signal[Int], apiKey: Kimi.Secret): IO[Session] =
+def make(slot: Ref[List[Process]], provider: Signal[Int], apiKey: Kimi.Secret, context: Signal[String]): IO[Session] =
   for {
     stage = Signal.make(0)
     candidateId = Signal.make("")
@@ -27,7 +27,7 @@ def make(slot: Ref[List[Process]], provider: Signal[Int], apiKey: Kimi.Secret): 
     mode <- Sys.getenv("SCUZZ_TESTRT")
     _ = Signal.set(testMode, if (mode == "") 0 else 1)
     _ = Property.sometimes("workspaceTools")
-    session = Session(slot, stage, candidateId, candidateDir, candidateSource, acceptedDir, acceptedSource, summary, diagnostic, child, openStage, serial, testMode, saved, savedCount, selectedId, reviseMode, provider, apiKey)
+    session = Session(slot, stage, candidateId, candidateDir, candidateSource, acceptedDir, acceptedSource, summary, diagnostic, child, openStage, serial, testMode, saved, savedCount, selectedId, reviseMode, provider, apiKey, context)
     _ <- if (mode != "") IO.pure(()) else restore(session)
   } yield session
 
@@ -204,7 +204,8 @@ def restoreProof(): IO[Unit] =
     slot <- Generate.chatSlot()
     provider = Signal.make(0)
     apiKey = Kimi.secret()
-    session <- make(slot, provider, apiKey)
+    context = Signal.make("")
+    session <- make(slot, provider, apiKey, context)
     stored <- Fs.read(Fs.join(Fs.join(dirA, ".scuzz"), "store.json"))
     _ <- if (Signal.get(session.savedCount) == 2 && Signal.get(session.acceptedSource) == sourceB && stored == "{\"habits\":\"walk\"}") IO.println("tool restore proof ok") else IO.fail("live session did not restore both tools")
     _ <- if (priorHit == 0) Fs.delete(catalogPath()).handleErrorWith(_ => IO.pure(())) else Fs.write(catalogPath(), prior)
@@ -254,11 +255,29 @@ def writeAndGate(session: Session, id: String, dir: String, edit: Repair.Edit, r
     _ <- runGate(exe, dir)
   } yield Candidate(id, dir, edit.summary, edit.source)
 
+private def turnLine(item: (String, String)): String =
+  Str.concat(item._1, Str.concat(": ", item._2))
+
+def chatDigest(turns: List[(String, String)]): String =
+  Str.take(List.join(List.map(List.takeRight(turns, 8), turnLine), """
+"""), 1500)
+
+def toolRequestFor(draft: String, context: String, provider: Int, revise: Bool): String =
+  if (draft != "") draft else if (provider == 1 && context != "") if (revise) "Revise the selected tool using our recent conversation." else "Build the tool we discussed in our recent conversation." else ""
+
+def toolJob(request: String, context: String): String =
+  if (context == "") request else Str.concat("""Recent conversation for context. Build only what the tool job asks for.
+""", Str.concat(context, Str.concat("""
+
+Tool job from the user:
+""", request)))
+
 def generateKimi(session: Session, request: String, base: String, revise: Bool): IO[Candidate] =
   for {
     _ = Signal.set(session.diagnostic, "Kimi is writing and checking the tool.")
-    first <- freshKimiEdit(session, request, base, revise, 2)
-    candidate <- kimiAttempt(session, request, first, revise, 5)
+    job = toolJob(request, Signal.get(session.context))
+    first <- freshKimiEdit(session, job, base, revise, 2)
+    candidate <- kimiAttempt(session, job, first, revise, 5)
   } yield candidate
 
 def freshKimiEdit(session: Session, request: String, base: String, revise: Bool, left: Int): IO[Repair.Edit] =
@@ -295,7 +314,8 @@ def liveKimiProof(): IO[Unit] =
   for {
     slot <- Generate.chatSlot()
     provider = Signal.make(1)
-    session <- make(slot, provider, Kimi.secret())
+    context = Signal.make("")
+    session <- make(slot, provider, Kimi.secret(), context)
     candidate <- generateKimi(session, "A counter tool with a heading Counter and a button +1 that increments an Int signal.", starter(), false)
     stored <- Fs.read(Fs.join(Fs.join(candidate.dir, "src"), "Main.scuzz"))
     _ <- if (stored != candidate.source || !Str.contains(candidate.source, "Ui.run")) IO.fail("Kimi proof candidate source differs") else IO.pure(())
@@ -329,7 +349,8 @@ def liveKimiSuite(): IO[Unit] =
   for {
     slot <- Generate.chatSlot()
     provider = Signal.make(1)
-    session <- make(slot, provider, Kimi.secret())
+    context = Signal.make("")
+    session <- make(slot, provider, Kimi.secret(), context)
     a <- kimiBenchCase(session, "list-store", "A reading list tool. Add a book title from a text field with an Add button. Keep titles in a List[String] signal and persist them across restarts with Store. Show each title with a Remove button that removes that item.")
     _ <- IO.println(a)
     b <- kimiBenchCase(session, "input-validate", "A Celsius to Fahrenheit converter. A text field holds a Celsius integer. Pressing Convert computes c * 9 / 5 + 32 and shows the Fahrenheit result. Show a short error text for invalid integer input instead of crashing.")
@@ -367,6 +388,22 @@ def close(session: Session): IO[Unit] =
     _ = if (Signal.get(session.stage) == 4) Signal.set(session.stage, from) else ()
   } yield ()
 
+def unsavedCandidateDir(session: Session): String =
+  unsavedDirCheck(session, Signal.get(session.candidateDir), Signal.get(session.acceptedDir))
+
+def unsavedDirCheck(session: Session, dir: String, accepted: String): String =
+  if (dir != "" && dir != accepted && !List.exists(Signal.get(session.saved), item => item.dir == dir)) dir else ""
+
+def rejectLive(session: Session): IO[Unit] =
+  if (Signal.get(session.stage) != 2) IO.pure(()) else for {
+  dir = unsavedCandidateDir(session)
+  _ = reject(session)
+  _ <- removeDir(dir)
+} yield ()
+
+def closeSession(session: Session): IO[Unit] =
+  close(session).flatMap(_ => if (Signal.get(session.stage) == 2) removeDir(unsavedCandidateDir(session)) else IO.pure(()))
+
 def finishCreate(session: Session, result: Result[String, Candidate], serial: Int): IO[Unit] =
   for {
     current <- Ref.get(session.serial)
@@ -378,7 +415,7 @@ def finishCreate(session: Session, result: Result[String, Candidate], serial: In
 
 def create(session: Session, draft: Signal[String], revise: Bool): IO[Unit] =
   for {
-    request = Str.trim(Signal.get(draft))
+    request = toolRequestFor(Str.trim(Signal.get(draft)), Signal.get(session.context), Signal.get(session.provider), revise)
     _ <- if (request == "") IO.pure(Signal.set(session.diagnostic, "Describe the tool before creating it.")) else if (revise && Signal.get(session.acceptedSource) == "") IO.pure(Signal.set(session.diagnostic, "Accept a tool before revising it.")) else if (Signal.get(session.stage) == 1) IO.pure(()) else for {
   serial <- Ref.updateAndGet(session.serial, n => n + 1)
   base = if (revise) Signal.get(session.acceptedSource) else starter()
@@ -561,6 +598,9 @@ def open(session: Session): IO[Unit] =
 def createControl(session: Session, draft: Signal[String], revise: Bool): View =
   if (revise) View.wrap([View.showWhen(session.testMode, 0, View.outlinedButton("Revise tool", _ => create(session, draft, true))), View.showWhen(session.testMode, 1, View.outlinedButton("Revise tool", _ => createFake(session, draft, true)))]) else View.wrap([View.showWhen(session.testMode, 0, View.iconLeadingButton(Icon.plus(), "Create tool", _ => create(session, draft, false))), View.showWhen(session.testMode, 1, View.iconLeadingButton(Icon.plus(), "Create tool", _ => createFake(session, draft, false)))])
 
+def rejectControl(session: Session): View =
+  View.wrap([View.showWhen(session.testMode, 0, View.dangerButton("Reject", _ => rejectLive(session))), View.showWhen(session.testMode, 1, View.dangerButton("Reject", _ => reject(session)))])
+
 def openControl(session: Session): View =
   View.wrap([View.showWhen(session.testMode, 0, View.outlinedButton("Open", _ => open(session))), View.showWhen(session.testMode, 1, View.outlinedButton("Open", _ => openFake(session)))])
 
@@ -582,5 +622,5 @@ def pane(session: Session, draft: Signal[String]): View =
     hasDiagnostic = Signal.map(session.diagnostic, text => if (text == "") 0 else 1)
     state = Signal.map(session.stage, stageText)
     summaryTitle = Signal.map(session.summary, text => if (text == "") "" else "Model summary")
-  } yield View.scroll(View.padding(16, View.gap(12, View.column([View.row([View.icon(Icon.plus(), Theme.accent()), View.heading(2, View.text("Tools"))]), View.textColor(Theme.muted(), View.text("Describe a tool in the chat field. Create it here with the provider selected in Settings. Scuzz checks and runs each candidate before Open.")), View.showWhen(hasSaved, 1, View.gap(8, View.each(session.saved, tool => savedRow(session, tool)))), View.wrap([View.showWhen(idle, 1, createControl(session, draft, false)), View.showWhen(accepted, 1, View.showWhen(idle, 1, createControl(session, draft, true))), View.showWhen(ready, 1, View.button("Accept", _ => accept(session))), View.showWhen(ready, 1, View.dangerButton("Reject", _ => reject(session))), View.showWhen(canOpen, 1, openControl(session)), View.showWhen(opened, 1, closeControl(session))]), View.card(View.padding(16, View.gap(8, View.column([View.bindText(state), View.showWhen(hasSummary, 1, View.column([View.textColor(Theme.muted(), View.bindText(summaryTitle)), View.bindText(session.summary)])), View.showWhen(hasDiagnostic, 1, View.bindText(session.diagnostic))]))))]))))
+  } yield View.scroll(View.padding(16, View.gap(12, View.column([View.row([View.icon(Icon.plus(), Theme.accent()), View.heading(2, View.text("Tools"))]), View.textColor(Theme.muted(), View.text("Describe a tool in the chat field, or discuss it in chat first. Create here with the provider from Settings. Scuzz checks and runs each candidate before Open.")), View.showWhen(hasSaved, 1, View.gap(8, View.each(session.saved, tool => savedRow(session, tool)))), View.wrap([View.showWhen(idle, 1, createControl(session, draft, false)), View.showWhen(accepted, 1, View.showWhen(idle, 1, createControl(session, draft, true))), View.showWhen(ready, 1, View.button("Accept", _ => accept(session))), View.showWhen(ready, 1, rejectControl(session)), View.showWhen(canOpen, 1, openControl(session)), View.showWhen(opened, 1, closeControl(session))]), View.card(View.padding(16, View.gap(8, View.column([View.bindText(state), View.showWhen(hasSummary, 1, View.column([View.textColor(Theme.muted(), View.bindText(summaryTitle)), View.bindText(session.summary)])), View.showWhen(hasDiagnostic, 1, View.bindText(session.diagnostic))]))))]))))
 
