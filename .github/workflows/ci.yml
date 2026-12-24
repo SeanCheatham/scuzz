@@ -55,12 +55,16 @@ jobs:
             slices: embedders ui gpu differential new-ui desktop mobile
           - name: fuzz
             slices: embedders fuzz delta
-          - name: web
-            slices: web
+          - name: web-net
+            slices: web-net
+          - name: web-ui
+            slices: web-ui
+          - name: web-motion
+            slices: web-motion
     steps:
       - uses: actions/checkout@v7
       - name: Cache Skia CPU prebuilt
-        if: contains(fromJSON('["native","apps","fuzz","web"]'), matrix.name)
+        if: contains(fromJSON('["native","apps","fuzz","web-net","web-ui","web-motion"]'), matrix.name)
         uses: actions/cache@v6
         with:
           path: third_party/skia/prebuilt
@@ -79,7 +83,7 @@ jobs:
       - name: Set compiler permissions
         run: chmod +x examples/cli/build/cli
       - name: Install browser test tools
-        if: matrix.name == 'web'
+        if: startsWith(matrix.name, 'web-')
         run: |
           npm install --prefix "$RUNNER_TEMP/web-tools" playwright@1.63.0
           "$RUNNER_TEMP/web-tools/node_modules/.bin/playwright" install --with-deps chromium firefox webkit

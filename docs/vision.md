@@ -44,8 +44,8 @@ Focus remaining work on the OS and the core toolchain.
 
 ## Open: useful development
 
-One idle type-checker probe on the evaluator takes 1041 seconds on Linux 6.12.
-The empty-script evaluator deadline is 1250 seconds.
+An idle type-checker probe on the evaluator takes 1041 seconds on Linux 6.12 and exceeds the 1250-second deadline on CI runners.
+Corpus replay slices run with `SCUZZ_FUZZ_ENGINE=compiled`.
 A drive or UI script probe keeps a 20-second deadline.
 A compiled shell probe keeps a 20-second deadline.
 Startup keeps a 30-second deadline.
@@ -156,8 +156,8 @@ Do not reduce probe limits, skip claims, remove corpus entries, or bypass replay
 ## Supporting work and exclusions
 
 Compile time and evaluator parity support the OS and the toolchain.
-The idle type-checker probe takes 1041 seconds.
-The empty-script evaluator deadline is 1250 seconds.
+The idle type-checker probe exceeds 1250 seconds on CI runners.
+Corpus replay slices run compiled with `SCUZZ_FUZZ_ENGINE=compiled`.
 Measure changes that affect compile time and parity.
 Standard kits follow when an ordinary program or the OS needs them.
 Ranked work: [`gaps.md`](gaps.md).

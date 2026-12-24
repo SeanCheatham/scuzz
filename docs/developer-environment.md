@@ -109,8 +109,8 @@ Renderer changes select the required archive without deleting the Skia header ca
 
 Run all Linux slices in sequence with `./scripts/ci.sh linux-headless`.
 CI builds the product CLI once.
-Eight check jobs use that artifact in separate checkouts.
-The `linux-headless` check requires all eight jobs and the build to pass.
+Ten check jobs use that artifact in separate checkouts.
+The `linux-headless` check requires all ten jobs and the build to pass.
 Each slice prints its elapsed time.
 A new PR update cancels its older CI run.
 Apt install and artifact upload stay in `.github/workflows/ci.yml`.
@@ -238,11 +238,12 @@ Build the product CLI with `./scripts/bootstrap.sh`. Then run:
 ./examples/cli/build/cli package --target web examples/docs
 ```
 
-The `web` CI slice also needs Node.js and Playwright 1.63.0 with Chromium, Firefox, and WebKit.
+The `web-net`, `web-ui`, and `web-motion` CI slices need Node.js and Playwright 1.63.0 with Chromium, Firefox, and WebKit.
 Install the browser binaries and host libraries with
 `playwright install --with-deps chromium firefox webkit`.
 Set `NODE_PATH` to the directory that contains the installed Playwright module.
-Run `./scripts/ci.sh web`. The browser check starts a temporary local HTTP
+Run `./scripts/ci.sh web-net`, `./scripts/ci.sh web-ui`, and `./scripts/ci.sh web-motion`.
+Each browser check starts a temporary local HTTP
 server and closes it when the check ends. The checks include phone emulation.
 
 For a real phone check, serve the web output through HTTPS. Open the walkthrough

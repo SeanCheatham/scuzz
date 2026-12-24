@@ -487,7 +487,7 @@ Do not add a general proof language or a mandatory app model.
 - **Live loopback replay.** `scuzz fuzz --live` uses host loopback sockets. Search and mutation stay on the simulated network.
 - **ASan replay.** `scuzz fuzz --asan` replays the corpus on the compiled binary under AddressSanitizer.
 - **Behavioral diff.** `scuzz diff` compares a git revision with the working tree. The exit code is 1 only for a regression.
-- **One `scuzz fuzz`, two engines.** Search, mutation, and coverage run on the evaluator. Corpus replay, `--replay`, `--relate`, `--asan`, and `--live` run compiled. A search failure found on the evaluator replays compiled before the campaign ends.
+- **One `scuzz fuzz`, two engines.** Search, mutation, and coverage run on the evaluator. Corpus replay, `--replay`, `--relate`, `--asan`, and `--live` run compiled. CI corpus-only replay slices select the compiled engine with `SCUZZ_FUZZ_ENGINE=compiled`. A search failure found on the evaluator replays compiled before the campaign ends.
 - **Verification assumptions.** `Property.assume` does not validate production input. Validate external input with `if`, `match`, or `Result`. The checker rejects an erased check that is the only guard of external input in live code.
 - **Mutation rejection.** A detected defect has terminal property or claim rejection evidence. An incomplete mutation stays in the score denominator and fails the campaign.
 - **Shared project checks.** The CLI and language server use one project check path.

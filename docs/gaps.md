@@ -50,7 +50,9 @@ Do not restore a project IDE for that path.
 
 **Finite parity.** CI compares exact timelines and claims for generated type-checker and code-generation drives.
 These finite checks do not prove all programs equal.
-One idle type-checker probe on the evaluator takes 1041 s on Linux 6.12.
+The `tyck-replay`, `codegen-replay`, and `web-motion` slices run corpus replay with `SCUZZ_FUZZ_ENGINE=compiled`.
+The `ui` slice runs its counter, studio, and OS corpus replays with `SCUZZ_FUZZ_ENGINE=compiled`.
+These runs also write the evaluator source directory for the parity checks.
 An empty-script evaluator probe has a 1250 s deadline.
 A drive probe has a 20 s deadline.
 The Linux memory limit applies.
@@ -65,15 +67,16 @@ The native dump records the unsigned color.
 Thirteen behavior seeds compare evaluator output, native output, and compiled corpus replay with an independent host model.
 These finite checks do not prove all binding scopes correct.
 
-**Known cost.** One idle type-checker probe on the evaluator takes 1041 s on Linux 6.12.
+**Known cost.** One idle type-checker probe on the evaluator takes 1041 s on Linux 6.12 and exceeds 1250 s on CI runners.
 The empty-script evaluator deadline is 1250 s.
-The client waits 1250 s for a probe response.
+The client waits 1250 s for an evaluator probe response.
+A client timeout stops the evaluator child and returns code 124.
 Startup has a separate 30 s wait.
 A drive or UI script probe keeps a 20 s deadline.
 A compiled shell probe keeps a 20 s deadline.
-The type-checker and CLI campaigns stay on the evaluator.
 The code-generation idle timeline differs from the compiled timeline.
-That campaign runs compiled.
+Search campaigns keep the evaluator engine by default.
+Corpus replay slices select the compiled engine.
 
 **Proof.** Replay selected UI and IO witnesses compiled.
 Keep the existing campaign parity checks.

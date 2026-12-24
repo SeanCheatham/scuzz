@@ -567,14 +567,14 @@ def unsupported(what: String, env: EvEnv, p: EvProg, off: Int): Value =
   errAt(Str.concat("unsupported ", what), env, p, off)
 
 def locStr(mod: String, p: EvProg, off: Int): String =
-  locSrc(Check.fileOf(mod), Check.srcOfStem(p.files, mod), off)
+  locSrc(Check.fileOf(mod), Check.srcOfStem(p.files, mod), Check.startsOf(p.idx, mod), off)
 
-def locSrc(file: String, src: String, off: Int): String =
-  if (src == "" || off < 0) file else locLine(file, Check.locOf(src, off))
+def locSrc(file: String, src: String, starts: LineIndex, off: Int): String =
+  if (src == "" || off < 0) file else locLine(file, Check.lineColIdx(starts, src, off))
 
-def locLine(file: String, loc: (Int, Int, Int, Int)): String =
+def locLine(file: String, loc: (Int, Int)): String =
   loc match {
-    case (line, col, _, _) => Str.concat(file, Str.concat(":", Str.concat(Str.fromInt(line), Str.concat(":", Str.fromInt(col)))))
+    case (line, col) => Str.concat(file, Str.concat(":", Str.concat(Str.fromInt(line), Str.concat(":", Str.fromInt(col)))))
   }
 
 def lookupVars(vars: List[(String, Value)], name: String): Option[Value] =
