@@ -389,6 +389,20 @@ def liveKimiSuite(): IO[Unit] =
     _ <- IO.println(c)
   } yield ()
 
+def liveKimiSuite2(): IO[Unit] =
+  for {
+    slot <- Generate.chatSlot()
+    provider = Signal.make(1)
+    context = Signal.make("")
+    session <- make(slot, provider, Kimi.secret(), context)
+    a <- kimiBenchCase(session, "live-search", "A searchable contacts tool. Start with a List[String] of three sample names. A text field holds a search query. Pressing Search filters the list into a results signal of names that contain the query. Show the results with View.each and show the number of results with View.bindText and Str.fromInt.")
+    _ <- IO.println(a)
+    b <- kimiBenchCase(session, "expense-sum", "An expense tracker. Enter a number amount in a text field and press Add to append it to a List[String] signal saved with Store. Show each item and show the total sum computed by summing the amounts and formatted to 2 decimals. Handle invalid amounts without crashing.")
+    _ <- IO.println(b)
+    c <- kimiBenchCase(session, "task-move", "A task list tool with a Todo list and a Done list. Add a task from a text field to Todo and save lists with Store. Each Todo item has a Done button that moves that title from Todo to Done. Show Todo count and Done count as changing numbers.")
+    _ <- IO.println(c)
+  } yield ()
+
 def fakeId(session: Session, revise: Bool): String =
   if (revise) Str.concat(Signal.get(session.selectedId), "-rev") else if (Signal.get(session.savedCount) == 0) "canned" else Str.concat("canned-", Str.fromInt(Signal.get(session.savedCount) + 1))
 

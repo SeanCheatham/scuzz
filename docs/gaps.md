@@ -73,6 +73,10 @@ A live Headless session also tested Cancel during generation.
 Cancel returned to stage 0 immediately and hid the Cancel button.
 The late model reply arrived after Cancel.
 The session stayed at stage 0 with its cancelled message and leaked zero candidate directories.
+A second live suite ran three harder jobs: live search filtering, Float expense sums, and two-list task moves.
+Baseline before the zero-argument call check passed 2 of 3 because bare `sampleNames` crashed a Headless run.
+After the checker lock and prompt rule all three passed in about 68 seconds total.
+This finite result still does not prove broad reliability.
 The OS application runs on a host.
 It is not a machine bootloader.
 
@@ -103,6 +107,7 @@ The native dump records the unsigned color.
 
 **Compiler scope proof.** Generated compiler proofs check repeated names in separate match arms, nested expressions, closure captures, aliases, and heap results.
 A compiled regression checks nested `match` field offsets on a cross-module record when an earlier record also has `summary` and `source` fields.
+Bare zero-argument function names now fail check instead of typing as return values while emitting closures.
 Thirteen behavior seeds compare evaluator output, native output, and compiled corpus replay with an independent host model.
 These finite checks do not prove all binding scopes correct.
 
