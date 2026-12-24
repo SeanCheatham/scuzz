@@ -694,6 +694,23 @@ def deleteSelectedLive(session: Session): IO[Unit] =
 def deleteSelectedFake(session: Session): Unit =
   if (Signal.get(session.stage) != 3 || Signal.get(session.selectedId) == "") () else markDeleted(session, withoutSaved(Signal.get(session.saved), Signal.get(session.selectedId)))
 
+def markDataReset(session: Session): Unit =
+  for {
+    _ = Property.sometimes("toolDataReset")
+  } yield Signal.set(session.diagnostic, "Reset tool Store data. The tool itself is kept.")
+
+def resetDataLive(session: Session): IO[Unit] =
+  if (Signal.get(session.stage) != 3 || !idOk(Signal.get(session.selectedId))) IO.pure(()) else for {
+  path = Fs.join(Fs.join(toolDir(Signal.get(session.selectedId)), ".scuzz"), "store.json")
+  _ <- Fs.delete(path).handleErrorWith(_ => IO.pure(()))
+} yield markDataReset(session)
+
+def resetDataFake(session: Session): Unit =
+  if (Signal.get(session.stage) != 3 || Signal.get(session.selectedId) == "") () else markDataReset(session)
+
+def resetDataControl(session: Session): View =
+  View.wrap([View.showWhen(session.testMode, 0, View.outlinedButton("Reset data", _ => resetDataLive(session))), View.showWhen(session.testMode, 1, View.outlinedButton("Reset data", _ => resetDataFake(session)))])
+
 def deleteControl(session: Session): View =
   View.wrap([View.showWhen(session.testMode, 0, View.outlinedButton("Delete tool", _ => deleteSelectedLive(session))), View.showWhen(session.testMode, 1, View.outlinedButton("Delete tool", _ => deleteSelectedFake(session)))])
 
@@ -1007,5 +1024,5 @@ def pane(session: Session, draft: Signal[String]): View =
     hasGen = Signal.map(session.selectedGenLabel, text => if (text == "") 0 else 1)
     state = Signal.map(session.stage, stageText)
     summaryTitle = Signal.map(session.summary, text => if (text == "") "" else "Model summary")
-  } yield View.scroll(View.padding(16, View.gap(12, View.column([View.row([View.icon(Icon.plus(), Theme.accent()), View.heading(2, View.text("Tools"))]), View.textColor(Theme.muted(), View.text("Describe a tool in the chat field, or discuss it in chat first. Create here with the provider from Settings. Scuzz checks and runs each candidate before Open.")), View.showWhen(hasSaved, 1, View.gap(8, View.each(session.saved, tool => savedRow(session, tool)))), View.wrap([View.showWhen(idle, 1, createControl(session, draft, false)), View.showWhen(accepted, 1, View.showWhen(idle, 1, createControl(session, draft, true))), View.showWhen(ready, 1, View.button("Accept", _ => accept(session))), View.showWhen(ready, 1, rejectControl(session)), View.showWhen(canOpen, 1, openControl(session)), View.showWhen(opened, 1, closeControl(session)), View.showWhen(selectedStage(session), 1, deleteControl(session)), View.showWhen(busyStage(session), 1, cancelControl(session))]), View.card(View.padding(16, View.gap(8, View.column([View.bindText(state), View.showWhen(hasGen, 1, View.bindText(session.selectedGenLabel)), View.showWhen(hasSummary, 1, View.column([View.textColor(Theme.muted(), View.bindText(summaryTitle)), View.bindText(session.summary)])), View.showWhen(hasDiagnostic, 1, View.bindText(session.diagnostic)), sourceToggleRow(session, canOpen), sourcePreviewBox(session)]))))]))))
+  } yield View.scroll(View.padding(16, View.gap(12, View.column([View.row([View.icon(Icon.plus(), Theme.accent()), View.heading(2, View.text("Tools"))]), View.textColor(Theme.muted(), View.text("Describe a tool in the chat field, or discuss it in chat first. Create here with the provider from Settings. Scuzz checks and runs each candidate before Open.")), View.showWhen(hasSaved, 1, View.gap(8, View.each(session.saved, tool => savedRow(session, tool)))), View.wrap([View.showWhen(idle, 1, createControl(session, draft, false)), View.showWhen(accepted, 1, View.showWhen(idle, 1, createControl(session, draft, true))), View.showWhen(ready, 1, View.button("Accept", _ => accept(session))), View.showWhen(ready, 1, rejectControl(session)), View.showWhen(canOpen, 1, openControl(session)), View.showWhen(opened, 1, closeControl(session)), View.showWhen(selectedStage(session), 1, deleteControl(session)), View.showWhen(selectedStage(session), 1, resetDataControl(session)), View.showWhen(busyStage(session), 1, cancelControl(session))]), View.card(View.padding(16, View.gap(8, View.column([View.bindText(state), View.showWhen(hasGen, 1, View.bindText(session.selectedGenLabel)), View.showWhen(hasSummary, 1, View.column([View.textColor(Theme.muted(), View.bindText(summaryTitle)), View.bindText(session.summary)])), View.showWhen(hasDiagnostic, 1, View.bindText(session.diagnostic)), sourceToggleRow(session, canOpen), sourcePreviewBox(session)]))))]))))
 

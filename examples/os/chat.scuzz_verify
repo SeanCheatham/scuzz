@@ -252,6 +252,11 @@ def toolDeleteRemovesSaved(t: Timeline): Verdict =
   case (before, after) => Timeline.signalInt(t, after, "savedCount") == Timeline.signalInt(t, before, "savedCount") - 1 && (if (Timeline.signalInt(t, after, "savedCount") == 0) Timeline.signalInt(t, after, "stage") == 0 && Timeline.signalStrHas(t, after, "acceptedSource", "") else Timeline.signalInt(t, after, "stage") == 3 && !Timeline.signalStrHas(t, after, "acceptedSource", ""))
 })
 
+def toolDataResetKeepsTool(t: Timeline): Verdict =
+  Verdict.onHit(t, "outlined:Reset data", pair => pair match {
+  case (before, after) => Timeline.signalInt(t, after, "stage") == 3 && Timeline.signalInt(t, after, "savedCount") == Timeline.signalInt(t, before, "savedCount") && !Timeline.signalStrHas(t, after, "selectedId", "") && Timeline.signalStrHas(t, after, "diagnostic", "Reset tool Store data.")
+})
+
 def toolOpens(t: Timeline): Verdict =
   Verdict.onHit(t, "outlined:Open", pair => pair match {
   case (before, after) => Timeline.signalInt(t, after, "stage") == 4 && Timeline.a11yHas(t, after, "outlined:Close") && !Timeline.a11yHas(t, after, "outlined:Open")
@@ -358,6 +363,9 @@ oracle toolReviseTargetUniqueSummary(): Bool =
 
 oracle toolDraftFromReplyTrimsAndCaps(): Bool =
   Main.toolDraftText("  Counter tool  ") == "Counter tool" && Str.len(Main.toolDraftText(Str.repeat("a", 2500))) == 2000
+
+oracle toolDataResetPathInsideTool(): Bool =
+  !Tool.idOk("../x") && Tool.idOk("reset-fixture") && Fs.join(Fs.join(Tool.toolDir("a"), ".scuzz"), "store.json") == ".scuzz/os/tools/a/.scuzz/store.json"
 
 oracle toolStarterChecks(): Bool =
   Tool.sourceOk(Tool.starter())

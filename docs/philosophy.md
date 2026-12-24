@@ -173,6 +173,8 @@ Open runs an incremental desktop build and executes the tool binary directly wit
 Close, replacement, and session exit stop the owned tool process by its direct pid.
 Delete tool on a selected saved tool removes its catalog entry, its tool directory, and its Store data.
 Deleting one saved tool preserves other saved tools and their Store data.
+Reset data on a selected saved tool deletes only that tool directory's `.scuzz/store.json` file.
+Reset data keeps source, catalog entry, selection, and workspace Store unchanged.
 Local chat and local tool generation share one local inference process.
 The owned process bounds thinking to 256 tokens and output to 1024 tokens.
 
