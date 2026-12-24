@@ -395,6 +395,63 @@ def fail(session: Session, error: String): Unit =
     _ = Signal.set(session.diagnostic, Str.take(error, 4096))
   } yield Signal.set(session.stage, if (Signal.get(session.acceptedSource) == "") 0 else 3)
 
+def toolBinaryPath(dir: String): String =
+  Fs.join(Fs.join(dir, "build"), "tool")
+
+def openExecCmd(home: String, dir: String): String =
+  Str.concat("cd ", Str.concat(quote(dir), Str.concat(" && exec ", Str.concat(childEnv(), Str.concat("SCUZZ_UI_RUNTIME=desktop SCUZZ_UI_WIDTH=480 SCUZZ_UI_HEIGHT=640 SCUZZ_UI_SCALE=1.0 ", Str.concat(homePrefix(home), "./build/tool"))))))
+
+def ensureToolBinary(home: String, dir: String, exe: String): IO[Unit] =
+  for {
+    built <- IO.timeout(120000, Sys.exec(toolCmd(home, dir, exe, " build .")))
+    _ <- if (built._1 == 0) IO.pure(()) else IO.fail(commandError("tool desktop build failed", built))
+    binHit <- Fs.exists(toolBinaryPath(dir))
+    _ <- if (binHit != 0) IO.pure(()) else IO.fail("desktop build produced no tool binary")
+  } yield ()
+
+def withoutSaved(xs: List[Saved], id: String): List[Saved] =
+  List.filter(xs, item => item.id != id)
+
+def markDeleted(session: Session, next: List[Saved]): Unit =
+  for {
+    _ = Property.sometimes("toolDeleted")
+  } yield applyAfterDelete(session, next)
+
+def applyAfterDelete(session: Session, next: List[Saved]): Unit =
+  if (List.isEmpty(next)) for {
+  _ = Signal.set(session.saved, next)
+  _ = Signal.set(session.savedCount, 0)
+  _ = Signal.set(session.selectedId, "")
+  _ = Signal.set(session.acceptedDir, "")
+  _ = Signal.set(session.acceptedSource, "")
+  _ = Signal.set(session.candidateId, "")
+  _ = Signal.set(session.candidateDir, "")
+  _ = Signal.set(session.candidateSource, "")
+  _ = Signal.set(session.summary, "")
+  _ = Signal.set(session.reviseMode, 0)
+  _ = Signal.set(session.diagnostic, "Deleted tool and its Store data.")
+} yield Signal.set(session.stage, 0) else for {
+  t = List.at(next, List.len(next) - 1)
+  _ = rememberSaved(session, next, t)
+  _ = Signal.set(session.reviseMode, 0)
+  _ = Signal.set(session.diagnostic, "Deleted tool and its Store data.")
+} yield Signal.set(session.stage, 3)
+
+def deleteSelectedLive(session: Session): IO[Unit] =
+  if (Signal.get(session.stage) != 3 || !idOk(Signal.get(session.selectedId))) IO.pure(()) else for {
+  id = Signal.get(session.selectedId)
+  next = withoutSaved(Signal.get(session.saved), id)
+  _ <- writeCatalog(next)
+  _ = markDeleted(session, next)
+  _ <- removeDir(toolDir(id))
+} yield ()
+
+def deleteSelectedFake(session: Session): Unit =
+  if (Signal.get(session.stage) != 3 || Signal.get(session.selectedId) == "") () else markDeleted(session, withoutSaved(Signal.get(session.saved), Signal.get(session.selectedId)))
+
+def deleteControl(session: Session): View =
+  View.wrap([View.showWhen(session.testMode, 0, View.outlinedButton("Delete tool", _ => deleteSelectedLive(session))), View.showWhen(session.testMode, 1, View.outlinedButton("Delete tool", _ => deleteSelectedFake(session)))])
+
 def close(session: Session): IO[Unit] =
   for {
     pid <- Ref.get(session.child)
@@ -600,7 +657,12 @@ def open(session: Session): IO[Unit] =
   from = Signal.get(session.stage)
   dir = if (from == 2) Signal.get(session.candidateDir) else Signal.get(session.acceptedDir)
   _ = Signal.set(session.openStage, from)
-  result <- IO.attempt(cli().flatMap(exe => crateHome().flatMap(home => Sys.spawn(toolCmd(home, dir, exe, " run .")))))
+  result <- IO.attempt(for {
+  exe <- cli()
+  home <- crateHome()
+  _ <- ensureToolBinary(home, dir, exe)
+  pid <- Sys.spawn(openExecCmd(home, dir))
+} yield pid)
   _ <- result match {
   case Result.Err(error) => IO.pure(for {
   _ = Signal.set(session.diagnostic, Str.take(error, 4096))
@@ -616,6 +678,9 @@ def createControl(session: Session, draft: Signal[String], revise: Bool): View =
 
 def rejectControl(session: Session): View =
   View.wrap([View.showWhen(session.testMode, 0, View.dangerButton("Reject", _ => rejectLive(session))), View.showWhen(session.testMode, 1, View.dangerButton("Reject", _ => reject(session)))])
+
+def selectedStage(session: Session): Signal[Int] =
+  Signal.map(session.stage, n => if (n == 3) 1 else 0)
 
 def openControl(session: Session): View =
   View.wrap([View.showWhen(session.testMode, 0, View.outlinedButton("Open", _ => open(session))), View.showWhen(session.testMode, 1, View.outlinedButton("Open", _ => openFake(session)))])
@@ -638,5 +703,5 @@ def pane(session: Session, draft: Signal[String]): View =
     hasDiagnostic = Signal.map(session.diagnostic, text => if (text == "") 0 else 1)
     state = Signal.map(session.stage, stageText)
     summaryTitle = Signal.map(session.summary, text => if (text == "") "" else "Model summary")
-  } yield View.scroll(View.padding(16, View.gap(12, View.column([View.row([View.icon(Icon.plus(), Theme.accent()), View.heading(2, View.text("Tools"))]), View.textColor(Theme.muted(), View.text("Describe a tool in the chat field, or discuss it in chat first. Create here with the provider from Settings. Scuzz checks and runs each candidate before Open.")), View.showWhen(hasSaved, 1, View.gap(8, View.each(session.saved, tool => savedRow(session, tool)))), View.wrap([View.showWhen(idle, 1, createControl(session, draft, false)), View.showWhen(accepted, 1, View.showWhen(idle, 1, createControl(session, draft, true))), View.showWhen(ready, 1, View.button("Accept", _ => accept(session))), View.showWhen(ready, 1, rejectControl(session)), View.showWhen(canOpen, 1, openControl(session)), View.showWhen(opened, 1, closeControl(session))]), View.card(View.padding(16, View.gap(8, View.column([View.bindText(state), View.showWhen(hasSummary, 1, View.column([View.textColor(Theme.muted(), View.bindText(summaryTitle)), View.bindText(session.summary)])), View.showWhen(hasDiagnostic, 1, View.bindText(session.diagnostic))]))))]))))
+  } yield View.scroll(View.padding(16, View.gap(12, View.column([View.row([View.icon(Icon.plus(), Theme.accent()), View.heading(2, View.text("Tools"))]), View.textColor(Theme.muted(), View.text("Describe a tool in the chat field, or discuss it in chat first. Create here with the provider from Settings. Scuzz checks and runs each candidate before Open.")), View.showWhen(hasSaved, 1, View.gap(8, View.each(session.saved, tool => savedRow(session, tool)))), View.wrap([View.showWhen(idle, 1, createControl(session, draft, false)), View.showWhen(accepted, 1, View.showWhen(idle, 1, createControl(session, draft, true))), View.showWhen(ready, 1, View.button("Accept", _ => accept(session))), View.showWhen(ready, 1, rejectControl(session)), View.showWhen(canOpen, 1, openControl(session)), View.showWhen(opened, 1, closeControl(session)), View.showWhen(selectedStage(session), 1, deleteControl(session))]), View.card(View.padding(16, View.gap(8, View.column([View.bindText(state), View.showWhen(hasSummary, 1, View.column([View.textColor(Theme.muted(), View.bindText(summaryTitle)), View.bindText(session.summary)])), View.showWhen(hasDiagnostic, 1, View.bindText(session.diagnostic))]))))]))))
 

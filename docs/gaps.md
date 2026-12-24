@@ -61,6 +61,12 @@ Three Headless sessions also checked provider memory.
 Selecting Kimi and leaving Settings wrote only `os.provider` to workspace Store.
 A new session started on Kimi without persisting the API key.
 Switching back to Local also persisted and restored Local.
+A live Headless session also checked direct Open and Delete.
+Open launched the prebuilt tool binary directly.
+Close killed that binary pid with no remaining process.
+Session exit while a tool was open also stopped the binary with no remaining process.
+Delete removed one saved tool directory and its Store data while keeping another tool and its Store data.
+Deleting the last saved tool emptied the catalog, and a new session restored zero tools.
 The OS application runs on a host.
 It is not a machine bootloader.
 

@@ -168,6 +168,27 @@ oracle kimiParsesFencedSourcePayload(): Bool =
     case Result.Err(_) => false
   }
 
+oracle kimiParsesXmlToolTags(): Bool =
+  Kimi.payloadInputFrom(textPayloadReply("""<tool>
+  <summary>Counter</summary>
+  <source>def f(n: Int): Bool = n < 5</source>
+</tool>""")) match {
+    case Result.Err(_) => false
+    case Result.Ok(j) => Kimi.editFromInput(j) match {
+  case Result.Ok(edit) => edit.summary == "Counter" && edit.source == "def f(n: Int): Bool = n < 5"
+  case Result.Err(_) => false
+}
+  }
+
+oracle kimiParsesFunctionsToolWrapper(): Bool =
+  Kimi.payloadInputFrom(textPayloadReply("<functions.tool =0>{\"summary\":\"Counter\",\"source\":\"def f(): Int = 1\"}</functions.tool =0>")) match {
+    case Result.Err(_) => false
+    case Result.Ok(j) => Kimi.editFromInput(j) match {
+  case Result.Ok(edit) => edit.summary == "Counter" && edit.source == "def f(): Int = 1"
+  case Result.Err(_) => false
+}
+  }
+
 private def headJson(xs: List[Json]): Json =
   List.head(xs) match {
     case Option.Some(value) => value
@@ -182,7 +203,7 @@ oracle kimiToolBodyUsesThinkingAndTool(): Bool =
   } yield Json.getStr(body, "model", "") == "kimi-for-coding" && Json.getInt(body, "max_tokens", 0) == 12288 && List.len(Json.arr(headJson(Json.get(body, "tools")))) == 1 && Json.getStr(choice, "type", "") == "auto" && Json.getStr(thinking, "type", "") == "enabled" && Json.getInt(thinking, "budget_tokens", 0) == 4096
 
 oracle kimiReferenceExamplesCheck(): Bool =
-  Tool.sourceOk(Kimi.referenceApp()) && Repair.report(Kimi.parseExample()) == "[]" && Repair.report(Kimi.parseFloatExample()) == "[]"
+  Tool.sourceOk(Kimi.referenceApp()) && Repair.report(Kimi.parseExample()) == "[]" && Repair.report(Kimi.parseFloatExample()) == "[]" && Repair.report(Kimi.pureHandlerExample()) == "[]"
 
 def workspaceKeepsChatAndTools(t: Timeline): Verdict =
   Verdict.every(t, i => Timeline.signalInt(t, i, "page") != 0 || Timeline.a11yHas(t, i, "text:Tools") && Timeline.a11yHas(t, i, "iconleading:Create tool") && Timeline.a11yHas(t, i, "textfield:Message") && Timeline.a11yHas(t, i, "iconleading:Send"))
@@ -203,6 +224,11 @@ def toolAcceptKeepsSource(t: Timeline): Verdict =
 def toolRejectClearsCandidate(t: Timeline): Verdict =
   Verdict.onHit(t, "danger:Reject", pair => pair match {
   case (before, after) => Timeline.signalStrHas(t, after, "candidateId", "") && (if (Timeline.signalInt(t, before, "savedCount") == 0) Timeline.signalInt(t, after, "stage") == 0 && Timeline.signalStrHas(t, after, "acceptedSource", "") && !Timeline.a11yHas(t, after, "outlined:Open") else Timeline.signalInt(t, after, "stage") == 3 && Timeline.signalInt(t, after, "savedCount") == Timeline.signalInt(t, before, "savedCount"))
+})
+
+def toolDeleteRemovesSaved(t: Timeline): Verdict =
+  Verdict.onHit(t, "outlined:Delete tool", pair => pair match {
+  case (before, after) => Timeline.signalInt(t, after, "savedCount") == Timeline.signalInt(t, before, "savedCount") - 1 && (if (Timeline.signalInt(t, after, "savedCount") == 0) Timeline.signalInt(t, after, "stage") == 0 && Timeline.signalStrHas(t, after, "acceptedSource", "") else Timeline.signalInt(t, after, "stage") == 3 && !Timeline.signalStrHas(t, after, "acceptedSource", ""))
 })
 
 def toolOpens(t: Timeline): Verdict =
@@ -254,6 +280,12 @@ oracle toolSmokeJsonParses(): Bool =
 
 oracle providerStoreRoundTrip(): Bool =
   Main.providerIndex(Main.providerStored(1)) == 1 && Main.providerIndex(Main.providerStored(0)) == 0 && Main.providerIndex("bad") == 0 && Main.providerStored(1) == "1"
+
+oracle toolWithoutSavedRemovesOne(): Bool =
+  List.len(Tool.withoutSaved([Tool.Saved("a", "d1", "A", "s"), Tool.Saved("b", "d2", "B", "s")], "a")) == 1 && List.len(Tool.withoutSaved([Tool.Saved("a", "d1", "A", "s")], "missing")) == 1
+
+oracle toolOpenExecRunsBinaryDirectly(): Bool =
+  Str.indexOf(Tool.openExecCmd("/h", "/t"), "exec ") < Str.indexOf(Tool.openExecCmd("/h", "/t"), "env -u") && Str.contains(Tool.openExecCmd("/h", "/t"), "./build/tool") && Str.contains(Tool.openExecCmd("/h", "/t"), "SCUZZ_UI_RUNTIME=desktop") && !Str.contains(Tool.openExecCmd("/h", "/t"), "scuzz run") && Tool.idOk("canned") && !Tool.idOk("../bad")
 
 oracle toolStarterChecks(): Bool =
   Tool.sourceOk(Tool.starter())

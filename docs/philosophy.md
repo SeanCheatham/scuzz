@@ -151,8 +151,10 @@ Scuzz resolves the CLI through `SCUZZ`, then `SCUZZ_HOME/bin/scuzz`, then `scuzz
 It checks the candidate and runs it on Headless before enabling Open.
 It also runs a finite Headless interaction script that types into the first field and taps buttons.
 It restores candidate Store data after that script and reloads the candidate on Headless.
-Open uses Desktop.
-Close, replacement, and session exit stop the owned tool process.
+Open runs an incremental desktop build and executes the tool binary directly with Desktop runtime environment and the tool directory as working directory.
+Close, replacement, and session exit stop the owned tool process by its direct pid.
+Delete tool on a selected saved tool removes its catalog entry, its tool directory, and its Store data.
+Deleting one saved tool preserves other saved tools and their Store data.
 Local chat and local tool generation share one local inference process.
 The owned process bounds thinking to 256 tokens and output to 1024 tokens.
 
