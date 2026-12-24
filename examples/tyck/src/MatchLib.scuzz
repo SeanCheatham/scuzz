@@ -29,3 +29,12 @@ def copyInLoopOk(): Bool =
     texts = List.map(built, x => x.text)
   } yield List.len(built) == 6 && List.join(texts, ",") == "item-6,item-5,item-4,item-3,item-2,item-1" && List.at(built, 5).id == "c1" && copyLabel(99, base).text == "item-99"
 
+def untypedLambdaCopyFieldOk(): Bool =
+  for {
+    base = CopyLabel("c9", "seed")
+    labelOf = x => Str.concat(x.text, "!")
+    direct = labelOf(base.copy(text = "first"))
+    second = labelOf(base.copy(text = "second"))
+    inline = (v => Str.len(v.text))(base.copy(text = "four"))
+  } yield direct == "first!" && second == "second!" && inline == 4
+

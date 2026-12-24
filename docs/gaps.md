@@ -75,6 +75,7 @@ The native dump records the unsigned color.
 A compiled regression checks nested `match` field offsets on a cross-module record when an earlier record also has `summary` and `source` fields.
 Bare zero-argument function names fail check instead of typing as return values while emitting closures.
 String interpolation never applies the `_u` SSA-name unbox heuristic to a `String` expression. This fixes record `.copy` inside loops corrupting interpolated string values. `MatchLib.copyInLoopOk` is a native regression and passes in `tyck-ok`.
+Immediately applied lambdas (`for` `=` desugaring) pass concrete `Check` lambda pins to untyped lambda arguments. Untyped lambda parameters with a field access also infer their record type from a unique field owner in scope. This fixes untyped lambda values called on `.copy` results emitting empty field values in native code while evaluator values were correct. `MatchLib.untypedLambdaCopyFieldOk` is a native regression and passes in `tyck-ok`.
 Thirteen behavior seeds compare evaluator output, native output, and compiled corpus replay with an independent host model.
 These finite checks do not prove all binding scopes correct.
 

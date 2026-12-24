@@ -1315,10 +1315,10 @@ def emitMapKit3(pred: Bool, rt: String, ic: String, iv: String, io: Bool, bind: 
   emitMapKit4(rt, ic, iv, io, emitNethTy(rt, prefix, bind, body, strs, defs, ens, ps, loc, pred, elemTy), emitPackEnv(ps, Str.concat(prefix, "_e")), prefix, elemTy)
 
 def emitNethTy(rt: String, prefix: String, bind: String, body: Expr, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, pred: Bool, elemTy: String): String =
-  emitNethGoTy(prefix, bind, body, dropParam(ps, bind), strs, defs, ens, loc, pred, mapNethBindTy(rt, bind, body, dropParam(ps, bind), defs, elemTy))
+  emitNethGoTy(prefix, bind, body, dropParam(ps, bind), strs, defs, ens, loc, pred, mapNethBindTy(rt, bind, body, dropParam(ps, bind), defs, elemTy, ens))
 
-def mapNethBindTy(rt: String, bind: String, body: Expr, rest: List[Param], defs: Ftab, elemTy: String): String =
-  if (nethIdxPred(rt)) "Int" else if (rt == "sz_verdict_step_every" || rt == "sz_verdict_on_hit") "(Int, Int)" else if (rt == "sz_fuzz_driver") "List[String]" else if (rt == "sz_fuzz_verify") "Timeline" else if (rt == "sz_fuzz_verify_rel") "(Timeline, Timeline)" else if ((rt == "sz_list_reduce_left" || rt == "sz_list_reduce_right") && bind == "__tup" && elemTy != "") foldTupTy(elemTy, elemTy) else if (bind == "__tup" || bind == "__p" || bind == "_ph") nethBindTy(bind, body, rest, defs) else if (elemTy != "") elemTy else nethBindTy(bind, body, rest, defs)
+def mapNethBindTy(rt: String, bind: String, body: Expr, rest: List[Param], defs: Ftab, elemTy: String, ens: List[En]): String =
+  if (nethIdxPred(rt)) "Int" else if (rt == "sz_verdict_step_every" || rt == "sz_verdict_on_hit") "(Int, Int)" else if (rt == "sz_fuzz_driver") "List[String]" else if (rt == "sz_fuzz_verify") "Timeline" else if (rt == "sz_fuzz_verify_rel") "(Timeline, Timeline)" else if ((rt == "sz_list_reduce_left" || rt == "sz_list_reduce_right") && bind == "__tup" && elemTy != "") foldTupTy(elemTy, elemTy) else if (bind == "__tup" || bind == "__p" || bind == "_ph") nethBindTy(bind, body, rest, defs, ens) else if (elemTy != "") elemTy else nethBindTy(bind, body, rest, defs, ens)
 
 def nethIdxPred(rt: String): Bool =
   rt == "sz_verdict_every" || rt == "sz_verdict_any" || rt == "sz_timeline_exists"
@@ -1540,7 +1540,7 @@ def emitNeth(prefix: String, bind: String, body: Expr, strs: Strs, defs: Ftab, e
   emitNethGo(prefix, bind, body, dropParam(ps, bind), strs, defs, ens, loc, pred)
 
 def emitNethGo(prefix: String, bind: String, body: Expr, rest: List[Param], strs: Strs, defs: Ftab, ens: List[En], loc: String, pred: Bool): String =
-  emitNethGoTy(prefix, bind, body, rest, strs, defs, ens, loc, pred, nethBindTy(bind, body, rest, defs))
+  emitNethGoTy(prefix, bind, body, rest, strs, defs, ens, loc, pred, nethBindTy(bind, body, rest, defs, ens))
 
 def emitNethGoTy(prefix: String, bind: String, body: Expr, rest: List[Param], strs: Strs, defs: Ftab, ens: List[En], loc: String, pred: Bool, bty: String): String =
   nethWithConts(prefix, body, strs, defs, ens, nethPsTy(bind, bty, rest), loc, emitNeth2(prefix, join(emitUnpack(rest), emitNethBind2(bind, isI64Ty(bty))), emitExpr(body, Str.concat("n", prefix), strs, defs, ens, nethPsTy(bind, bty, rest), loc), loc, strs, pred, nethPsTy(bind, bty, rest), exprRetTyEns(body, defs, ens, nethPsTy(bind, bty, rest), loc) == "Float"))
@@ -1548,8 +1548,67 @@ def emitNethGoTy(prefix: String, bind: String, body: Expr, rest: List[Param], st
 def nethPsTy(bind: String, bty: String, rest: List[Param]): List[Param] =
   if (keepBind(bind)) Param(bind, bty, "", "") :: rest else rest
 
-def nethBindTy(bind: String, body: Expr, rest: List[Param], defs: Ftab): String =
-  if (bind == "__tup") nethTupTy(body, rest, defs) else if (bind == "_ph") phBindTy(body) else if (bind == "__p" || bind == "__ScuzzForValue") matchLamBindTy(body) else if (nameIntUse(body, bind)) "Int" else ""
+def nethBindTy(bind: String, body: Expr, rest: List[Param], defs: Ftab, ens: List[En]): String =
+  if (bind == "__tup") nethTupTy(body, rest, defs) else if (bind == "_ph") phBindTy(body) else if (bind == "__p" || bind == "__ScuzzForValue") matchLamBindTy(body) else if (fieldParamBindTy(body, bind, ens) != "") fieldParamBindTy(body, bind, ens) else if (nameIntUse(body, bind)) "Int" else ""
+
+private def fieldParamBindTy(body: Expr, bind: String, ens: List[En]): String =
+  fieldOwnerUnique(ens, fieldParamName(body, bind))
+
+private def fieldOwnerUnique(ens: List[En], fieldName: String): String =
+  if (fieldName == "") "" else fieldOwnerStep(ens, fieldName, 0, "")
+
+private def fieldOwnerStep(xs: List[En], fieldName: String, hits: Int, found: String): String =
+  if (List.isEmpty(xs)) if (hits == 1) found else "" else fieldOwnerNext(List.at(xs, 0), List.tail(xs), fieldName, hits, found)
+
+private def fieldOwnerNext(h: En, rest: List[En], fieldName: String, hits: Int, found: String): String =
+  h match {
+    case En(_, n, _, cs) => if (hasFieldName(cs, fieldName)) fieldOwnerStep(rest, fieldName, hits + 1, n) else fieldOwnerStep(rest, fieldName, hits, found)
+  }
+
+private def fieldParamName(e: Expr, bind: String): String =
+  e match {
+    case Expr.EField(r, fname, _) => if (nameIsVar(r, bind)) fname else fieldParamName(r, bind)
+    case Expr.ECall(_, args, _) => fieldParamNameList(args, bind)
+    case Expr.EMethod(r, _, args, _) => fieldParamName(r, bind) match {
+  case "" => fieldParamNameList(args, bind)
+  case f => f
+}
+    case Expr.EBin(_, l, r, _) => fieldParamName(l, bind) match {
+  case "" => fieldParamName(r, bind)
+  case f => f
+}
+    case Expr.EUn(_, inner, _) => fieldParamName(inner, bind)
+    case Expr.EIf(c, t, el, _) => fieldParamNameList([c, t, el], bind)
+    case Expr.ELam(p, _, inner) => if (p == bind) "" else fieldParamName(inner, bind)
+    case Expr.EMatch(scr, arms, _) => fieldParamName(scr, bind) match {
+  case "" => fieldParamArmNames(arms, bind)
+  case f => f
+}
+    case Expr.EFor(bs, b, _) => if (nameIntUseBinds(bs, bind)) "" else fieldParamName(b, bind)
+    case Expr.EList(xs) => fieldParamNameList(xs, bind)
+    case Expr.ETuple(xs) => fieldParamNameList(xs, bind)
+    case Expr.ENamed(_, inner) => fieldParamName(inner, bind)
+    case Expr.EAscribe(inner, _, _) => fieldParamName(inner, bind)
+    case Expr.EPrint(inner, _) => fieldParamName(inner, bind)
+    case _ => ""
+  }
+
+private def fieldParamNameList(xs: List[Expr], bind: String): String =
+  if (List.isEmpty(xs)) "" else fieldParamName(List.at(xs, 0), bind) match {
+  case "" => fieldParamNameList(List.tail(xs), bind)
+  case f => f
+}
+
+private def fieldParamArmNames(arms: List[Arm], bind: String): String =
+  if (List.isEmpty(arms)) "" else fieldParamArmOne(List.at(arms, 0), bind) match {
+  case "" => fieldParamArmNames(List.tail(arms), bind)
+  case f => f
+}
+
+private def fieldParamArmOne(a: Arm, bind: String): String =
+  a match {
+    case Arm(_, _, body) => fieldParamName(body, bind)
+  }
 
 def nameIntUse(e: Expr, n: String): Bool =
   e match {
@@ -2230,12 +2289,12 @@ def emitViewEachJoin(src: Slot, fn: Expr, elemTy: String, prefix: String, strs: 
 
 def emitEachLamTy(e: Expr, elemTy: String, prefix: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String): Slot =
   e match {
-    case Expr.ELam(p, _, body) => emitLam2(emitNethGoTy(prefix, p, body, dropParam(ps, p), strs, defs, ens, loc, false, eachBindTy(p, body, dropParam(ps, p), defs, elemTy)), emitPackEnv(copyPs(ps), Str.concat(prefix, "_e")), prefix)
+    case Expr.ELam(p, _, body) => emitLam2(emitNethGoTy(prefix, p, body, dropParam(ps, p), strs, defs, ens, loc, false, eachBindTy(p, body, dropParam(ps, p), defs, elemTy, ens)), emitPackEnv(copyPs(ps), Str.concat(prefix, "_e")), prefix)
     case _ => emitExpr(e, prefix, strs, defs, ens, ps, loc)
   }
 
-def eachBindTy(p: String, body: Expr, rest: List[Param], defs: Ftab, elemTy: String): String =
-  if (p == "__tup" || p == "__p" || p == "_ph") nethBindTy(p, body, rest, defs) else if (elemTy != "") elemTy else nethBindTy(p, body, rest, defs)
+def eachBindTy(p: String, body: Expr, rest: List[Param], defs: Ftab, elemTy: String, ens: List[En]): String =
+  if (p == "__tup" || p == "__p" || p == "_ph") nethBindTy(p, body, rest, defs, ens) else if (elemTy != "") elemTy else nethBindTy(p, body, rest, defs, ens)
 
 def eachElemTy(e: Expr, defs: Ftab, ens: List[En], ps: List[Param], loc: String): String =
   eachElemOf(exprRetTyEns(e, defs, ens, ps, loc))
@@ -2733,7 +2792,22 @@ def emitApplyLam(p: String, body: Expr, args: List[Expr], prefix: String, strs: 
   emitApplyLamGo(p, body, applyScrut(args), prefix, strs, defs, ens, ps, loc, fid)
 
 def emitApplyLamGo(p: String, body: Expr, argE: Expr, prefix: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, fid: Int): Slot =
-  emitApplyLamSlot(p, body, emitExprFid(argE, Str.concat(prefix, "_aa"), strs, defs, ens, ps, loc, fid + fmCount(body)), argE, prefix, strs, defs, ens, ps, loc, fid)
+  emitApplyLamSlot(p, body, emitApplyLamArg(p, body, argE, Str.concat(prefix, "_aa"), strs, defs, ens, ps, loc, fid), argE, prefix, strs, defs, ens, ps, loc, fid)
+
+private def emitApplyLamArg(p: String, body: Expr, argE: Expr, prefix: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, fid: Int): Slot =
+  emitApplyLamArgHit(p, body, argE, emitLamPinArgTy(p, body, argE, defs, ens, ps, loc), prefix, strs, defs, ens, ps, loc, fid)
+
+private def emitLamPinArgTy(p: String, body: Expr, argE: Expr, defs: Ftab, ens: List[En], ps: List[Param], loc: String): String =
+  argE match {
+    case Expr.ELam(_, ann, _) => if (ann != "" || p == "") "" else Check.lamPinExpr(p, "", body, Check.bindParams(ps, Check.envSelfMod(locMod(loc))), defs, ens)
+    case _ => ""
+  }
+
+private def emitApplyLamArgHit(p: String, body: Expr, argE: Expr, pinTy: String, prefix: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, fid: Int): Slot =
+  if (pinTy == "" || Check.isLooseEn(pinTy, ens)) emitExprFid(argE, prefix, strs, defs, ens, ps, loc, fid + fmCount(body)) else argE match {
+  case Expr.ELam(p2, _, b2) => emitLamTyped(p2, pinTy, b2, prefix, strs, defs, ens, ps, loc)
+  case _ => emitExprFid(argE, prefix, strs, defs, ens, ps, loc, fid + fmCount(body))
+}
 
 def emitApplyLamSlot(p: String, body: Expr, arg: Slot, argE: Expr, prefix: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, fid: Int): Slot =
   emitApplyLamTyped(p, body, arg, slotBindI64(arg, argE, ps, defs), applyBindTyPin(p, body, argE, defs, ens, ps, loc), prefix, strs, defs, ens, ps, loc, fid)
