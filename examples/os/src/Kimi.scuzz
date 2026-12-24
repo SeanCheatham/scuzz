@@ -278,8 +278,21 @@ def todayDateExample(): String =
   Clock.realTime().map(ms => Clock.formatDate(ms))
 """
 
+def listKitFacts(): String =
+  "List kits are prefix functions: never write xs(i) and never use .len on a value. List.at(xs, i) reads item i. List.setAt(xs, i, v) returns a new list with index i replaced. List.fill(n, value) makes a list of n copies with Int count first. List.len(xs) returns Int. Valid List names: List.map, List.filter, List.len, List.append, List.concat, List.at, List.setAt, List.take, List.drop, List.slice, List.range, List.fill, List.join, List.contains, List.isEmpty, List.head, List.tail, List.reverse, List.sort, List.foldLeft. Never use List.repeat."
+
+def checkboxFacts(): String =
+  "Checkbox rule: View.checkbox(sig, label) toggles its own Signal[Int] on tap and has no change callback. Never pass a Signal.map result to View.checkbox or View.switch. Checkboxes that persist to Store use one Signal[Int] per checkbox plus a Save button and initialize their label from loaded values. Checked checkbox and Store reference:"
+
+def checkboxExample(): String =
+  "def loadFlag(key: String): IO[Int] =\n  Store.get(key).map(raw => if (raw == \"1\") 1 else 0)\n\ndef flagSummary(va: Int, vb: Int): String =\n  s\"${Str.fromInt(va + vb)} of 2 on\"\n\ndef saveFlags(a: Signal[Int], b: Signal[Int], status: Signal[String]): IO[Unit] =\n  for {\n    va = Signal.get(a)\n    vb = Signal.get(b)\n    _ <- Store.set(\"fa\", Str.fromInt(va))\n    _ <- Store.set(\"fb\", Str.fromInt(vb))\n  } yield Signal.set(status, flagSummary(va, vb))\n\ndef flagsView(a: Signal[Int], b: Signal[Int], status: Signal[String]): View =\n  View.column([View.checkbox(a, \"Water\"), View.checkbox(b, \"Walk\"), View.button(\"Save\", _ => saveFlags(a, b, status)), View.bindText(status)])\n\n@main def main: IO[Unit] =\n  for {\n    va <- loadFlag(\"fa\")\n    vb <- loadFlag(\"fb\")\n    a = Signal.make(va)\n    b = Signal.make(vb)\n    status = Signal.make(flagSummary(va, vb))\n    _ <- Ui.run(_ => flagsView(a, b, status))\n  } yield ()\n"
+
 def controlsExample(): String =
   "def controlsView(checked: Signal[Int], volume: Signal[Int], choice: Signal[Int], options: Signal[List[String]], notes: Signal[String]): View =\n  View.column([View.checkbox(checked, \"Done\"), View.switch(checked, \"Enabled\"), View.slider(volume, \"Volume\", 0, 100, 5), View.segmented(choice, \"Mode\", [\"List\", \"Grid\"]), View.select(choice, \"Category\", options), View.editor(notes), View.divider(), View.scroll(View.text(\"More\"))])\n"
+
+def checkboxBlock(): String =
+  Str.concat(checkboxFacts(), Str.concat("""
+""", checkboxExample()))
 
 def kitNotes(): String =
   for {
@@ -290,9 +303,10 @@ def kitNotes(): String =
 Search filter and pure for reference:
 """, Str.concat(searchFilterExample(), """
 Never use JavaScript IIFE (() => ...) or (() => { ... }). Never write { } as an expression block. A lambda body is one expression, never { ... }. Multiple pure bindings go in a function-body for block with = and yield value, like searchFilterExample."""))
-    widgetFacts = Str.concat("""
-More exact widget kits: a lambda takes ONE parameter, never (a, b) =>. List.filter and View.each pass only the item, not an index; remove by value with List.filter(items, item => item != target). View.checkbox(checked, label) and View.switch(on, label) take Signal[Int] (1 is on, 0 is off), never Signal[Bool]. View.slider(value, label, min, max, step) takes Signal[Int] value and positive Int step. View.segmented(selected, label, choices) takes Signal[Int] selected index and List[String] choices. View.select(selected, label, optionsSignal) takes Signal[Int] selected index and Signal[List[String]] options (exactly 3 arguments). View.editor(textSignal) edits a Signal[String]. View.divider() takes no arguments and View.scroll(child) wraps one child. Never use View.spacer, View.label, or a Time module. For a local date string use Clock.realTime() (IO[Int] milliseconds, bind with <-) and Clock.formatDate(ms) (pure String, bind with =). Checked reference:
-""", Str.concat(todayDateExample(), controlsExample()))
+    widgetRules = """More exact widget kits: a lambda takes ONE parameter, never (a, b) =>. List.filter and View.each pass only the item, not an index; remove by value with List.filter(items, item => item != target). View.checkbox(checked, label) and View.switch(on, label) take Signal[Int] (1 is on, 0 is off), never Signal[Bool]. View.slider(value, label, min, max, step) takes Signal[Int] value and positive Int step. View.segmented(selected, label, choices) takes Signal[Int] selected index and List[String] choices. View.select(selected, label, optionsSignal) takes Signal[Int] selected index and Signal[List[String]] options (exactly 3 arguments). View.editor(textSignal) edits a Signal[String]. View.divider() takes no arguments and View.scroll(child) wraps one child. Never use View.spacer, View.label, or a Time module. For a local date string use Clock.realTime() (IO[Int] milliseconds, bind with <-) and Clock.formatDate(ms) (pure String, bind with =). Checked reference:
+"""
+    widgetFacts = List.join([listKitFacts(), widgetRules, todayDateExample(), controlsExample(), checkboxBlock()], """
+""")
   } yield Str.concat(Str.concat(base, extra), widgetFacts)
 
 def newToolRules(): String =

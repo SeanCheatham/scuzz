@@ -244,6 +244,60 @@ def tap_label_by_index(runner: SessionRunner, label: str, wait: float = 1.5):
     runner.exec("tap", str(entry["i"]), wait=wait)
 
 
+def run_checkbox_check(root: Path, cli: Path, tool_dir: Path):
+    run_ops, tdir = make_headless_runner(root, cli, tool_dir)
+    store_p = tdir / ".scuzz/store.json"
+    had_store = store_p.exists()
+    prior_store = store_p.read_bytes() if had_store else None
+
+    def text_labels(d: dict) -> list[str]:
+        out: list[str] = []
+        def walk(ns):
+            for n in ns:
+                if n.get("role") == "text" and n.get("label"):
+                    out.append(n["label"])
+                walk(n.get("children", []))
+        walk(d.get("a11y", []))
+        return out
+
+    try:
+        init = run_ops([{"op": "pump", "k": 2}], "cb-init")
+        a11y = init.get("a11y", [])
+        roles_by_label: dict[str, str] = {}
+        def walk_roles(ns):
+            for n in ns:
+                if n.get("label"):
+                    roles_by_label.setdefault(str(n["label"]), str(n.get("role", "")))
+                walk_roles(n.get("children", []))
+        walk_roles(a11y)
+        taps = init.get("taps", [])
+        cb_indices = [t["i"] for t in taps if roles_by_label.get(str(t.get("label"))) == "checkbox"]
+        btn_indices = [t["i"] for t in taps if roles_by_label.get(str(t.get("label"))) not in ("checkbox", "textfield", "switch")]
+        if not cb_indices:
+            raise RuntimeError(f"--checkbox-check found no checkbox in taps: {taps}")
+        save_idx = next((t["i"] for t in taps if "save" in t.get("label", "").lower() and t["i"] in btn_indices), btn_indices[0] if btn_indices else None)
+        if save_idx is None:
+            raise RuntimeError(f"--checkbox-check found no save/action button: {taps}")
+        run_ops([{"op": "tap", "i": save_idx}, {"op": "pump", "k": 3}], "cb-base")
+        base_dump = run_ops([{"op": "pump", "k": 1}], "cb-base-read")
+        base_labels = text_labels(base_dump)
+        toggled = run_ops([{"op": "tap", "i": cb_indices[0]}, {"op": "pump", "k": 2}, {"op": "tap", "i": save_idx}, {"op": "pump", "k": 3}], "cb-toggle")
+        toggled_labels = text_labels(toggled)
+        assert toggled_labels != base_labels, (base_labels, toggled_labels)
+        saved_store = store_p.read_text() if store_p.exists() else ""
+        assert saved_store.strip() not in ("", "{}"), "checkbox save wrote no Store data"
+        fresh = run_ops([{"op": "tap", "i": save_idx}, {"op": "pump", "k": 3}], "cb-fresh")
+        fresh_labels = text_labels(fresh)
+        assert fresh_labels == toggled_labels, (fresh_labels, toggled_labels)
+        print(f"CHECKBOX_CHECK_OK labels base={base_labels} toggled={toggled_labels} fresh_save={fresh_labels} store={saved_store}", flush=True)
+    finally:
+        if had_store and prior_store is not None:
+            store_p.parent.mkdir(parents=True, exist_ok=True)
+            store_p.write_bytes(prior_store)
+        elif store_p.exists():
+            store_p.unlink()
+
+
 def run_persistence_check(root: Path, cli: Path, tool_dir: Path):
     run_ops, _ = make_headless_runner(root, cli, tool_dir)
 
@@ -312,6 +366,7 @@ def main() -> int:
     ap.add_argument("--wish", default=WISH, help="user wish sent to chat before Use for tool")
     ap.add_argument("--persist-check", action="store_true", help="check Headless labels survive a fresh process after taps")
     ap.add_argument("--provider", choices=["kimi", "local"], default="kimi", help="chat and tool provider (default: kimi)")
+    ap.add_argument("--checkbox-check", action="store_true", help="Headless-check checkbox toggle changes label after action button and persists across restart")
     ap.add_argument("--input-check", default="", help="VALUE=EXPECT: type VALUE into first field, tap primary button on Headless, expect EXPECT in labels")
     ap.add_argument("--revise-wish", default="", help="revise accepted tool via UI Revise tool button, accept, then Undo before session 2")
     ap.add_argument("--revise-input-check", default="", help="VALUE=EXPECT input check on accepted revision before Undo")
@@ -409,6 +464,9 @@ def main() -> int:
 
         if args.persist_check:
             run_persistence_check(root, cli, Path(runner.sig("acceptedDir")))
+
+        if args.checkbox_check:
+            run_checkbox_check(root, cli, Path(runner.sig("acceptedDir")))
 
         if args.input_check:
             run_input_check(root, cli, Path(runner.sig("acceptedDir")), args.input_check)
