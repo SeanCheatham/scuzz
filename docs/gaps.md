@@ -67,6 +67,12 @@ Close killed that binary pid with no remaining process.
 Session exit while a tool was open also stopped the binary with no remaining process.
 Delete removed one saved tool directory and its Store data while keeping another tool and its Store data.
 Deleting the last saved tool emptied the catalog, and a new session restored zero tools.
+Kimi tool generation and repair now use at most three model calls per request.
+The three-case suite still passed 3 of 3 under that budget in about 82 seconds total.
+A live Headless session also tested Cancel during generation.
+Cancel returned to stage 0 immediately and hid the Cancel button.
+The late model reply arrived after Cancel.
+The session stayed at stage 0 with its cancelled message and leaked zero candidate directories.
 The OS application runs on a host.
 It is not a machine bootloader.
 

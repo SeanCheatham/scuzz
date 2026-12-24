@@ -172,7 +172,11 @@ Do not add a provider SDK or a Scuzz-operated remote model service for this path
 The direct Kimi provider handles chat and tool generation with the Settings or environment credential described above.
 Kimi tool calls enable thinking with a 4096-token budget and auto tool choice.
 Kimi tool candidates accept tool calls or text payloads, including fenced JSON, tag, invoke, and raw Scuzz source replies.
-Kimi repairs source with full-file rewrites within bounded attempts.
+Kimi repairs source with full-file rewrites.
+Kimi tool generation and repair use at most three model calls per tool request.
+The user can cancel tool generation while it is in progress.
+Cancel returns the session to the previous ready or empty state and stops further Kimi calls.
+A cancelled or superseded result never publishes, never writes session status, and never leaves its candidate directory.
 Kimi tool candidates pass the same source check and Headless gate as local candidates.
 Kimi tool generation and repair include recent chat turns from the shared workspace.
 When Kimi is selected and the message field is empty, Create tool and Revise tool use the recent conversation as the request.
