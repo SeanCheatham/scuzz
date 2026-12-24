@@ -285,6 +285,27 @@ def run_persistence_check(root: Path, cli: Path, tool_dir: Path):
     print(f"HEADLESS_PERSIST_CHECK_OK changed={labels1 != labels0}", flush=True)
 
 
+def wait_for(pred, timeout_s: float, step: float = 2.0) -> bool:
+    deadline = time.time() + timeout_s
+    while time.time() < deadline:
+        if pred():
+            return True
+        time.sleep(step)
+    return pred()
+
+
+def create_and_accept_draft(runner: SessionRunner, provider: int, draft_text: str):
+    runner.exec("type", draft_text)
+    assert runner.sig("draft") == draft_text, runner.sig("draft")
+    runner.exec("tap", "id:iconleading:Create tool", wait=1.0)
+    ok = wait_for(lambda: runner.sig("stage") != 1, 480.0 if provider == 0 else 280.0)
+    if not ok or runner.sig("stage") != 2:
+        raise RuntimeError(f"direct Create did not reach stage 2: stage={runner.sig('stage')} diag={runner.sig('diagnostic')}")
+    print(f"direct candidate gated: {runner.sig('summary')!r}", flush=True)
+    runner.exec("tap", "id:button:Accept", wait=2.0)
+    assert runner.sig("stage") == 3
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--cli", default="", help="scuzz CLI binary (default: examples/cli/build/cli)")
@@ -295,6 +316,8 @@ def main() -> int:
     ap.add_argument("--revise-wish", default="", help="revise accepted tool via UI Revise tool button, accept, then Undo before session 2")
     ap.add_argument("--revise-input-check", default="", help="VALUE=EXPECT input check on accepted revision before Undo")
     ap.add_argument("--revise-must-label", default="", help="label expected in revision and absent after Undo (used with revise-input-check)")
+    ap.add_argument("--two-tools-check", action="store_true", help="create a second tool, revise the first by name, test cross-tool LIFO Undo and restore")
+    ap.add_argument("--second-wish", default="A kilometers to miles converter tool with a text field and a Convert button that shows the miles value. Keep it small.", help="draft request for the second tool in --two-tools-check")
     args = ap.parse_args()
 
     root = Path(__file__).resolve().parent.parent
@@ -428,10 +451,81 @@ def main() -> int:
                 if args.revise_must_label:
                     assert args.revise_must_label not in labs_undo, (args.revise_must_label, labs_undo)
 
+        expected_count = 1
+        expected_selected = None
+        expected_source_after = accepted_source
+        other_id = None
+        other_source = None
+        first_source_orig = accepted_source
+
+        if args.two_tools_check:
+            first_id = runner.sig("selectedId")
+            first_source_orig = runner.sig("acceptedSource")
+            first_summary = str(runner.sig("summary"))
+            create_and_accept_draft(runner, prov_idx, args.second_wish)
+            assert runner.sig("savedCount") == 2, runner.sig("savedCount")
+            second_id = runner.sig("selectedId")
+            assert second_id != first_id, (first_id, second_id)
+            second_summary = str(runner.sig("summary"))
+            second_source = runner.sig("acceptedSource")
+            second_main = root / ".scuzz/os/tools" / second_id / "src/Main.scuzz"
+            first_main = root / ".scuzz/os/tools" / first_id / "src/Main.scuzz"
+            assert second_main.read_text() == second_source
+            assert second_summary != first_summary
+            print(f"two saved tools: A={first_summary!r} B={second_summary!r}", flush=True)
+
+            rev_draft = f"In {first_summary}, add a small text label saying Updated note and keep existing controls working."
+            assert second_summary.lower() not in rev_draft.lower()
+            runner.exec("type", rev_draft)
+            assert runner.sig("draft") == rev_draft
+            runner.exec("tap", "id:outlined:Revise tool", wait=1.0)
+            switched = wait_for(lambda: runner.sig("selectedId") == first_id, 20.0, 0.5)
+            assert switched, ("named revision did not select A", runner.sig("selectedId"))
+            assert runner.sig("acceptedSource") == first_source_orig
+            print("named revision switched selection to A before generation", flush=True)
+            assert wait_for(lambda: runner.sig("stage") != 1, 280.0), "revision timed out"
+            assert runner.sig("stage") == 2, runner.sig("diagnostic")
+            runner.exec("tap", "id:button:Accept", wait=2.5)
+            assert runner.sig("stage") == 3 and runner.sig("undoAvailable") == 1 and runner.sig("savedCount") == 2
+            a_rev_source = runner.sig("acceptedSource")
+            a_rev_summary = str(runner.sig("summary"))
+            assert a_rev_source != first_source_orig and a_rev_summary != ""
+            assert first_main.read_text() == a_rev_source and second_main.read_text() == second_source
+            uj = json.loads((root / ".scuzz/os/undo.json").read_text())
+            assert len(uj["items"]) == 1 and uj["items"][0]["id"] == first_id
+            print("accepted A revision: A files updated, B files untouched, undo top is A", flush=True)
+
+            tap_label_by_index(runner, second_summary, 1.5)
+            assert wait_for(lambda: runner.sig("selectedId") == second_id, 10.0, 0.5)
+            assert runner.sig("undoAvailable") == 0, ("Undo must hide on B when A is stack top", runner.sig("undoAvailable"))
+            tap_label_by_index(runner, a_rev_summary, 1.5)
+            assert wait_for(lambda: runner.sig("selectedId") == first_id, 10.0, 0.5)
+            assert runner.sig("undoAvailable") == 1, ("Undo must reappear on A with A on stack top", runner.sig("undoAvailable"))
+            print("cross-tool LIFO Undo gating verified on B then A selection", flush=True)
+
+            tap_label_by_index(runner, "Undo revision", 2.0)
+            assert wait_for(lambda: runner.sig("undoAvailable") == 0, 15.0, 0.5)
+            assert runner.sig("acceptedSource") == first_source_orig
+            assert first_main.read_text() == first_source_orig and second_main.read_text() == second_source
+            assert not (root / ".scuzz/os/undo.json").exists()
+            print("Undo restored A and left B unchanged", flush=True)
+
+            expected_count = 2
+            expected_selected = second_id
+            expected_source_after = second_source
+            other_id = first_id
+            other_source = first_source_orig
+
         runner.stop()
         runner.start()
         assert runner.sig("provider") == prov_idx
-        assert runner.sig("savedCount") == 1 and runner.sig("acceptedSource") == accepted_source
+        assert runner.sig("savedCount") == expected_count, runner.sig("savedCount")
+        if expected_selected is not None:
+            assert runner.sig("selectedId") == expected_selected, (runner.sig("selectedId"), expected_selected)
+        assert runner.sig("acceptedSource") == expected_source_after
+        if other_id is not None:
+            other_main = root / ".scuzz/os/tools" / other_id / "src/Main.scuzz"
+            assert other_main.read_text() == other_source
         texts_after = [turn_text(t) for t in (runner.sig("turns", []) or [])]
         assert args.wish in texts_after and proposal in texts_after and runner.sig("count") > 0, texts_after
         assert runner.has_label(f"Generated by {gen_label}")
