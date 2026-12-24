@@ -369,7 +369,7 @@ def h(): Int = g(f())
 """) == "[]"
 
 def tyckCore(): Bool =
-  zeroArgCallSyntaxOk() && MatchLib.nestedFieldMatchOk() && MatchLib.copyInLoopOk() && MatchLib.untypedLambdaCopyFieldOk() && stringEscapeRoundTrip() && sourceOffsets() && funLookup() && integerLiteralFormat() && tyckDiff(srcOk(), wantOk()) && tyckDiff(srcUnbound(), wantUnbound()) && tyckDiff(srcArith(), wantArith()) && tyckDiff(srcArity(), wantArity()) && tyckDiff(srcRet(), wantRet()) && tyckDiff(srcPrint(), wantPrint()) && tyckDiff(srcUnk(), wantUnk()) && tyckDiff(srcCmp(), wantCmp()) && tyckDiff(srcMainTy(), wantMainTy()) && tyckDiff(srcArg(), wantArg()) && tyckDiff(srcWatch(), wantWatch()) && tyckDiff(srcDup(), wantDup()) && tyckFiles()
+  zeroArgCallSyntaxOk() && MatchLib.nestedFieldMatchOk() && MatchLib.copyInLoopOk() && MatchLib.untypedLambdaCopyFieldOk() && MatchLib.kitMethodNativeOk() && stringEscapeRoundTrip() && sourceOffsets() && funLookup() && integerLiteralFormat() && tyckDiff(srcOk(), wantOk()) && tyckDiff(srcUnbound(), wantUnbound()) && tyckDiff(srcArith(), wantArith()) && tyckDiff(srcArity(), wantArity()) && tyckDiff(srcRet(), wantRet()) && tyckDiff(srcPrint(), wantPrint()) && tyckDiff(srcUnk(), wantUnk()) && tyckDiff(srcCmp(), wantCmp()) && tyckDiff(srcMainTy(), wantMainTy()) && tyckDiff(srcArg(), wantArg()) && tyckDiff(srcWatch(), wantWatch()) && tyckDiff(srcDup(), wantDup()) && tyckFiles()
 
 def tyckFlow(): Bool =
   tyckDiff(srcUnBool(), wantUnBool()) && tyckDiff(srcIfMis(), wantIfMis()) && tyckDiff(srcMapHandle(), wantMapHandle()) && tyckDiff(srcJoinMis(), wantJoinMis()) && tyckDiff(srcNope(), wantNope()) && tyckDiff(srcStrUnk(), wantStrUnk()) && tyckDiff(srcStrConcatTy(), wantStrConcatTy()) && tyckDiff(srcSysExit(), wantSysExit()) && unaryNumTypes()
@@ -381,7 +381,10 @@ def rejects(src: String, msg: String): Bool =
   Str.contains(Check.check(src), msg)
 
 def tyckFail(): Bool =
-  tyckDiff(srcFailOk(), wantFailOk()) && rejects(srcFailMis(), "@main body must be IO[Unit]") && tyckOra() && ioTypeArgs() && stringPlusTypes()
+  tyckDiff(srcFailOk(), wantFailOk()) && rejects(srcFailMis(), "@main body must be IO[Unit]") && tyckOra() && ioTypeArgs() && stringPlusTypes() && kitMethodAcceptedTypes()
+
+def kitMethodAcceptedTypes(): Bool =
+  Check.check("def f(xs: List[Int]): List[Int] = xs.map(n => n + 1)") == "[]" && Check.check("def g(s: String): String = Str.trim(s)") == "[]" && Check.check("def g(s: String): String = s.trim()") == "[]" && Check.check("def okIo(x: IO[Int]): IO[String] = x.map(n => Str.fromInt(n))") == "[]"
 
 def stringPlusTypes(): Bool =
   rejects("def join(a: String, b: String): String = a + b", "strings do not support +; use Str.concat(a, b) or string interpolation") && rejects("def mix(a: Int, b: String): String = a + b", "arithmetic needs Int or Float, got Int and String") && Check.check("def ok(a: String, b: String): String = Str.concat(a, b)") == "[]"
@@ -2233,7 +2236,7 @@ def dumpFunKitHead(): String =
   if (Type.headName(Type.parse("List[Int] => String")) != "List[Int] => String") "headNameFun" else if (Type.headName(Type.parse("List[Int]")) != "List") "headNameList" else if (Check.check(srcFunListTailOk()) != "[]") Str.concat("funListTailOk ", Check.check(srcFunListTailOk())) else if (!rejects(srcFunListTailMis(), "unknown function .tail")) Str.concat("funListTailMis ", Check.check(srcFunListTailMis())) else if (Check.check(srcFunIoForeverOk()) != "[]") Str.concat("funIoForeverOk ", Check.check(srcFunIoForeverOk())) else if (!rejects(srcFunIoForeverMis(), "unknown function .forever")) Str.concat("funIoForeverMis ", Check.check(srcFunIoForeverMis())) else if (Check.check(srcViewEachOk()) != "[]") Str.concat("viewEachOk ", Check.check(srcViewEachOk())) else if (!rejects(srcFunViewEachMis(), "View.each arg type mismatch")) Str.concat("funViewEachMis ", Check.check(srcFunViewEachMis())) else if (Check.check(srcFunSubstId()) != "[]") Str.concat("funKitHeadEq ", Check.check(srcFunSubstId())) else "funKitHead-other"
 
 def dumpTyckCore(): String =
-  if (!zeroArgCallSyntaxOk()) "zeroArgCallSyntaxOk" else if (!MatchLib.nestedFieldMatchOk()) "nestedFieldMatchOk" else if (!MatchLib.copyInLoopOk()) "copyInLoopOk" else if (!MatchLib.untypedLambdaCopyFieldOk()) "untypedLambdaCopyFieldOk" else if (!stringEscapeRoundTrip()) "stringEscapeRoundTrip" else if (!sourceOffsets()) dumpSourceOffsets() else if (!funLookup()) "funLookup" else "tyckCore"
+  if (!zeroArgCallSyntaxOk()) "zeroArgCallSyntaxOk" else if (!MatchLib.nestedFieldMatchOk()) "nestedFieldMatchOk" else if (!MatchLib.copyInLoopOk()) "copyInLoopOk" else if (!MatchLib.untypedLambdaCopyFieldOk()) "untypedLambdaCopyFieldOk" else if (!MatchLib.kitMethodNativeOk()) "kitMethodNativeOk" else if (!stringEscapeRoundTrip()) "stringEscapeRoundTrip" else if (!sourceOffsets()) dumpSourceOffsets() else if (!funLookup()) "funLookup" else "tyckCore"
 
 def dumpSourceOffsets(): String =
   if (!numericTokenRanges()) "numericTokenRanges" else if (!scanMarkers()) "scanMarkers" else "sourceOffsets"

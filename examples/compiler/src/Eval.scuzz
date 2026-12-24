@@ -1216,6 +1216,13 @@ def tyHeadOf(v: Value): String =
     case Value.VMap(_) => "Map"
     case Value.VSet(_) => "Set"
     case Value.VBuilder(_) => "Builder"
+    case Value.VRef(_) => "Ref"
+    case Value.VDeferred(_) => "Deferred"
+    case Value.VQueue(_) => "Queue"
+    case Value.VFiber(_) => "Fiber"
+    case Value.VStream(_) => "Stream"
+    case Value.VBytes(_) => "Bytes"
+    case Value.VImage(_) => "Image"
     case _ => ""
   }
 

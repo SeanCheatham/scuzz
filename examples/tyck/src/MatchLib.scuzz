@@ -38,3 +38,13 @@ def untypedLambdaCopyFieldOk(): Bool =
     inline = (v => Str.len(v.text))(base.copy(text = "four"))
   } yield direct == "first!" && second == "second!" && inline == 4
 
+def kitMethodNativeOk(): Bool =
+  for {
+    xs = [1, 2, 3]
+    a = xs.map(n => n + 10)
+    b = a.map(n => n * 2)
+    s = "  pad  ".trim()
+    ys = [3, 1, 2]
+    fs = ys.filter(n => n > 1)
+  } yield List.join(List.map(b, n => Str.fromInt(n)), ",") == "22,24,26" && s == "pad" && List.len(fs) == 2 && fs.map(n => Str.fromInt(n)).map(x => Str.len(x)) == [1, 1]
+

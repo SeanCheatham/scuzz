@@ -327,6 +327,21 @@ def rewriteHole(e: Expr, n: String): Expr =
 def rewriteHoleList(xs: List[Expr], n: String): List[Expr] =
   if (List.isEmpty(xs)) xs else rewriteHole(List.at(xs, 0), n) :: rewriteHoleList(List.tail(xs), n)
 
+private def emitMethodGo(recv: Expr, name: String, args: List[Expr], prefix: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, fid: Int): Slot =
+  if (isFmName(name)) emitFmRt(fmRt(name), recv, args, prefix, strs, defs, ens, ps, loc, fid) else if (name == "apply") emitApplyRecv(recv, args, prefix, strs, defs, ens, ps, loc, fid) else emitMethodKitOrUser(recv, name, args, prefix, strs, defs, ens, ps, loc, fid)
+
+private def emitMethodKitOrUser(recv: Expr, name: String, args: List[Expr], prefix: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, fid: Int): Slot =
+  emitMethodKitTy(recv, name, args, prefix, strs, defs, ens, ps, loc, fid, exprRetTyEns(recv, defs, ens, ps, loc))
+
+private def emitMethodKitTy(recv: Expr, name: String, args: List[Expr], prefix: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, fid: Int, ty: String): Slot =
+  if (ty == "" || ty == "Any") emitMethodKitFallback(recv, name, args, prefix, strs, defs, ens, ps, loc, fid) else if (!List.isEmpty(findDefMod(defs, Type.headNameStr(ty), name))) emitMethodKitFallback(recv, name, args, prefix, strs, defs, ens, ps, loc, fid) else emitMethodKitQ(recv, name, args, prefix, strs, defs, ens, ps, loc, fid, Str.concat(Check.kitNs(Type.parse(ty)), Str.concat(".", name)))
+
+private def emitMethodKitQ(recv: Expr, name: String, args: List[Expr], prefix: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, fid: Int, q: String): Slot =
+  if (Check.isKit(q, defs) && !(q == "IO.map")) emitCall(q, recv :: args, prefix, strs, defs, ens, ps, loc, fid) else emitMethodKitFallback(recv, name, args, prefix, strs, defs, ens, ps, loc, fid)
+
+private def emitMethodKitFallback(recv: Expr, name: String, args: List[Expr], prefix: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, fid: Int): Slot =
+  if (name == "map") emitIoMap(recv, args, prefix, strs, defs, ens, ps, loc, fid) else emitCtorCall(recv, name, args, prefix, strs, defs, ens, ps, loc, fid)
+
 def emitExprGo(e: Expr, prefix: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, fid: Int): Slot =
   e match {
     case Expr.EInt(n, _) => Slot("", Str.fromInt(n), false)
@@ -338,7 +353,7 @@ def emitExprGo(e: Expr, prefix: String, strs: Strs, defs: Ftab, ens: List[En], p
     case Expr.EBin(op, l, r, _) => emitBin(op, l, r, prefix, strs, defs, ens, ps, loc)
     case Expr.EUn(op, inner, _) => emitUn(op, inner, prefix, strs, defs, ens, ps, loc)
     case Expr.ENamed(_, inner) => emitExprFid(inner, prefix, strs, defs, ens, ps, loc, fid)
-    case Expr.EMethod(recv, name, args, _) => if (isFmName(name)) emitFmRt(fmRt(name), recv, args, prefix, strs, defs, ens, ps, loc, fid) else if (name == "apply") emitApplyRecv(recv, args, prefix, strs, defs, ens, ps, loc, fid) else if (name == "map") emitIoMap(recv, args, prefix, strs, defs, ens, ps, loc, fid) else emitCtorCall(recv, name, args, prefix, strs, defs, ens, ps, loc, fid)
+    case Expr.EMethod(recv, name, args, _) => emitMethodGo(recv, name, args, prefix, strs, defs, ens, ps, loc, fid)
     case Expr.ELam(p, ty, body) => if (ty == "") emitLam(p, body, prefix, strs, defs, ens, ps, loc) else emitLamTyped(p, ty, body, prefix, strs, defs, ens, ps, loc)
     case Expr.EIf(c, t, el, off) => emitIfFid(c, t, el, off, prefix, strs, defs, ens, ps, loc, fid)
     case Expr.EField(recv, name, _) => emitField(recv, name, prefix, strs, defs, ens, ps, loc)

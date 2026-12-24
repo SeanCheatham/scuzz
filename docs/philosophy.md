@@ -507,6 +507,9 @@ No `val`.
 No `var`.
 No statement blocks.
 `{ case ... }` is a lambda, not a block.
+Kit calls use prefix form (`List.map(xs, f)`, `Str.trim(s)`).
+Kit method syntax (`xs.map(f)`) is also accepted. Native code and the evaluator both lower it to the same prefix kit call when no user method overrides that name. `IO.map` keeps its IO lowering.
+`.flatMap`, `.handleErrorWith`, `.apply`, `.copy`, and `.require` keep their dedicated forms.
 
 Repair rewrites generated tool source into this dialect before check.
 The parser does not accept foreign spellings.
