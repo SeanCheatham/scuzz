@@ -2,7 +2,7 @@ record Candidate(id: String, dir: String, summary: String, source: String)
 
 record Saved(id: String, dir: String, summary: String, source: String)
 
-record Session(slot: Ref[List[Process]], stage: Signal[Int], candidateId: Signal[String], candidateDir: Signal[String], candidateSource: Signal[String], acceptedDir: Signal[String], acceptedSource: Signal[String], summary: Signal[String], diagnostic: Signal[String], child: Ref[Int], openStage: Signal[Int], epoch: Signal[Int], testMode: Signal[Int], saved: Signal[List[Saved]], savedCount: Signal[Int], selectedId: Signal[String], reviseMode: Signal[Int], provider: Signal[Int], apiKey: Kimi.Secret, context: Signal[String])
+record Session(slot: Ref[List[Process]], stage: Signal[Int], candidateId: Signal[String], candidateDir: Signal[String], candidateSource: Signal[String], acceptedDir: Signal[String], acceptedSource: Signal[String], summary: Signal[String], diagnostic: Signal[String], child: Ref[Int], openStage: Signal[Int], epoch: Signal[Int], testMode: Signal[Int], saved: Signal[List[Saved]], savedCount: Signal[Int], selectedId: Signal[String], reviseMode: Signal[Int], provider: Signal[Int], apiKey: Kimi.Secret, context: Signal[String], showSource: Signal[Int], sourceText: Signal[String])
 
 import Generate.Process
 
@@ -23,11 +23,13 @@ def make(slot: Ref[List[Process]], provider: Signal[Int], apiKey: Kimi.Secret, c
     selectedId = Signal.make("")
     reviseMode = Signal.make(0)
     child <- Ref.of(0)
+    showSource = Signal.make(0)
+    sourceText = Signal.make("")
     epoch = Signal.make(0)
     mode <- Sys.getenv("SCUZZ_TESTRT")
     _ = Signal.set(testMode, if (mode == "") 0 else 1)
     _ = Property.sometimes("workspaceTools")
-    session = Session(slot, stage, candidateId, candidateDir, candidateSource, acceptedDir, acceptedSource, summary, diagnostic, child, openStage, epoch, testMode, saved, savedCount, selectedId, reviseMode, provider, apiKey, context)
+    session = Session(slot, stage, candidateId, candidateDir, candidateSource, acceptedDir, acceptedSource, summary, diagnostic, child, openStage, epoch, testMode, saved, savedCount, selectedId, reviseMode, provider, apiKey, context, showSource, sourceText)
     _ <- if (mode != "") IO.pure(()) else restore(session)
   } yield session
 
@@ -174,6 +176,8 @@ def writeCatalog(xs: List[Saved]): IO[Unit] =
 
 def rememberSaved(session: Session, xs: List[Saved], tool: Saved): Unit =
   for {
+    _ = Signal.set(session.showSource, 0)
+    _ = Signal.set(session.sourceText, "")
     _ = Signal.set(session.saved, xs)
     _ = Signal.set(session.savedCount, List.len(xs))
     _ = Signal.set(session.selectedId, tool.id)
@@ -231,6 +235,8 @@ def restoreProof(): IO[Unit] =
 
 def publish(session: Session, candidate: Candidate): Unit =
   for {
+    _ = Signal.set(session.showSource, 0)
+    _ = Signal.set(session.sourceText, "")
     _ = Signal.set(session.candidateId, candidate.id)
     _ = Signal.set(session.candidateDir, candidate.dir)
     _ = Signal.set(session.candidateSource, candidate.source)
@@ -745,6 +751,23 @@ def closeControl(session: Session): View =
 def savedRow(session: Session, tool: Saved): View =
   View.outlinedButton(tool.summary, _ => selectSaved(session, tool))
 
+def openSourcePreview(session: Session): Unit =
+  for {
+    src = if (Signal.get(session.stage) == 2) Signal.get(session.candidateSource) else Signal.get(session.acceptedSource)
+    _ = Signal.set(session.sourceText, src)
+  } yield Signal.set(session.showSource, 1)
+
+def closeSourcePreview(session: Session): Unit =
+  for {
+    _ = Signal.set(session.sourceText, "")
+  } yield Signal.set(session.showSource, 0)
+
+def sourcePreviewBox(session: Session): View =
+  View.showWhen(session.showSource, 1, View.card(View.maxSize(0, 260, View.scroll(View.padding(12, View.bindText(session.sourceText))))))
+
+def sourceToggleRow(session: Session, canOpen: Signal[Int]): View =
+  View.wrap([View.showWhen(canOpen, 1, View.outlinedButton("View source", _ => openSourcePreview(session))), View.showWhen(session.showSource, 1, View.outlinedButton("Hide source", _ => closeSourcePreview(session)))])
+
 def pane(session: Session, draft: Signal[String]): View =
   for {
     ready = Signal.map(session.stage, n => if (n == 2) 1 else 0)
@@ -757,5 +780,5 @@ def pane(session: Session, draft: Signal[String]): View =
     hasDiagnostic = Signal.map(session.diagnostic, text => if (text == "") 0 else 1)
     state = Signal.map(session.stage, stageText)
     summaryTitle = Signal.map(session.summary, text => if (text == "") "" else "Model summary")
-  } yield View.scroll(View.padding(16, View.gap(12, View.column([View.row([View.icon(Icon.plus(), Theme.accent()), View.heading(2, View.text("Tools"))]), View.textColor(Theme.muted(), View.text("Describe a tool in the chat field, or discuss it in chat first. Create here with the provider from Settings. Scuzz checks and runs each candidate before Open.")), View.showWhen(hasSaved, 1, View.gap(8, View.each(session.saved, tool => savedRow(session, tool)))), View.wrap([View.showWhen(idle, 1, createControl(session, draft, false)), View.showWhen(accepted, 1, View.showWhen(idle, 1, createControl(session, draft, true))), View.showWhen(ready, 1, View.button("Accept", _ => accept(session))), View.showWhen(ready, 1, rejectControl(session)), View.showWhen(canOpen, 1, openControl(session)), View.showWhen(opened, 1, closeControl(session)), View.showWhen(selectedStage(session), 1, deleteControl(session)), View.showWhen(busyStage(session), 1, cancelControl(session))]), View.card(View.padding(16, View.gap(8, View.column([View.bindText(state), View.showWhen(hasSummary, 1, View.column([View.textColor(Theme.muted(), View.bindText(summaryTitle)), View.bindText(session.summary)])), View.showWhen(hasDiagnostic, 1, View.bindText(session.diagnostic))]))))]))))
+  } yield View.scroll(View.padding(16, View.gap(12, View.column([View.row([View.icon(Icon.plus(), Theme.accent()), View.heading(2, View.text("Tools"))]), View.textColor(Theme.muted(), View.text("Describe a tool in the chat field, or discuss it in chat first. Create here with the provider from Settings. Scuzz checks and runs each candidate before Open.")), View.showWhen(hasSaved, 1, View.gap(8, View.each(session.saved, tool => savedRow(session, tool)))), View.wrap([View.showWhen(idle, 1, createControl(session, draft, false)), View.showWhen(accepted, 1, View.showWhen(idle, 1, createControl(session, draft, true))), View.showWhen(ready, 1, View.button("Accept", _ => accept(session))), View.showWhen(ready, 1, rejectControl(session)), View.showWhen(canOpen, 1, openControl(session)), View.showWhen(opened, 1, closeControl(session)), View.showWhen(selectedStage(session), 1, deleteControl(session)), View.showWhen(busyStage(session), 1, cancelControl(session))]), View.card(View.padding(16, View.gap(8, View.column([View.bindText(state), View.showWhen(hasSummary, 1, View.column([View.textColor(Theme.muted(), View.bindText(summaryTitle)), View.bindText(session.summary)])), View.showWhen(hasDiagnostic, 1, View.bindText(session.diagnostic)), sourceToggleRow(session, canOpen), sourcePreviewBox(session)]))))]))))
 

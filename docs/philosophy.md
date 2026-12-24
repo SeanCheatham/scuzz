@@ -65,6 +65,8 @@ The user creates a single-file UI tool from the chat field with the selected pro
 Scuzz repairs and checks the generated source.
 A finite Headless run must paint the candidate before Open becomes available.
 The user can open, accept, reject, or revise the candidate.
+The user can show or hide the candidate or selected tool source in the Tools pane.
+Hidden source clears the preview text from session signals.
 A revision starts from the selected accepted source.
 A failed revision preserves the saved tools.
 A live session restores every accepted tool and its Store data.

@@ -77,6 +77,9 @@ A second live suite ran three harder jobs: live search filtering, Float expense 
 Baseline before the zero-argument call check passed 2 of 3 because bare `sampleNames` crashed a Headless run.
 After the checker lock and prompt rule all three passed in about 68 seconds total.
 This finite result still does not prove broad reliability.
+Source preview is also verified.
+Corpus claims check candidate and accepted source view and hide steps and pass in fuzz.
+A live Headless session on a saved tool also showed and cleared its source on toggle.
 The OS application runs on a host.
 It is not a machine bootloader.
 
