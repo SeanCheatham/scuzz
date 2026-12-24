@@ -1093,7 +1093,7 @@ def _esc1(s: String, i: Int, b: Builder): String =
   if (i >= Str.len(s)) Builder.result(b) else _esc2(s, i, b, Str.charAt(s, i))
 
 def _esc2(s: String, i: Int, b: Builder, c: Int): String =
-  _esc1(s, i + 1, Builder.append(b, if (c == 10) "\\n" else if (c == 9) "\\t" else if (c == 34) "\\\"" else if (c == 92) "\\\\" else Str.slice(s, i, i + 1)))
+  _esc1(s, i + 1, Builder.append(b, if (c == 10) "\\n" else if (c == 13) "\\r" else if (c == 9) "\\t" else if (c == 34) "\\\"" else if (c == 92) "\\\\" else Str.slice(s, i, i + 1)))
 
 def _hasChar(s: String, i: Int, c: Int): Bool =
   if (i >= Str.len(s)) false else if (Str.charAt(s, i) == c) true else _hasChar(s, i + 1, c)
@@ -1114,7 +1114,7 @@ def quotedTripleEnd(s: String, i: Int): Int =
   if (i >= Str.len(s)) Str.len(s) else if (at3(s, i, 34, 34, 34)) i + 3 else quotedTripleEnd(s, i + 1)
 
 def quote(s: String): String =
-  if (_hasChar(s, 0, 10) && !_hasChar(s, 0, 34)) Str.concat("\"\"\"", Str.concat(s, "\"\"\"")) else Str.concat("\"", Str.concat(_esc1(s, 0, Builder.empty()), "\""))
+  if (_hasChar(s, 0, 10) && !_hasChar(s, 0, 34) && !_hasChar(s, 0, 13)) Str.concat("\"\"\"", Str.concat(s, "\"\"\"")) else Str.concat("\"", Str.concat(_esc1(s, 0, Builder.empty()), "\""))
 
 def pretty0(e: Expr): String =
   prettyExpr(e, 0)

@@ -183,6 +183,7 @@ def _escStr(src: String, i: Int): String =
     case 110 => """
 """
     case 116 => "\t"
+    case 114 => Hex.decode("0d")
     case 92 => "\\"
     case 34 => "\""
     case 36 => "$"
