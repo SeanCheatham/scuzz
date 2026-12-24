@@ -1061,13 +1061,13 @@ def inferBinJoin(op: String, lo: Out, ro: Out, span: (String, Int), ens: List[En
   inferBin4(op, lo, ro, span, ens, andBinds(lo, ro))
 
 def inferBin4(op: String, lo: Out, ro: Out, span: (String, Int), ens: List[En], base: Out): Out =
-  if (hasErr(base)) base else if (isArith(op)) inferArith(lo, ro, span, ens, base) else if (isEq(op)) inferEq(lo, ro, span, ens, base) else if (isOrd(op)) inferOrd(lo, ro, span, ens, base) else if (isLogic(op)) inferLogic(lo, ro, span, ens, base) else if (isBit(op)) inferBit(tyStr(lo), tyStr(ro), span, base) else if (op == "::") ret(base, Str.concat("List[", Str.concat(tyStr(lo), "]"))) else ret(base, tyStr(lo))
+  if (hasErr(base)) base else if (isArith(op)) inferArith(op, lo, ro, span, ens, base) else if (isEq(op)) inferEq(lo, ro, span, ens, base) else if (isOrd(op)) inferOrd(lo, ro, span, ens, base) else if (isLogic(op)) inferLogic(lo, ro, span, ens, base) else if (isBit(op)) inferBit(tyStr(lo), tyStr(ro), span, base) else if (op == "::") ret(base, Str.concat("List[", Str.concat(tyStr(lo), "]"))) else ret(base, tyStr(lo))
 
 def numConcrete(lo: Out, ro: Out): Ty =
   if (Type.isFloat(lo.ty) || Type.isFloat(ro.ty)) Type.tFloat() else Type.tInt()
 
-def inferArith(lo: Out, ro: Out, span: (String, Int), ens: List[En], base: Out): Out =
-  if (numTy(tyStr(lo), ens) && numTy(tyStr(ro), ens)) ret(bindOrigin(bindOrigin(base, lo.origin, lo.ty, numConcrete(lo, ro), ens, span), ro.origin, ro.ty, numConcrete(lo, ro), ens, span), Type.show(numConcrete(lo, ro))) else bad(Str.concat("arithmetic needs Int or Float, got ", Str.concat(tyStr(lo), Str.concat(" and ", tyStr(ro)))), span)
+def inferArith(op: String, lo: Out, ro: Out, span: (String, Int), ens: List[En], base: Out): Out =
+  if (numTy(tyStr(lo), ens) && numTy(tyStr(ro), ens)) ret(bindOrigin(bindOrigin(base, lo.origin, lo.ty, numConcrete(lo, ro), ens, span), ro.origin, ro.ty, numConcrete(lo, ro), ens, span), Type.show(numConcrete(lo, ro))) else if (op == "+" && tyStr(lo) == "String" && tyStr(ro) == "String") bad("strings do not support +; use Str.concat(a, b) or string interpolation", span) else bad(Str.concat("arithmetic needs Int or Float, got ", Str.concat(tyStr(lo), Str.concat(" and ", tyStr(ro)))), span)
 
 def numTy(t: String, ens: List[En]): Bool =
   t == "Int" || t == "Float" || isLooseEn(t, ens)

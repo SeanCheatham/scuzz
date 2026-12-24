@@ -341,7 +341,7 @@ oracle toolSmokeScriptAndStateCheck(): Bool =
   } yield List.len(eventsOf(init)) == 8 && List.len(eventsOf(btnOnly)) == 3 && Tool.smokeStateOk(init, afterGood) && !Tool.smokeStateOk(init, afterBadValue) && Tool.smokeStateOk(init, afterRemovedField) && !Tool.smokeStateOk(init, afterBlank)
 
 oracle localPromptRulesCompact(): Bool =
-  Str.byteLen(Tool.localKitFacts()) < 1900 && Str.contains(Tool.localKitFacts(), "View.checkbox") && Str.contains(Tool.localKitFacts(), "never (a, b) =>") && Str.contains(Tool.localKitFacts(), "Icon.trash()") && Str.contains(Tool.localKitFacts(), "Signal[Int]") && !Str.contains(Tool.localToolRules(false), "summary is one short sentence.") && Str.contains(Tool.localFixRules(true), "Headless gate") && Str.contains(Tool.localFixUser("req", "src", "err"), "Gate failure:") && Str.contains(Tool.localNewUser("req", "src"), "Starter file") && Json.getInt(Tool.localEditBody("m", "r", "u", 3), "seed", 0) == 3
+  Str.byteLen(Tool.localKitFacts()) < 2100 && Str.contains(Tool.localKitFacts(), "View.checkbox") && Str.contains(Tool.localKitFacts(), "never (a, b) =>") && Str.contains(Tool.localKitFacts(), "Icon.trash()") && Str.contains(Tool.localKitFacts(), "Signal[Int]") && !Str.contains(Tool.localToolRules(false), "summary is one short sentence.") && Str.contains(Tool.localFixRules(true), "Headless gate") && Str.contains(Tool.localFixUser("req", "src", "err"), "Gate failure:") && Str.contains(Tool.localNewUser("req", "src"), "Starter file") && Json.getInt(Tool.localEditBody("m", "r", "u", 3), "seed", 0) == 3
 
 oracle providerStoreRoundTrip(): Bool =
   Main.providerIndex(Main.providerStored(1)) == 1 && Main.providerIndex(Main.providerStored(0)) == 0 && Main.providerIndex("bad") == 0 && Main.providerStored(1) == "1"

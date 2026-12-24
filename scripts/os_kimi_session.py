@@ -161,7 +161,7 @@ class SessionRunner:
                 pass
 
 
-def run_persistence_check(root: Path, cli: Path, tool_dir: Path):
+def make_headless_runner(root: Path, cli: Path, tool_dir: Path):
     if not tool_dir.is_absolute():
         tool_dir = root / tool_dir
     env = {k: v for k, v in os.environ.items() if not k.startswith("SCUZZ_UI_")}
@@ -184,8 +184,56 @@ def run_persistence_check(root: Path, cli: Path, tool_dir: Path):
             timeout=120,
         )
         if r.returncode != 0:
-            raise RuntimeError(f"Headless persistence run failed: {r.stderr[-400:]}")
+            raise RuntimeError(f"Headless check run failed: {r.stderr[-400:]}")
         return json.loads(dump_p.read_text())
+
+    return run_ops, tool_dir
+
+
+def run_input_check(root: Path, cli: Path, tool_dir: Path, spec: str):
+    if "=" not in spec:
+        raise ValueError("--input-check expects VALUE=EXPECT")
+    value, expect = spec.split("=", 1)
+    run_ops, tdir = make_headless_runner(root, cli, tool_dir)
+    store_p = tdir / ".scuzz/store.json"
+    had_store = store_p.exists()
+    prior_store = store_p.read_bytes() if had_store else None
+    try:
+        init = run_ops([{"op": "pump", "k": 2}], "input-init")
+        fields = init.get("fields", [])
+        taps = init.get("taps", [])
+        if not fields or not taps:
+            raise RuntimeError(f"--input-check needs a text field and button: fields={len(fields)} taps={len(taps)}")
+        skip = ("reset", "clear", "close")
+        btn = next((t["i"] for t in taps if not any(s in t.get("label", "").lower() for s in skip)), taps[0]["i"])
+        fi = fields[0]["i"]
+        after = run_ops([
+            {"op": "select", "i": fi, "start": 0, "end": 99},
+            {"op": "type", "i": fi, "value": value},
+            {"op": "tap", "i": btn},
+            {"op": "pump", "k": 3},
+        ], "input-after")
+        labels: list[str] = []
+        def walk(ns):
+            for n in ns:
+                if n.get("label"):
+                    labels.append(str(n["label"]))
+                walk(n.get("children", []))
+        walk(after.get("a11y", []))
+        joined = "\n".join(labels)
+        print(f"input check value={value!r} expect={expect!r} labels={labels}", flush=True)
+        assert expect in joined, f"{expect!r} not found in labels after input: {labels}"
+        print("INPUT_CHECK_OK", flush=True)
+    finally:
+        if had_store and prior_store is not None:
+            store_p.parent.mkdir(parents=True, exist_ok=True)
+            store_p.write_bytes(prior_store)
+        elif store_p.exists():
+            store_p.unlink()
+
+
+def run_persistence_check(root: Path, cli: Path, tool_dir: Path):
+    run_ops, _ = make_headless_runner(root, cli, tool_dir)
 
     def text_labels(d: dict) -> list[str]:
         out: list[str] = []
@@ -231,6 +279,7 @@ def main() -> int:
     ap.add_argument("--wish", default=WISH, help="user wish sent to chat before Use for tool")
     ap.add_argument("--persist-check", action="store_true", help="check Headless labels survive a fresh process after taps")
     ap.add_argument("--provider", choices=["kimi", "local"], default="kimi", help="chat and tool provider (default: kimi)")
+    ap.add_argument("--input-check", default="", help="VALUE=EXPECT: type VALUE into first field, tap primary button on Headless, expect EXPECT in labels")
     args = ap.parse_args()
 
     root = Path(__file__).resolve().parent.parent
@@ -322,6 +371,9 @@ def main() -> int:
 
         if args.persist_check:
             run_persistence_check(root, cli, Path(runner.sig("acceptedDir")))
+
+        if args.input_check:
+            run_input_check(root, cli, Path(runner.sig("acceptedDir")), args.input_check)
 
         runner.stop()
         runner.start()

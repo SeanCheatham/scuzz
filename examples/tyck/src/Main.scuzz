@@ -381,7 +381,10 @@ def rejects(src: String, msg: String): Bool =
   Str.contains(Check.check(src), msg)
 
 def tyckFail(): Bool =
-  tyckDiff(srcFailOk(), wantFailOk()) && rejects(srcFailMis(), "@main body must be IO[Unit]") && tyckOra() && ioTypeArgs()
+  tyckDiff(srcFailOk(), wantFailOk()) && rejects(srcFailMis(), "@main body must be IO[Unit]") && tyckOra() && ioTypeArgs() && stringPlusTypes()
+
+def stringPlusTypes(): Bool =
+  rejects("def join(a: String, b: String): String = a + b", "strings do not support +; use Str.concat(a, b) or string interpolation") && rejects("def mix(a: Int, b: String): String = a + b", "arithmetic needs Int or Float, got Int and String") && Check.check("def ok(a: String, b: String): String = Str.concat(a, b)") == "[]"
 
 def tyckOra(): Bool =
   rejects("oracle hidden(): Int = 1", "oracle hidden must return Bool") && Check.check("oracle hidden(): Bool = true") == "[]" && rejects("private oracle hidden(): Bool = true", "unexpected token")
