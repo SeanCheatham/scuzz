@@ -205,5 +205,5 @@ def chat(): IO[Unit] =
   for {
     proof <- Sys.getenv("SCUZZ_OS_TOOL_PROOF")
     kimiProof <- Sys.getenv("SCUZZ_OS_KIMI_PROOF")
-    _ <- if (proof != "") Tool.liveProof() else if (kimiProof == "chat") Kimi.liveChatProof() else if (kimiProof == "tool") Tool.liveKimiProof() else if (kimiProof == "suite") Tool.liveKimiSuite() else if (kimiProof == "suite2") Tool.liveKimiSuite2() else if (kimiProof == "sweep") Tool.liveKimiSweep() else if (kimiProof == "revise") Tool.liveKimiReviseSuite() else chat()
+    _ <- if (proof != "") Tool.liveProof() else if (kimiProof == "chat") Kimi.liveChatProof() else if (kimiProof == "tool") Tool.liveKimiProof() else if (kimiProof == "suite") Tool.liveKimiSuite() else if (kimiProof == "suite2") Tool.liveKimiSuite2() else if (kimiProof == "sweep") Tool.liveKimiSweep() else if (kimiProof == "revise") Tool.liveKimiReviseSuite() else if (kimiProof == "behavior") Tool.liveKimiBehaviorProof() else chat()
   } yield ()

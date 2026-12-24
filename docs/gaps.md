@@ -98,6 +98,10 @@ Kimi revision also passed a bounded suite on fixed checked base sources.
 The four revisions were adding Reset to a counter, adding Store persistence to a counter, adding a second search text field, and adding Clear all.
 Each revision had to pass all gates and increase a feature marker count over its base source.
 All four passed in about 52 seconds total (6.3 to 23.7 s per job).
+Kimi-revised counters also passed driven behavior checks on Headless.
+Two `+1` taps produced visible count label 2 and a Reset tap produced 0 in structural dumps.
+A Store-persisted counter showed label 3 after three taps and also showed label 3 in a fresh process with no taps.
+These finite checks cover two counter revisions only.
 The OS application runs on a host.
 It is not a machine bootloader.
 

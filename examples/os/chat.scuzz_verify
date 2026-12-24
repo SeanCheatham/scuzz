@@ -343,6 +343,11 @@ oracle toolCounterBaseChecks(): Bool =
 oracle toolRevisionAddsMarker(): Bool =
   Tool.revisionAddsMarker("a textField textField", "a textField", "textField") && !Tool.revisionAddsMarker("a textField", "a textField", "textField")
 
+oracle toolDumpButtonAndLabels(): Bool =
+  for {
+    raw = "{\"taps\":[{\"i\":3,\"label\":\"+1\"},{\"i\":5,\"label\":\"Reset\"}],\"a11y\":[{\"role\":\"text\",\"label\":\"Count: 2\"}]}"
+  } yield Tool.findButtonIndex(raw, "Reset") == 5 && Tool.findButtonIndex(raw, "missing") == 0 - 1 && Tool.hasNumericLabel(Tool.dumpLabels(raw), "2") && !Tool.hasNumericLabel(Tool.dumpLabels(raw), "3") && Tool.counterPlusOk(raw) && !Tool.counterResetOk(raw)
+
 oracle toolStarterChecks(): Bool =
   Tool.sourceOk(Tool.starter())
 

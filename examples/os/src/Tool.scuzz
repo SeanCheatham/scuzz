@@ -480,6 +480,112 @@ def liveKimiReviseSuite(): IO[Unit] =
     _ <- IO.println(Str.concat("revise-suite passes=", Str.concat(Str.fromInt(countRevisePasses(lines)), "/4")))
   } yield ()
 
+private def fieldList(j: Json, key: String): List[Json] =
+  Json.arr(firstJson(Json.get(j, key), Json.Arr([]: List[Json])))
+
+def findButtonIndex(dumpRaw: String, label: String): Int =
+  findButtonIndexParsed(Json.parse(dumpRaw), label)
+
+private def findButtonIndexParsed(r: Result[String, Json], label: String): Int =
+  r match {
+    case Result.Err(_) => 0 - 1
+    case Result.Ok(j) => findBtnIn(fieldList(j, "taps"), label, 0)
+  }
+
+private def findBtnIn(xs: List[Json], label: String, pos: Int): Int =
+  if (List.isEmpty(xs)) 0 - 1 else if (Json.getStr(List.at(xs, 0), "label", "") == label) Json.getInt(List.at(xs, 0), "i", pos) else findBtnIn(List.tail(xs), label, pos + 1)
+
+private def labelsFromJson(j: Json): List[String] =
+  for {
+    own = Json.getStr(j, "label", "")
+    kids = labelsFromList(fieldList(j, "children"))
+  } yield if (own == "") kids else own :: kids
+
+private def labelsFromList(xs: List[Json]): List[String] =
+  if (List.isEmpty(xs)) [] else List.concat(labelsFromJson(List.at(xs, 0)), labelsFromList(List.tail(xs)))
+
+def dumpLabels(dumpRaw: String): List[String] =
+  dumpLabelsParsed(Json.parse(dumpRaw))
+
+private def dumpLabelsParsed(r: Result[String, Json]): List[String] =
+  r match {
+    case Result.Err(_) => []
+    case Result.Ok(j) => labelsFromList(fieldList(j, "a11y"))
+  }
+
+def hasNumericLabel(labels: List[String], num: String): Bool =
+  List.exists(labels, l => l == num || Str.endsWith(Str.trim(l), Str.concat(" ", num)))
+
+private def opsWithTaps(indices: List[Int]): String =
+  jsonTextLocal(Json.Obj([("v", Json.Int(1)), ("kind", Json.Str("inject")), ("events", Json.Arr(tapEvents(indices)))]))
+
+private def tapEvents(indices: List[Int]): List[Json] =
+  if (List.isEmpty(indices)) [Json.Obj([("op", Json.Str("pump")), ("k", Json.Int(3))])] else tapEvent(List.at(indices, 0)) :: tapEvents(List.tail(indices))
+
+private def tapEvent(i: Int): Json =
+  Json.Obj([("op", Json.Str("tap")), ("i", Json.Int(i))])
+
+private def jsonTextLocal(j: Json): String =
+  Json.stringify(j) match {
+    case Result.Ok(text) => text
+    case Result.Err(_) => "{\"v\":1,\"kind\":\"inject\",\"events\":[]}"
+  }
+
+private def runHeadlessDump(exe: String, home: String, dir: String, opsRel: String, dumpRel: String): IO[String] =
+  for {
+    cmd = Str.concat(" run --target headless --exec ", Str.concat(quote(opsRel), Str.concat(" --dump ", Str.concat(quote(dumpRel), " ."))))
+    r <- IO.timeout(120000, Sys.exec(toolCmd(home, dir, exe, cmd)))
+    _ <- if (r._1 == 0) IO.pure(()) else IO.fail(commandError("behavior headless run failed", r))
+    raw <- Fs.read(Fs.join(dir, dumpRel))
+  } yield raw
+
+private def writeOpsAndRun(exe: String, home: String, dir: String, name: String, indices: List[Int]): IO[String] =
+  for {
+    _ <- Fs.write(Fs.join(dir, Str.concat("build/", name)), opsWithTaps(indices))
+    raw <- runHeadlessDump(exe, home, dir, Str.concat("build/", name), Str.concat("build/", Str.concat(name, ".dump.json")))
+  } yield raw
+
+private def runFreshDump(exe: String, home: String, dir: String, name: String): IO[String] =
+  runHeadlessDump(exe, home, dir, "", Str.concat("build/", name))
+
+def counterPlusOk(dumpAfterPlus: String): Bool =
+  hasNumericLabel(dumpLabels(dumpAfterPlus), "2")
+
+def counterResetOk(dumpAfterReset: String): Bool =
+  hasNumericLabel(dumpLabels(dumpAfterReset), "0")
+
+def liveKimiBehaviorProof(): IO[Unit] =
+  for {
+    slot <- Generate.chatSlot()
+    provider = Signal.make(1)
+    context = Signal.make("")
+    session <- make(slot, provider, Kimi.secret(), context)
+    base = counterBase()
+    c1 <- generateKimi(session, "Add a Reset button next to the +1 button that sets the count signal back to 0. Keep the +1 button labeled +1 and labeled Reset exactly.", base, true)
+    exe <- cli()
+    home <- crateHome()
+    initRaw <- runFreshDump(exe, home, c1.dir, "beh-init.json")
+    plusIdx = findButtonIndex(initRaw, "+1")
+    resetIdx = findButtonIndex(initRaw, "Reset")
+    _ <- if (plusIdx < 0 || resetIdx < 0) IO.fail("generated counter missed +1 or Reset button") else IO.pure(())
+    plusDump <- writeOpsAndRun(exe, home, c1.dir, "beh-plus.json", [plusIdx, plusIdx])
+    _ <- if (counterPlusOk(plusDump)) IO.pure(()) else IO.fail("two +1 taps did not show 2 in Headless labels")
+    resetDump <- writeOpsAndRun(exe, home, c1.dir, "beh-reset.json", [plusIdx, resetIdx])
+    _ <- if (counterResetOk(resetDump)) IO.pure(()) else IO.fail("Reset tap after +1 did not show 0 in Headless labels")
+    _ <- removeDir(c1.dir)
+    _ <- IO.println("behavior counter reset ok")
+    c2 <- generateKimi(session, "Persist the count with Store: load it on startup with Store.get before creating the signal and save it with Store.set inside the increment handler. Keep button labeled +1.", base, true)
+    init2 <- runFreshDump(exe, home, c2.dir, "beh2-init.json")
+    plus2 = findButtonIndex(init2, "+1")
+    _ <- if (plus2 < 0) IO.fail("persist counter missed +1 button") else IO.pure(())
+    after3 <- writeOpsAndRun(exe, home, c2.dir, "beh3.json", [plus2, plus2, plus2])
+    reloaded <- runFreshDump(exe, home, c2.dir, "beh-reload.json")
+    _ <- if (hasNumericLabel(dumpLabels(after3), "3") && hasNumericLabel(dumpLabels(reloaded), "3")) IO.pure(()) else IO.fail("persisted counter did not reload 3 on fresh Headless start")
+    _ <- removeDir(c2.dir)
+    _ <- IO.println("behavior store persistence ok")
+    _ <- IO.println("behavior proof ok")
+  } yield ()
+
 def fakeId(session: Session, revise: Bool): String =
   if (revise) Str.concat(Signal.get(session.selectedId), "-rev") else if (Signal.get(session.savedCount) == 0) "canned" else Str.concat("canned-", Str.fromInt(Signal.get(session.savedCount) + 1))
 
