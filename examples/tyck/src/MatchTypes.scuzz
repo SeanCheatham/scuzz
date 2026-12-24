@@ -1,0 +1,2 @@
+record Edit(summary: String, source: String)
+

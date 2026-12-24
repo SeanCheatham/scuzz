@@ -4137,11 +4137,11 @@ def patTag2(dot: Int, pat: String, ens: List[En]): Int =
 def emitMatch(s: Expr, arms: List[Arm], moff: Int, prefix: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, fid: Int): Slot =
   s match {
     case Expr.EVar(n, _) => emitMatchV(n, arms, moff, prefix, strs, defs, ens, ps, loc, fid)
-    case _ => emitMatch1(emitExprFid(s, Str.concat(prefix, "_sc"), strs, defs, ens, ps, loc, fid), qualifyMatchArms(arms, exprRetTyEns(s, defs, ens, ps, loc), ens), moff, prefix, strs, defs, Check.specializeEnums(ens, exprRetTyEns(s, defs, ens, ps, loc)), ps, loc, matchSlots(exprRetTyEns(s, defs, ens, ps, loc)), isI64Ty(exprRetTyEns(s, defs, ens, ps, loc)) || exprIsI64(s, ps, defs), fid + fmCount(s))
+    case _ => emitMatch1(emitExprFid(s, Str.concat(prefix, "_sc"), strs, defs, ens, ps, loc, fid), qualifyMatchArms(arms, exprRetTyEns(s, defs, ens, ps, loc), ens), moff, prefix, strs, defs, Check.specializeEnums(ens, exprRetTyEns(s, defs, ens, ps, loc)), ps, loc, matchSlots(exprRetTyEns(s, defs, ens, ps, loc)), isI64Ty(exprRetTyEns(s, defs, ens, ps, loc)) || exprIsI64(s, ps, defs), fid + fmCount(s), ens)
   }
 
 def emitMatchV(n: String, arms: List[Arm], moff: Int, prefix: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, fid: Int): Slot =
-  emitMatch1(emitExpr(Expr.EVar(n, 0), Str.concat(prefix, "_sc"), strs, defs, ens, ps, loc), qualifyMatchArms(arms, paramTy(ps, n), ens), moff, prefix, strs, defs, Check.specializeEnums(ens, paramTy(ps, n)), ps, loc, matchSlots(paramTy(ps, n)), paramIsI64(ps, n), fid)
+  emitMatch1(emitExpr(Expr.EVar(n, 0), Str.concat(prefix, "_sc"), strs, defs, ens, ps, loc), qualifyMatchArms(arms, paramTy(ps, n), ens), moff, prefix, strs, defs, Check.specializeEnums(ens, paramTy(ps, n)), ps, loc, matchSlots(paramTy(ps, n)), paramIsI64(ps, n), fid, ens)
 
 def qualifyMatchArms(arms: List[Arm], ty: String, ens: List[En]): List[Arm] =
   if (List.isEmpty(arms)) arms else qualifyMatchArm(List.at(arms, 0), ty, ens) :: qualifyMatchArms(List.tail(arms), ty, ens)
@@ -4195,9 +4195,9 @@ def slotInt(tys: List[String], k: Int): Bool =
 def oneArm(arms: List[Arm]): Bool =
   !List.isEmpty(arms) && List.isEmpty(List.tail(arms))
 
-def emitMatch1(se: Slot, arms: List[Arm], moff: Int, prefix: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, tys: List[String], asI64: Bool, fid: Int): Slot =
+def emitMatch1(se: Slot, arms: List[Arm], moff: Int, prefix: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, tys: List[String], asI64: Bool, fid: Int, baseEns: List[En]): Slot =
   se match {
-    case Slot(sc, sv, owned) => emitMatchRelease(emitMatchOksFirst(sc, emitOks(arms, moff, prefix, strs, defs, ens, ps, loc, 0, tys, sv, asI64, fid, !owned && oneArm(arms)), arms, prefix, sv, ens, strs, tys, moff), sv, owned)
+    case Slot(sc, sv, owned) => emitMatchRelease(emitMatchOksFirst(sc, emitOks(arms, moff, prefix, strs, defs, ens, ps, loc, 0, tys, sv, asI64, fid, !owned && oneArm(arms), baseEns), arms, prefix, sv, ens, strs, tys, moff), sv, owned)
   }
 
 def emitMatchRelease(result: Slot, value: String, owned: Bool): Slot =
@@ -4634,33 +4634,33 @@ def hasComma(s: String): Bool =
 def emitPayload2(prefix: String, i: Int, scrut: String, isInt: Bool): String =
   join(line(Str.concat(tmp(fpre(prefix, i), "pl"), Str.concat("call ptr @sz_adt_payload(ptr ", Str.concat(scrut, ")")))), if (isInt) line(Str.concat(tmp(fpre(prefix, i), "b0"), Str.concat("call i64 @sz_unbox_i64(ptr ", Str.concat(pct(fpre(prefix, i), "pl"), ")")))) else "")
 
-def emitOks(arms: List[Arm], moff: Int, prefix: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, i: Int, tys: List[String], sv: String, asI64: Bool, fid: Int, borrow: Bool): (String, List[String], Bool, Bool) =
-  if (List.isEmpty(arms)) ("", noStr(), false, false) else emitOks0(List.at(arms, 0), List.tail(arms), moff, prefix, strs, defs, ens, ps, loc, i, tys, sv, asI64, fid, borrow)
+def emitOks(arms: List[Arm], moff: Int, prefix: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, i: Int, tys: List[String], sv: String, asI64: Bool, fid: Int, borrow: Bool, baseEns: List[En]): (String, List[String], Bool, Bool) =
+  if (List.isEmpty(arms)) ("", noStr(), false, false) else emitOks0(List.at(arms, 0), List.tail(arms), moff, prefix, strs, defs, ens, ps, loc, i, tys, sv, asI64, fid, borrow, baseEns)
 
-def emitOks0(arm: Arm, rest: List[Arm], moff: Int, prefix: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, i: Int, tys: List[String], sv: String, asI64: Bool, fid: Int, borrow: Bool): (String, List[String], Bool, Bool) =
+def emitOks0(arm: Arm, rest: List[Arm], moff: Int, prefix: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, i: Int, tys: List[String], sv: String, asI64: Bool, fid: Int, borrow: Bool, baseEns: List[En]): (String, List[String], Bool, Bool) =
   arm match {
-    case Arm(pat, g, body) => emitOks1g(g, pat, covSlot(body, moff, Str.fromInt(i), emitOkSlotPat(pat, body, prefix, strs, defs, ens, ps, loc, i, tys, sv, asI64, fid, borrow), loc, strs, Str.concat(prefix, Str.concat("_cv", Str.fromInt(i)))), rest, moff, prefix, strs, defs, ens, ps, loc, i, tys, sv, List.isEmpty(rest), asI64, fid + fmCount(body), borrow)
+    case Arm(pat, g, body) => emitOks1g(g, pat, covSlot(body, moff, Str.fromInt(i), emitOkSlotPat(pat, body, prefix, strs, defs, ens, ps, loc, i, tys, sv, asI64, fid, borrow, baseEns), loc, strs, Str.concat(prefix, Str.concat("_cv", Str.fromInt(i)))), rest, moff, prefix, strs, defs, ens, ps, loc, i, tys, sv, List.isEmpty(rest), asI64, fid + fmCount(body), borrow, baseEns)
   }
 
-def emitOkSlotPat(pat: String, body: Expr, prefix: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, i: Int, tys: List[String], sv: String, asI64: Bool, fid: Int, borrow: Bool): Slot =
-  if (pat == "()") emitOkPatternBody(body, Str.concat(prefix, Str.concat("_a0_", Str.fromInt(i))), strs, defs, ens, ps, loc, fid, borrow) else if (isAsPat(pat)) emitOkSlotPat(stripAs(pat), rewriteBind(body, asName(pat), ssaName(sv)), prefix, strs, defs, ens, ps, loc, i, tys, sv, asI64, fid, borrow) else if (isVarPat(pat, ens)) emitOkVar(pat, body, prefix, strs, defs, ens, ps, loc, i, sv, asI64, fid) else emitOkSlotPat2(pat, body, prefix, strs, defs, ens, ps, loc, i, tys, fid, borrow)
+def emitOkSlotPat(pat: String, body: Expr, prefix: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, i: Int, tys: List[String], sv: String, asI64: Bool, fid: Int, borrow: Bool, baseEns: List[En]): Slot =
+  if (pat == "()") emitOkPatternBody(body, Str.concat(prefix, Str.concat("_a0_", Str.fromInt(i))), strs, defs, ens, ps, loc, fid, borrow, baseEns) else if (isAsPat(pat)) emitOkSlotPat(stripAs(pat), rewriteBind(body, asName(pat), ssaName(sv)), prefix, strs, defs, ens, ps, loc, i, tys, sv, asI64, fid, borrow, baseEns) else if (isVarPat(pat, ens)) emitOkVar(pat, body, prefix, strs, defs, ens, ps, loc, i, sv, asI64, fid, baseEns) else emitOkSlotPat2(pat, body, prefix, strs, defs, ens, ps, loc, i, tys, fid, borrow, baseEns)
 
 def isVarPat(pat: String, ens: List[En]): Bool =
   isSimpleBind(pat) && !isOrPat(pat) && !isTuplePat(pat) && dotAt(pat, 0) < 0 && pat != "_" && pat != "[]" && enOfCase(ens, patCore(pat)) == "" && !isIntPat(pat) && !isBoolPat(pat) && !isStrPat(pat)
 
-def emitOkVar(pat: String, body: Expr, prefix: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, i: Int, sv: String, asI64: Bool, fid: Int): Slot =
-  emitOkVarBps(bindStem(prefix, i, asI64), rewriteBind(body, pat, bindStem(prefix, i, asI64)), prefix, strs, defs, ens, Param(bindStem(prefix, i, asI64), if (asI64) "Int" else "", "", "") :: dropParam(ps, pat), loc, i, sv, asI64, fid)
+def emitOkVar(pat: String, body: Expr, prefix: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, i: Int, sv: String, asI64: Bool, fid: Int, baseEns: List[En]): Slot =
+  emitOkVarBps(bindStem(prefix, i, asI64), rewriteBind(body, pat, bindStem(prefix, i, asI64)), prefix, strs, defs, ens, Param(bindStem(prefix, i, asI64), if (asI64) "Int" else "", "", "") :: dropParam(ps, pat), loc, i, sv, asI64, fid, baseEns)
 
-def emitOkVarBps(pat: String, body: Expr, prefix: String, strs: Strs, defs: Ftab, ens: List[En], bps: List[Param], loc: String, i: Int, sv: String, asI64: Bool, fid: Int): Slot =
-  emitOkVar2(bindAliasTy(pat, sv, asI64), emitOkOwned(emitExprFid(body, Str.concat(prefix, Str.concat("_a0_", Str.fromInt(i))), strs, defs, ens, bps, loc, fid), bps), asI64)
+def emitOkVarBps(pat: String, body: Expr, prefix: String, strs: Strs, defs: Ftab, ens: List[En], bps: List[Param], loc: String, i: Int, sv: String, asI64: Bool, fid: Int, baseEns: List[En]): Slot =
+  emitOkVar2(bindAliasTy(pat, sv, asI64), emitOkOwned(emitExprFid(body, Str.concat(prefix, Str.concat("_a0_", Str.fromInt(i))), strs, defs, baseEns, bps, loc, fid), bps), asI64)
 
 def emitOkVar2(alias: String, s: Slot, asI64: Bool): Slot =
   s match {
     case Slot(code, val, owned) => Slot(join(alias, code), val, owned || !asI64)
   }
 
-def emitOkSlotPat2(pat: String, body: Expr, prefix: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, i: Int, tys: List[String], fid: Int, borrow: Bool): Slot =
-  if (isOrPat(pat)) emitOkSlotPat2(orLeft(pat), body, prefix, strs, defs, ens, ps, loc, i, tys, fid, borrow) else if (isConsPat(pat)) emitOkCons(pat, body, prefix, strs, defs, ens, ps, loc, i, tys, fid, borrow) else if (isConsPat(patBind(pat))) emitOkCons(patBind(pat), body, prefix, strs, defs, ens, ps, loc, i, tys, fid, borrow) else if (isTuplePat(pat)) emitOkTuple(pat, body, prefix, strs, defs, ens, ps, loc, i, tys, fid) else if (hasComma(patBind(pat)) || namedMulti(pat, ens)) emitOkFields(pat, body, prefix, strs, defs, ens, ps, loc, i, fid, borrow) else emitOkNestedBind(fieldBind(patBind(pat)), bindStem(prefix, i, bindIsInt(pat, ens)), fieldTy(ens, patCore(pat)), body, prefix, strs, defs, ens, ps, loc, i, fid, borrow)
+def emitOkSlotPat2(pat: String, body: Expr, prefix: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, i: Int, tys: List[String], fid: Int, borrow: Bool, baseEns: List[En]): Slot =
+  if (isOrPat(pat)) emitOkSlotPat2(orLeft(pat), body, prefix, strs, defs, ens, ps, loc, i, tys, fid, borrow, baseEns) else if (isConsPat(pat)) emitOkCons(pat, body, prefix, strs, defs, ens, ps, loc, i, tys, fid, borrow, baseEns) else if (isConsPat(patBind(pat))) emitOkCons(patBind(pat), body, prefix, strs, defs, ens, ps, loc, i, tys, fid, borrow, baseEns) else if (isTuplePat(pat)) emitOkTuple(pat, body, prefix, strs, defs, ens, ps, loc, i, tys, fid, baseEns) else if (hasComma(patBind(pat)) || namedMulti(pat, ens)) emitOkFields(pat, body, prefix, strs, defs, ens, ps, loc, i, fid, borrow, baseEns) else emitOkNestedBind(fieldBind(patBind(pat)), bindStem(prefix, i, bindIsInt(pat, ens)), fieldTy(ens, patCore(pat)), body, prefix, strs, defs, ens, ps, loc, i, fid, borrow, baseEns)
 
 def patternPayloadParams(pat: String, prefix: String, i: Int, ens: List[En], ps: List[Param]): List[Param] =
   if (!isPatternName(fieldBind(patBind(pat)))) ps else Param(bindStem(prefix, i, bindIsInt(pat, ens)), fieldTy(ens, patCore(pat)), "", "") :: ps
@@ -4680,11 +4680,11 @@ def fieldBind(s: String): String =
 def fieldNameOf(s: String): String =
   if (namedEqAt(s, 0) < 0) s else Str.slice(s, 0, namedEqAt(s, 0))
 
-def emitOkCons(pat: String, body: Expr, prefix: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, i: Int, tys: List[String], fid: Int, borrow: Bool): Slot =
-  emitOkConsNest(consTail(pat), prefix, i, tys, emitOkPatternBody(rewriteCons(pat, body, prefix, i, slotInt(tys, 0)), Str.concat(prefix, Str.concat("_a0_", Str.fromInt(i))), strs, defs, ens, consPayloadParams(pat, prefix, i, tys, ps), loc, fid, borrow))
+def emitOkCons(pat: String, body: Expr, prefix: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, i: Int, tys: List[String], fid: Int, borrow: Bool, baseEns: List[En]): Slot =
+  emitOkConsNest(consTail(pat), prefix, i, tys, emitOkPatternBody(rewriteCons(pat, body, prefix, i, slotInt(tys, 0)), Str.concat(prefix, Str.concat("_a0_", Str.fromInt(i))), strs, defs, ens, consPayloadParams(pat, prefix, i, tys, ps), loc, fid, borrow, baseEns))
 
-def emitOkPatternBody(body: Expr, prefix: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, fid: Int, borrow: Bool): Slot =
-  emitOkTyped(emitExprFid(body, prefix, strs, defs, ens, ps, loc, fid), exprRetTyEns(body, defs, ens, ps, loc), borrow)
+def emitOkPatternBody(body: Expr, prefix: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, fid: Int, borrow: Bool, baseEns: List[En]): Slot =
+  emitOkTyped(emitExprFid(body, prefix, strs, defs, baseEns, ps, loc, fid), exprRetTyEns(body, defs, baseEns, ps, loc), borrow)
 
 def emitOkTyped(s: Slot, ty: String, borrow: Bool): Slot =
   if (s.owned || isI64Ty(ty) || borrow) s else Slot(join(s.code, retPtr(s.val)), s.val, true)
@@ -4736,8 +4736,8 @@ def consTailParams(t: String, prefix: String, i: Int, ty: String, ps: List[Param
 def patternParam(bind: String, stem: String, ty: String, ps: List[Param]): List[Param] =
   if (!keepBind(bind) || bind == "[]") ps else Param(stem, ty, "", "") :: ps
 
-def emitOkFields(pat: String, body: Expr, prefix: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, i: Int, fid: Int, borrow: Bool): Slot =
-  emitOkPatternBody(rewriteFields(splitPat(patBind(pat)), body, prefix, i, 0, payloadTys(ens, patCore(pat)), payloadNames(ens, patCore(pat)), ens), Str.concat(prefix, Str.concat("_a0_", Str.fromInt(i))), strs, defs, ens, fieldPayloadParams(splitPat(patBind(pat)), payloadTys(ens, patCore(pat)), payloadNames(ens, patCore(pat)), prefix, i, 0, ens, ps), loc, fid, borrow)
+def emitOkFields(pat: String, body: Expr, prefix: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, i: Int, fid: Int, borrow: Bool, baseEns: List[En]): Slot =
+  emitOkPatternBody(rewriteFields(splitPat(patBind(pat)), body, prefix, i, 0, payloadTys(ens, patCore(pat)), payloadNames(ens, patCore(pat)), ens), Str.concat(prefix, Str.concat("_a0_", Str.fromInt(i))), strs, defs, ens, fieldPayloadParams(splitPat(patBind(pat)), payloadTys(ens, patCore(pat)), payloadNames(ens, patCore(pat)), prefix, i, 0, ens, ps), loc, fid, borrow, baseEns)
 
 def fieldPayloadParams(ns: List[String], fts: List[String], names: List[String], prefix: String, i: Int, k: Int, ens: List[En], ps: List[Param]): List[Param] =
   if (List.isEmpty(ns)) ps else fieldPayloadParams(List.tail(ns), fts, names, prefix, i, k + 1, ens, fieldPayloadParam(List.at(ns, 0), fts, names, prefix, i, k, ens, ps))
@@ -4799,11 +4799,11 @@ def caseNames3(h: EnCase, rest: List[EnCase], ctor: String): List[String] =
 def fieldStem(prefix: String, i: Int, k: Int, isInt: Bool): String =
   Str.concat(fpre(prefix, i), Str.concat(if (isInt) "_b" else "_c", Str.fromInt(k)))
 
-def emitOkTuple(pat: String, body: Expr, prefix: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, i: Int, tys: List[String], fid: Int): Slot =
-  emitOkTuple2(pat, rewriteTuple(pat, body, prefix, i, tys, ens), prefix, strs, defs, ens, loc, i, stemBps(pat, prefix, i, tys, ens, ps), fid)
+def emitOkTuple(pat: String, body: Expr, prefix: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, i: Int, tys: List[String], fid: Int, baseEns: List[En]): Slot =
+  emitOkTuple2(pat, rewriteTuple(pat, body, prefix, i, tys, ens), prefix, strs, defs, ens, loc, i, stemBps(pat, prefix, i, tys, ens, ps), fid, baseEns)
 
-def emitOkTuple2(pat: String, body: Expr, prefix: String, strs: Strs, defs: Ftab, ens: List[En], loc: String, i: Int, bps: List[Param], fid: Int): Slot =
-  emitOkTupleJoin(emitOkOwned(emitExprFid(body, Str.concat(prefix, Str.concat("_a0_", Str.fromInt(i))), strs, defs, ens, bps, loc, fid), bps), exprIsI64(body, bps, defs))
+def emitOkTuple2(pat: String, body: Expr, prefix: String, strs: Strs, defs: Ftab, ens: List[En], loc: String, i: Int, bps: List[Param], fid: Int, baseEns: List[En]): Slot =
+  emitOkTupleJoin(emitOkOwned(emitExprFid(body, Str.concat(prefix, Str.concat("_a0_", Str.fromInt(i))), strs, defs, baseEns, bps, loc, fid), bps), exprIsI64(body, bps, defs))
 
 def emitOkTupleJoin(s: Slot, asI64: Bool): Slot =
   s match {
@@ -4864,8 +4864,8 @@ def trimPat(s: String): String =
 def trimPat2(s: String, a: Int, b: Int): String =
   if (a >= b) "" else if (Str.charAt(s, a) == 32) trimPat2(s, a + 1, b) else if (Str.charAt(s, b - 1) == 32) trimPat2(s, a, b - 1) else Str.slice(s, a, b)
 
-def emitOkNestedBind(bind: String, stem: String, ty: String, body: Expr, prefix: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, i: Int, fid: Int, borrow: Bool): Slot =
-  emitOkPatternBody(rewriteNested(bind, stem, ty, ens, body), Str.concat(prefix, Str.concat("_a0_", Str.fromInt(i))), strs, defs, ens, nestBps(bind, stem, ty, ens, ps), loc, fid, borrow)
+def emitOkNestedBind(bind: String, stem: String, ty: String, body: Expr, prefix: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, i: Int, fid: Int, borrow: Bool, baseEns: List[En]): Slot =
+  emitOkPatternBody(rewriteNested(bind, stem, ty, ens, body), Str.concat(prefix, Str.concat("_a0_", Str.fromInt(i))), strs, defs, ens, nestBps(bind, stem, ty, ens, ps), loc, fid, borrow, baseEns)
 
 def rewriteBind(e: Expr, from: String, to: String): Expr =
   if (from == "") e else rewriteBind1(e, from, to)
@@ -4970,9 +4970,9 @@ def rewriteBindArm(arm: Arm, from: String, to: String): Arm =
     case Arm(pat, g, body) => if (Check.patternBindsName(pat, from)) arm else Arm(pat, if (g == "") g else Parse.pretty0(rewriteBind(parseGuard(g), from, to)), rewriteBind(body, from, to))
   }
 
-def emitOks1g(g: String, pat: String, s: Slot, rest: List[Arm], moff: Int, prefix: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, i: Int, tys: List[String], sv: String, last: Bool, asI64: Bool, fid: Int, borrow: Bool): (String, List[String], Bool, Bool) =
+def emitOks1g(g: String, pat: String, s: Slot, rest: List[Arm], moff: Int, prefix: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, i: Int, tys: List[String], sv: String, last: Bool, asI64: Bool, fid: Int, borrow: Bool, baseEns: List[En]): (String, List[String], Bool, Bool) =
   s match {
-    case Slot(code, val, owned) => emitOks2g(g, pat, val, owned, code, emitOks(rest, moff, prefix, strs, defs, ens, ps, loc, i + 1, tys, sv, asI64, fid, borrow), prefix, i, last, strs, defs, ens, ps, loc, sv, asI64)
+    case Slot(code, val, owned) => emitOks2g(g, pat, val, owned, code, emitOks(rest, moff, prefix, strs, defs, ens, ps, loc, i + 1, tys, sv, asI64, fid, borrow, baseEns), prefix, i, last, strs, defs, ens, ps, loc, sv, asI64)
   }
 
 def emitOks2g(g: String, pat: String, val: String, owned: Bool, code: String, p: (String, List[String], Bool, Bool), prefix: String, i: Int, last: Bool, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, sv: String, asI64: Bool): (String, List[String], Bool, Bool) =
@@ -5159,23 +5159,23 @@ def emitDefTcoMatch(name: String, mod: String, ret: String, ps: List[Param], s: 
   emitDefTcoIf3(llvmRet(ret), symOf(mod, name), defParamsTco(ps), join(emitTcoPrep(ps), emitMatchTail(s, arms, moff, name, llvmRet(ret), strs, defs, ens, ps, loc)), loc, strs)
 
 def emitMatchTail(s: Expr, arms: List[Arm], moff: Int, fname: String, tret: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String): String =
-  emitMatchTail1(emitExpr(s, "body_sc", strs, defs, ens, ps, loc), qualifyMatchArms(arms, exprRetTyEns(s, defs, ens, ps, loc), ens), moff, fname, tret, strs, defs, Check.specializeEnums(ens, exprRetTyEns(s, defs, ens, ps, loc)), ps, loc, matchSlots(exprRetTyEns(s, defs, ens, ps, loc)))
+  emitMatchTail1(emitExpr(s, "body_sc", strs, defs, ens, ps, loc), qualifyMatchArms(arms, exprRetTyEns(s, defs, ens, ps, loc), ens), moff, fname, tret, strs, defs, Check.specializeEnums(ens, exprRetTyEns(s, defs, ens, ps, loc)), ps, loc, matchSlots(exprRetTyEns(s, defs, ens, ps, loc)), ens)
 
-def emitMatchTail1(se: Slot, arms: List[Arm], moff: Int, fname: String, tret: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, tys: List[String]): String =
+def emitMatchTail1(se: Slot, arms: List[Arm], moff: Int, fname: String, tret: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, tys: List[String], baseEns: List[En]): String =
   se match {
-    case Slot(sc, sv, owned) => join(sc, join(brTry("body"), join(emitTries(arms, "body", sv, ens, strs, 0, tys), join(emitDefault("body", false, true, moff, strs), emitOksTail(arms, moff, fname, tret, strs, defs, ens, ps, loc, 0, tys, sv, if (owned) relPtr(sv) else "")))))
+    case Slot(sc, sv, owned) => join(sc, join(brTry("body"), join(emitTries(arms, "body", sv, ens, strs, 0, tys), join(emitDefault("body", false, true, moff, strs), emitOksTail(arms, moff, fname, tret, strs, defs, ens, ps, loc, 0, tys, sv, if (owned) relPtr(sv) else "", baseEns)))))
   }
 
-def emitOksTail(arms: List[Arm], moff: Int, fname: String, tret: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, i: Int, tys: List[String], sv: String, cleanup: String): String =
-  if (List.isEmpty(arms)) "" else emitOksTail0(List.at(arms, 0), List.tail(arms), moff, fname, tret, strs, defs, ens, ps, loc, i, tys, sv, cleanup)
+def emitOksTail(arms: List[Arm], moff: Int, fname: String, tret: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, i: Int, tys: List[String], sv: String, cleanup: String, baseEns: List[En]): String =
+  if (List.isEmpty(arms)) "" else emitOksTail0(List.at(arms, 0), List.tail(arms), moff, fname, tret, strs, defs, ens, ps, loc, i, tys, sv, cleanup, baseEns)
 
-def emitOksTail0(arm: Arm, rest: List[Arm], moff: Int, fname: String, tret: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, i: Int, tys: List[String], sv: String, cleanup: String): String =
+def emitOksTail0(arm: Arm, rest: List[Arm], moff: Int, fname: String, tret: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, i: Int, tys: List[String], sv: String, cleanup: String, baseEns: List[En]): String =
   arm match {
-    case Arm(pat, g, body) => join(emitOkTailArm(pat, g, body, moff, fname, tret, strs, defs, ens, ps, loc, i, tys, sv, List.isEmpty(rest), cleanup), emitOksTail(rest, moff, fname, tret, strs, defs, ens, ps, loc, i + 1, tys, sv, cleanup))
+    case Arm(pat, g, body) => join(emitOkTailArm(pat, g, body, moff, fname, tret, strs, defs, ens, ps, loc, i, tys, sv, List.isEmpty(rest), cleanup, baseEns), emitOksTail(rest, moff, fname, tret, strs, defs, ens, ps, loc, i + 1, tys, sv, cleanup, baseEns))
   }
 
-def emitOkTailArm(pat: String, g: String, body: Expr, moff: Int, fname: String, tret: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, i: Int, tys: List[String], sv: String, last: Bool, cleanup: String): String =
-  if (g == "") join(lab(Str.concat("body_ok_0_", Str.fromInt(i))), join(covHitIf(body, moff, Str.fromInt(i), loc, strs, Str.concat("body_cv_", Str.fromInt(i))), emitOkTailBody(pat, body, fname, tret, strs, defs, ens, ps, loc, i, tys, sv, cleanup))) else emitTailGuard(emitTailGuardExpr(pat, g, strs, defs, ens, ps, loc, i), join(covHitIf(body, moff, Str.fromInt(i), loc, strs, Str.concat("body_cv_", Str.fromInt(i))), emitOkTailBody(pat, body, fname, tret, strs, defs, ens, ps, loc, i, tys, sv, cleanup)), i, last)
+def emitOkTailArm(pat: String, g: String, body: Expr, moff: Int, fname: String, tret: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, i: Int, tys: List[String], sv: String, last: Bool, cleanup: String, baseEns: List[En]): String =
+  if (g == "") join(lab(Str.concat("body_ok_0_", Str.fromInt(i))), join(covHitIf(body, moff, Str.fromInt(i), loc, strs, Str.concat("body_cv_", Str.fromInt(i))), emitOkTailBody(pat, body, fname, tret, strs, defs, ens, ps, loc, i, tys, sv, cleanup, baseEns))) else emitTailGuard(emitTailGuardExpr(pat, g, strs, defs, ens, ps, loc, i), join(covHitIf(body, moff, Str.fromInt(i), loc, strs, Str.concat("body_cv_", Str.fromInt(i))), emitOkTailBody(pat, body, fname, tret, strs, defs, ens, ps, loc, i, tys, sv, cleanup, baseEns)), i, last)
 
 def emitTailGuardExpr(pat: String, g: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, i: Int): Slot =
   emitPatternGuard(pat, g, "body", strs, defs, ens, ps, loc, i)
@@ -5188,8 +5188,8 @@ def emitTailGuard(gs: Slot, code: String, i: Int, last: Bool): String =
     case Slot(gc, gv, _) => join(lab(Str.concat("body_ok_0_", Str.fromInt(i))), join(gc, join(emitGuardBr(gv, "body", i, last), join(lab(okBodyLab("body", i)), code))))
   }
 
-def emitOkTailBody(pat: String, body: Expr, fname: String, tret: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, i: Int, tys: List[String], sv: String, cleanup: String): String =
-  if (isSelfTail(body, fname)) join(emitOkTailSlot(pat, body, strs, defs, ens, ps, loc, i, tys, sv, cleanup != "").code, join(cleanup, line("br label %tco_loop"))) else emitOkTailBase(emitOkSlotPat(pat, body, "body", strs, defs, ens, ps, loc, i, tys, sv, false, 0, false), tret, ps, i, cleanup)
+def emitOkTailBody(pat: String, body: Expr, fname: String, tret: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, i: Int, tys: List[String], sv: String, cleanup: String, baseEns: List[En]): String =
+  if (isSelfTail(body, fname)) join(emitOkTailSlot(pat, body, strs, defs, ens, ps, loc, i, tys, sv, cleanup != "").code, join(cleanup, line("br label %tco_loop"))) else emitOkTailBase(emitOkSlotPat(pat, body, "body", strs, defs, ens, ps, loc, i, tys, sv, false, 0, false, baseEns), tret, ps, i, cleanup)
 
 def emitOkTailBase(s: Slot, tret: String, ps: List[Param], i: Int, cleanup: String): String =
   s match {

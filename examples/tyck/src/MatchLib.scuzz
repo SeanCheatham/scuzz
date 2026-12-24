@@ -1,0 +1,17 @@
+record Candidate(id: String, dir: String, summary: String, source: String)
+
+def parseMatchEdit(j: Json): Result[String, MatchTypes.Edit] =
+  if (Json.isObj(j)) Result.Ok(MatchTypes.Edit(summary = "Km converter", source = "src")) else Result.Err("bad")
+
+def outerMatchJson(s: String): Result[String, Json] =
+  Json.parse(s)
+
+def nestedFieldMatchOk(): Bool =
+  outerMatchJson("{\"summary\":\"Km converter\"}") match {
+    case Result.Err(_) => false
+    case Result.Ok(j) => parseMatchEdit(j) match {
+  case Result.Err(_) => false
+  case Result.Ok(edit) => edit.summary == "Km converter" && edit.source == "src"
+}
+  }
+
