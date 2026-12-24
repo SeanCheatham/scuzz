@@ -168,6 +168,29 @@ oracle kimiParsesFencedSourcePayload(): Bool =
     case Result.Err(_) => false
   }
 
+oracle kimiParsesProseFencedScuzz(): Bool =
+  for {
+    src = Tool.fixtureSource("Notes")
+    tagged = Kimi.payloadInputFrom(textPayloadReply(Str.concat("""Here is your tool:
+```scuzz
+""", Str.concat(src, """```
+Done."""))))
+    tagOk = tagged match {
+  case Result.Ok(j) => Kimi.editFromInput(j) match {
+  case Result.Ok(edit) => edit.source == Str.trim(src)
+  case Result.Err(_) => false
+}
+  case Result.Err(_) => false
+}
+    plain = Kimi.fencedBody(Str.concat("""Intro
+```
+""", Str.concat(src, """```
+trailing""")))
+    openOnly = Kimi.fencedBody("""Intro
+```scuzz
+no close""")
+  } yield tagOk && plain == Str.trim(src) && openOnly == ""
+
 oracle kimiParsesXmlToolTags(): Bool =
   Kimi.payloadInputFrom(textPayloadReply("""<tool>
   <summary>Counter</summary>
@@ -203,7 +226,7 @@ oracle kimiToolBodyUsesThinkingAndTool(): Bool =
   } yield Json.getStr(body, "model", "") == "kimi-for-coding" && Json.getInt(body, "max_tokens", 0) == 12288 && List.len(Json.arr(headJson(Json.get(body, "tools")))) == 1 && Json.getStr(choice, "type", "") == "auto" && Json.getStr(thinking, "type", "") == "enabled" && Json.getInt(thinking, "budget_tokens", 0) == 4096
 
 oracle kimiReferenceExamplesCheck(): Bool =
-  Tool.sourceOk(Kimi.referenceApp()) && Repair.report(Kimi.parseExample()) == "[]" && Repair.report(Kimi.parseFloatExample()) == "[]" && Repair.report(Kimi.pureHandlerExample()) == "[]" && Repair.report(Kimi.searchFilterExample()) == "[]"
+  Tool.sourceOk(Kimi.referenceApp()) && Repair.report(Kimi.parseExample()) == "[]" && Repair.report(Kimi.parseFloatExample()) == "[]" && Repair.report(Kimi.pureHandlerExample()) == "[]" && Repair.report(Kimi.searchFilterExample()) == "[]" && Repair.report(Kimi.todayDateExample()) == "[]" && Repair.report(Kimi.controlsExample()) == "[]"
 
 def sourceViewShowsCode(t: Timeline): Verdict =
   Verdict.onHit(t, "outlined:View source", pair => pair match {
