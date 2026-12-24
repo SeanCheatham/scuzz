@@ -309,7 +309,7 @@ def localToolRules(revise: Bool): String =
   for {
     base = Str.replace(Repair.editRules(), "summary is one short sentence.", "summary is a short tool name of 2 to 6 words.")
     tail = if (revise) " Keep behavior the user did not ask to change." else " Replace the starter with the tool the user asked for."
-    cb = if (revise) "" else Kimi.checkboxBlock()
+    cb = if (revise) "" else Str.concat(Kimi.checkboxBlock(), Str.concat(" More checked widget reference:", Kimi.controlsExample()))
   } yield List.join([base, localKitFacts(), Kimi.listKitFacts(), tail, cb], " ")
 
 def localFixRules(revise: Bool): String =

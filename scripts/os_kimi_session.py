@@ -244,6 +244,46 @@ def tap_label_by_index(runner: SessionRunner, label: str, wait: float = 1.5):
     runner.exec("tap", str(entry["i"]), wait=wait)
 
 
+def run_select_check(root: Path, cli: Path, tool_dir: Path):
+    run_ops, tdir = make_headless_runner(root, cli, tool_dir)
+    store_p = tdir / ".scuzz/store.json"
+    had_store = store_p.exists()
+    prior_store = store_p.read_bytes() if had_store else None
+    try:
+        init = run_ops([{"op": "pump", "k": 2}], "sel-init")
+        sels = init.get("selects", [])
+        assert sels and sels[0].get("count", 0) >= 2, f"no select with >=2 options in dump: {sels}"
+        sel0 = sels[0]
+        sel_label = str(sel0.get("label", ""))
+        v0 = sel0.get("value", 0)
+        select_tap = next((t["i"] for t in init.get("taps", []) if t.get("label") == sel_label), None)
+        assert select_tap is not None, f"select tap label {sel_label!r} not in taps"
+        # Prefer a non-select action button via a11y role button
+        btn_roles = []
+        def walk(ns):
+            for n in ns:
+                if n.get("role") in ("button", "outlined", "iconleading") and n.get("label"):
+                    btn_roles.append(str(n["label"]))
+                walk(n.get("children", []))
+        walk(init.get("a11y", []))
+        btn_idx = next((t["i"] for t in init.get("taps", []) if t.get("label") in btn_roles and t.get("label") != sel_label), None)
+        events = [{"op": "tap", "i": select_tap}, {"op": "key", "key": "ArrowDown"}, {"op": "key", "key": "Enter"}, {"op": "pump", "k": 2}]
+        if btn_idx is not None:
+            events.append({"op": "tap", "i": btn_idx})
+        events.append({"op": "pump", "k": 3})
+        after = run_ops(events, "sel-after")
+        after_sels = after.get("selects", [])
+        assert after_sels and after_sels[0].get("value") != v0, (v0, after_sels)
+        assert after.get("a11y"), "empty a11y after select interaction"
+        print(f"SELECT_CHECK_OK value {v0} -> {after_sels[0].get('value')} button_tapped={btn_idx is not None}", flush=True)
+    finally:
+        if had_store and prior_store is not None:
+            store_p.parent.mkdir(parents=True, exist_ok=True)
+            store_p.write_bytes(prior_store)
+        elif store_p.exists():
+            store_p.unlink()
+
+
 def run_checkbox_check(root: Path, cli: Path, tool_dir: Path):
     run_ops, tdir = make_headless_runner(root, cli, tool_dir)
     store_p = tdir / ".scuzz/store.json"
@@ -366,6 +406,7 @@ def main() -> int:
     ap.add_argument("--wish", default=WISH, help="user wish sent to chat before Use for tool")
     ap.add_argument("--persist-check", action="store_true", help="check Headless labels survive a fresh process after taps")
     ap.add_argument("--provider", choices=["kimi", "local"], default="kimi", help="chat and tool provider (default: kimi)")
+    ap.add_argument("--select-check", action="store_true", help="Headless-check a View.select changes selected index via ArrowDown+Enter and stays responsive")
     ap.add_argument("--checkbox-check", action="store_true", help="Headless-check checkbox toggle changes label after action button and persists across restart")
     ap.add_argument("--input-check", default="", help="VALUE=EXPECT: type VALUE into first field, tap primary button on Headless, expect EXPECT in labels")
     ap.add_argument("--revise-wish", default="", help="revise accepted tool via UI Revise tool button, accept, then Undo before session 2")
@@ -464,6 +505,9 @@ def main() -> int:
 
         if args.persist_check:
             run_persistence_check(root, cli, Path(runner.sig("acceptedDir")))
+
+        if args.select_check:
+            run_select_check(root, cli, Path(runner.sig("acceptedDir")))
 
         if args.checkbox_check:
             run_checkbox_check(root, cli, Path(runner.sig("acceptedDir")))
