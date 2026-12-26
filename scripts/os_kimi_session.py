@@ -660,6 +660,33 @@ def run_checklist_check(root: Path, cli: Path, tool_dir: Path):
             store_p.unlink()
 
 
+def expand_headless_events(init: dict, events: list) -> list:
+    fields = init.get("fields", [])
+    taps = init.get("taps", [])
+    out: list = []
+    for ev in events:
+        if "tap_label" in ev:
+            want = ev["tap_label"]
+            t = next((x for x in taps if x.get("label") == want), None) or next((x for x in taps if want.lower() in x.get("label", "").lower()), None)
+            if t is None:
+                raise RuntimeError(f"no tap button matching {want!r}: taps={taps}")
+            out.append({"op": "tap", "i": t["i"]})
+        elif "type_index" in ev:
+            idx = ev["type_index"]
+            f = next((x for x in fields if x.get("i") == idx), None) or fields[idx]
+            out += [{"op": "select", "i": f["i"], "start": 0, "end": 99}, {"op": "type", "i": f["i"], "value": ev["value"]}]
+        elif "type_label" in ev:
+            want = ev["type_label"]
+            f = next((x for x in fields if x.get("label") == want), None) or next((x for x in fields if want.lower() in x.get("label", "").lower()), None)
+            if f is None:
+                raise RuntimeError(f"no field matching {want!r}: fields={fields}")
+            out += [{"op": "select", "i": f["i"], "start": 0, "end": 99}, {"op": "type", "i": f["i"], "value": ev["value"]}]
+        else:
+            out.append(ev)
+    out.append({"op": "pump", "k": 4})
+    return out
+
+
 def run_custom_headless_check(root: Path, cli: Path, tool_dir: Path, events_json: str, expect: str, fresh_expect: str):
     parsed = json.loads(events_json)
     events = parsed["events"] if isinstance(parsed, dict) else parsed
@@ -680,7 +707,8 @@ def run_custom_headless_check(root: Path, cli: Path, tool_dir: Path, events_json
         return out
 
     try:
-        after = run_ops(events, "custom-after")
+        init = run_ops([{"op": "pump", "k": 2}], "custom-init")
+        after = run_ops(expand_headless_events(init, events), "custom-after")
         labels1 = all_labels(after)
         joined1 = "\n".join(labels1)
         print(f"custom headless after labels={labels1} expect={expect!r}", flush=True)
@@ -730,6 +758,9 @@ def main() -> int:
     ap.add_argument("--headless-events", default="", help="JSON list of Headless inject events to run on accepted tool")
     ap.add_argument("--headless-expect", default="", help="SUBSTR required in a11y labels after --headless-events")
     ap.add_argument("--headless-fresh-expect", default="", help="optional SUBSTR required in a fresh Headless process after --headless-events")
+    ap.add_argument("--revise-headless-events", default="", help="Headless events run on revised tool after accept and before Undo (needs --revise-wish and --revise-headless-expect)")
+    ap.add_argument("--revise-headless-expect", default="", help="SUBSTR required after --revise-headless-events")
+    ap.add_argument("--revise-headless-fresh-expect", default="", help="optional SUBSTR required in fresh Headless process after --revise-headless-events")
     ap.add_argument("--stopwatch-check", action="store_true", help="live Headless Start then Stop tap check on a manual stopwatch")
     ap.add_argument("--provider", choices=["kimi", "local"], default="kimi", help="chat and tool provider (default: kimi)")
     ap.add_argument("--select-check", action="store_true", help="Headless-check a View.select changes selected index via ArrowDown+Enter and stays responsive")
@@ -892,6 +923,10 @@ def main() -> int:
             print(f"revision accepted ({len(orig_source)} -> {len(revised_source)} chars); undo available", flush=True)
             if args.revise_input_check:
                 run_input_check(root, cli, Path(runner.sig("acceptedDir")), args.revise_input_check, args.revise_must_label)
+            if args.revise_headless_events:
+                if not args.revise_headless_expect:
+                    raise SystemExit("--revise-headless-events requires --revise-headless-expect")
+                run_custom_headless_check(root, cli, Path(runner.sig("acceptedDir")), args.revise_headless_events, args.revise_headless_expect, args.revise_headless_fresh_expect)
             tap_label_by_index(runner, "Undo revision", 2.5)
             assert runner.sig("undoAvailable") == 0, runner.sig("undoAvailable")
             assert runner.sig("diagnostic") == "Undid last accepted revision.", runner.sig("diagnostic")
