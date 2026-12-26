@@ -335,6 +335,7 @@ Do not ship two toolchains.
 Product version lives in `VERSION`.
 
 `examples/syntax` is the lexer and parser.
+`Parse.parseErrorNotes` upgrades parse hints involving the identifier `let` to `pure binding name = expr (Scuzz has no let keyword)`, and an unbound variable named `let` reports a message pointing to `name = expr` bindings. Both `scuzz check` and `scuzz lsp` share these notes. Tool prompts state pure bindings never use `let`.
 `examples/compiler` is the checker, evaluator, emit, and compile pipeline.
 `examples/fmt`, `examples/tyck`, and `examples/codegen` prove printer, checker, evaluator, and emitter.
 The temporary compiler excludes `Eval.scuzz`.

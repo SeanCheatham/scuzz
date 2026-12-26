@@ -2391,8 +2391,24 @@ def parseErrorFinishList(toks: Toks, acc: List[ErrAt]): List[ErrAt] =
 def parseErrorToksList(src: String, toks: Toks): List[ErrAt] =
   if (_is(toks, 0, Tok.Package)) vPkgCollect(src, toks, vQualIdent(toks, 1)) else vItemsCollect(src, toks, 0, false, [])
 
+def tokenIndexAtOrAfter(toks: Toks, i: Int, off: Int): Int =
+  if (i >= toks.n) toks.n - 1 else if (_off(toks, i) >= off) i else tokenIndexAtOrAfter(toks, i + 1, off)
+
+def letBindHint(toks: Toks, off: Int, hint: String): String =
+  if (toks.n <= 1) hint else for {
+  k = tokenIndexAtOrAfter(toks, 0, off)
+  s0 = if (k >= 0 && k < toks.n) _identOf(_at(toks, k)) else ""
+  sPrev = if (k > 0 && k <= toks.n) _identOf(_at(toks, k - 1)) else ""
+} yield if (s0 == "let" || sPrev == "let") "pure binding name = expr (Scuzz has no let keyword)" else hint
+
+def enrichLetNotes(toks: Toks, notes: List[ErrAt]): List[ErrAt] =
+  List.map(notes, n => ErrAt(n.off, letBindHint(toks, n.off, n.hint)))
+
 def parseErrorNotes(src: String): List[ErrAt] =
-  parseErrorToksList(src, indexToks(Lexer.lex(src)))
+  for {
+    toks = indexToks(Lexer.lex(src))
+    notes = parseErrorToksList(src, toks)
+  } yield enrichLetNotes(toks, notes)
 
 def noteOff(n: ErrAt): Int =
   n.off + 0

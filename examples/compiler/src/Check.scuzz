@@ -4034,8 +4034,11 @@ def inferFunValue(f: Fun, label: String, span: (String, Int)): Out =
 def zeroArgCallMessage(label: String): String =
   Str.concat("zero-argument function needs parentheses; call ", Str.concat(label, "()"))
 
+def unboundVarMsg(s: String): String =
+  if (s == "let") "unbound variable let: Scuzz has no let keyword; bind pure values with name = expr" else Str.concat("unbound variable ", s)
+
 def inferVarCase(s: String, env: List[(String, Ty)], funs: Ftab, ens: List[En], span: (String, Int)): Out =
-  if (enOfCase(ens, s) == "") bad(Str.concat("unbound variable ", s), span) else inferBareCtor(enOfCase(ens, s), s, env, funs, ens, span)
+  if (enOfCase(ens, s) == "") bad(unboundVarMsg(s), span) else inferBareCtor(enOfCase(ens, s), s, env, funs, ens, span)
 
 def funTyOf(d: Fun): Ty =
   d match {

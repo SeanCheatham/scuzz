@@ -128,6 +128,7 @@ with tempfile.TemporaryDirectory(prefix='scuzz-project-check-') as directory:
         ('def f(): Int = 1 match { case n if => n }\n', 1, 36, 1, 38, 'unexpected token; expected expression'),
         ('def f(): Int = (1 + 2', 1, 22, 1, 23, 'unexpected token; expected )'),
         ('def broken(): Int = 1\n)\n', 2, 1, 2, 2, 'unexpected token; expected declaration'),
+        ('def countWords(raw: String): Int =\n  let trimmed = Str.trim(raw)\n  if (trimmed == "") 0 else 1\n@main def main: IO[Unit] = IO.pure(())\n', 2, 7, 2, 14, 'unexpected token; expected pure binding name = expr (Scuzz has no let keyword)'),
     ]
     for bad_src, line, col, eline, ecol, message in parse_cases:
         source_file.write_text(bad_src)
