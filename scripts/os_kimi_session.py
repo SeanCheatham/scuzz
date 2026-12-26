@@ -660,6 +660,45 @@ def run_checklist_check(root: Path, cli: Path, tool_dir: Path):
             store_p.unlink()
 
 
+def run_custom_headless_check(root: Path, cli: Path, tool_dir: Path, events_json: str, expect: str, fresh_expect: str):
+    parsed = json.loads(events_json)
+    events = parsed["events"] if isinstance(parsed, dict) else parsed
+    assert isinstance(events, list) and events, f"--headless-events needs a non-empty list of events: {events_json}"
+    run_ops, tdir = make_headless_runner(root, cli, tool_dir)
+    store_p = tdir / ".scuzz/store.json"
+    had_store = store_p.exists()
+    prior_store = store_p.read_bytes() if had_store else None
+
+    def all_labels(d: dict) -> list[str]:
+        out: list[str] = []
+        def walk(ns):
+            for n in ns:
+                if n.get("label"):
+                    out.append(str(n["label"]))
+                walk(n.get("children", []))
+        walk(d.get("a11y", []))
+        return out
+
+    try:
+        after = run_ops(events, "custom-after")
+        labels1 = all_labels(after)
+        joined1 = "\n".join(labels1)
+        print(f"custom headless after labels={labels1} expect={expect!r}", flush=True)
+        assert expect in joined1, f"{expect!r} missing after custom events: {labels1}"
+        if fresh_expect:
+            fresh = run_ops([{"op": "pump", "k": 2}], "custom-fresh")
+            labels2 = all_labels(fresh)
+            print(f"custom headless fresh labels={labels2} fresh_expect={fresh_expect!r}", flush=True)
+            assert fresh_expect in "\n".join(labels2), f"{fresh_expect!r} missing in fresh process: {labels2}"
+        print("CUSTOM_HEADLESS_CHECK_OK", flush=True)
+    finally:
+        if had_store and prior_store is not None:
+            store_p.parent.mkdir(parents=True, exist_ok=True)
+            store_p.write_bytes(prior_store)
+        elif store_p.exists():
+            store_p.unlink()
+
+
 def wait_for(pred, timeout_s: float, step: float = 2.0) -> bool:
     deadline = time.time() + timeout_s
     while time.time() < deadline:
@@ -688,6 +727,9 @@ def main() -> int:
     ap.add_argument("--persist-check", action="store_true", help="check Headless labels survive a fresh process after taps")
     ap.add_argument("--dice-check", action="store_true", help="Headless-check a dice Roll button updates labels and yields varied outcomes")
     ap.add_argument("--checklist-check", action="store_true", help="Headless-check add task, toggle done, and restart restore")
+    ap.add_argument("--headless-events", default="", help="JSON list of Headless inject events to run on accepted tool")
+    ap.add_argument("--headless-expect", default="", help="SUBSTR required in a11y labels after --headless-events")
+    ap.add_argument("--headless-fresh-expect", default="", help="optional SUBSTR required in a fresh Headless process after --headless-events")
     ap.add_argument("--stopwatch-check", action="store_true", help="live Headless Start then Stop tap check on a manual stopwatch")
     ap.add_argument("--provider", choices=["kimi", "local"], default="kimi", help="chat and tool provider (default: kimi)")
     ap.add_argument("--select-check", action="store_true", help="Headless-check a View.select changes selected index via ArrowDown+Enter and stays responsive")
@@ -798,6 +840,11 @@ def main() -> int:
 
         if args.checklist_check:
             run_checklist_check(root, cli, Path(runner.sig("acceptedDir")))
+
+        if args.headless_events:
+            if not args.headless_expect:
+                raise SystemExit("--headless-events requires --headless-expect")
+            run_custom_headless_check(root, cli, Path(runner.sig("acceptedDir")), args.headless_events, args.headless_expect, args.headless_fresh_expect)
 
         if args.stopwatch_check:
             run_stopwatch_check(root, cli, Path(runner.sig("acceptedDir")))

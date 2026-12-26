@@ -312,7 +312,8 @@ def localDomainBlocks(hintText: String): String =
     wb = if (Str.contains(low, "stopwatch") || Str.contains(low, "timer") || Str.contains(low, "elapsed") || Str.contains(low, "monotonic")) Str.concat(" ", Kimi.clockWatchBlock()) else ""
     db = if (Str.contains(low, "date") || Str.contains(low, "calendar") || Str.contains(low, "days") || Str.contains(low, "tomorrow") || Str.contains(low, "month")) Str.concat(" ", Kimi.dateShiftBlock()) else ""
     kb = if (Str.contains(low, "checklist") || Str.contains(low, "todo") || Str.contains(low, "toggle") || Str.contains(low, "mark done")) Str.concat(" ", Kimi.checklistBlock()) else ""
-  } yield Str.concat(Str.concat(Str.concat(rb, wb), db), kb)
+    pb = if (Str.contains(low, "replace") || Str.contains(low, "find and") || Str.contains(low, "uppercase") || Str.contains(low, "lowercase")) Str.concat(" ", Kimi.replaceBlock()) else ""
+  } yield Str.concat(Str.concat(Str.concat(Str.concat(rb, wb), db), kb), pb)
 
 def localNeedsControls(hintText: String): Bool =
   for {
