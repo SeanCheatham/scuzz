@@ -479,6 +479,122 @@ def run_persistence_check(root: Path, cli: Path, tool_dir: Path):
     print(f"HEADLESS_PERSIST_CHECK_OK changed={labels1 != labels0}", flush=True)
 
 
+def run_dice_check(root: Path, cli: Path, tool_dir: Path):
+    run_ops, _ = make_headless_runner(root, cli, tool_dir)
+
+    def text_labels(d: dict) -> list[str]:
+        out: list[str] = []
+        def walk(ns):
+            for n in ns:
+                if n.get("role") == "text" and n.get("label"):
+                    out.append(n["label"])
+                walk(n.get("children", []))
+        walk(d.get("a11y", []))
+        return out
+
+    init = run_ops([{"op": "pump", "k": 2}], "dice-init")
+    l0 = text_labels(init)
+    taps = init.get("taps", [])
+    assert taps, f"dice check needs a button: {init}"
+    roll = next((t for t in taps if "roll" in t.get("label", "").lower()), taps[0])
+    results: list[list[str]] = []
+    for k in range(10):
+        after = run_ops([
+            {"op": "pump", "k": 2},
+            {"op": "tap", "i": roll["i"]},
+            {"op": "pump", "k": 3},
+        ], f"dice-roll-{k}")
+        results.append(text_labels(after))
+    changed = sum(1 for r in results if r != l0)
+    distinct = {tuple(r) for r in results}
+    print(f"dice check initial={l0} sample={results[:3]} changed={changed}/10 distinct={len(distinct)}", flush=True)
+    assert changed >= 8, f"Roll tap did not update labels in enough runs: {results}"
+    assert len(distinct) >= 2, f"Roll produced only one outcome in 10 runs: {results}"
+    print("DICE_CHECK_OK", flush=True)
+
+
+def run_stopwatch_check(root: Path, cli: Path, tool_dir: Path):
+    if not tool_dir.is_absolute():
+        tool_dir = root / tool_dir
+    cli_s = str(cli.resolve())
+    bdir = tool_dir / "build"
+    bdir.mkdir(parents=True, exist_ok=True)
+    dbg = bdir / "debug.json"
+    inj = bdir / "inject.json"
+    for p in (dbg, inj):
+        if p.exists():
+            p.unlink()
+    env = {k: v for k, v in os.environ.items() if not k.startswith("SCUZZ_UI_")}
+    env.update(SCUZZ_HOME=str(root), SCUZZ=cli_s, SCUZZ_EXECUTABLE=cli_s)
+    proc = subprocess.Popen(
+        [cli_s, "run", "--target", "headless", "."],
+        cwd=tool_dir,
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        start_new_session=True,
+    )
+
+    def read() -> dict | None:
+        try:
+            return json.loads(dbg.read_text())
+        except Exception:
+            return None
+
+    def text_labels(d: dict) -> list[str]:
+        out: list[str] = []
+        def walk(ns):
+            for n in ns:
+                if n.get("role") == "text" and n.get("label"):
+                    out.append(n["label"])
+                walk(n.get("children", []))
+        walk(d.get("a11y", []))
+        return out
+
+    def ex(*args: str, wait: float = 0.4):
+        r = subprocess.run(
+            [cli_s, "exec", "--out-dir", str(bdir), str(tool_dir), *args],
+            cwd=tool_dir, env=env, capture_output=True, text=True, timeout=40,
+        )
+        if r.returncode != 0:
+            raise RuntimeError(f"stopwatch exec {args} failed: {r.stdout} {r.stderr}")
+        time.sleep(wait)
+        return read()
+
+    try:
+        if not wait_for(lambda: bool((read() or {}).get("taps")), 60.0, 0.3):
+            raise RuntimeError("stopwatch tool Headless session did not publish taps")
+        d0 = read()
+        l0 = text_labels(d0)
+        taps0 = d0["taps"]
+        st = next((t for t in taps0 if "start" in t.get("label", "").lower()), taps0[0])
+        d1 = ex("tap", str(st["i"]), wait=0.3)
+        ex("pump", "5", wait=0.3)
+        taps1 = (read() or d1)["taps"]
+        sp = next((t for t in taps1 if "stop" in t.get("label", "").lower()), None)
+        if sp is None:
+            raise RuntimeError(f"no Stop button after Start: taps={taps1} labels={text_labels(read() or d1)}")
+        ex("pump", "5", wait=0.2)
+        d2 = ex("tap", str(sp["i"]), wait=0.5)
+        l2 = text_labels(d2)
+        print(f"stopwatch labels initial={l0} after_start={text_labels(d1)} after_stop={l2}", flush=True)
+        assert l2 != l0, f"stopwatch labels did not change after Start/Stop: {l0} vs {l2}"
+        for lab in l2:
+            low = lab.lower()
+            assert "nan" not in low and "inf" not in low, f"bad elapsed label: {lab}"
+        print("STOPWATCH_CHECK_OK", flush=True)
+    finally:
+        try:
+            ex("quit", wait=0.3)
+        except Exception:
+            pass
+        try:
+            proc.wait(timeout=10)
+        except Exception:
+            proc.kill()
+            proc.wait()
+
+
 def wait_for(pred, timeout_s: float, step: float = 2.0) -> bool:
     deadline = time.time() + timeout_s
     while time.time() < deadline:
@@ -505,6 +621,8 @@ def main() -> int:
     ap.add_argument("--cli", default="", help="scuzz CLI binary (default: examples/cli/build/cli)")
     ap.add_argument("--wish", default=WISH, help="user wish sent to chat before Use for tool")
     ap.add_argument("--persist-check", action="store_true", help="check Headless labels survive a fresh process after taps")
+    ap.add_argument("--dice-check", action="store_true", help="Headless-check a dice Roll button updates labels and yields varied outcomes")
+    ap.add_argument("--stopwatch-check", action="store_true", help="live Headless Start then Stop tap check on a manual stopwatch")
     ap.add_argument("--provider", choices=["kimi", "local"], default="kimi", help="chat and tool provider (default: kimi)")
     ap.add_argument("--select-check", action="store_true", help="Headless-check a View.select changes selected index via ArrowDown+Enter and stays responsive")
     ap.add_argument("--checkbox-check", action="store_true", help="Headless-check checkbox toggle changes label after action button and persists across restart")
@@ -607,6 +725,12 @@ def main() -> int:
 
         if args.persist_check:
             run_persistence_check(root, cli, Path(runner.sig("acceptedDir")))
+
+        if args.dice_check:
+            run_dice_check(root, cli, Path(runner.sig("acceptedDir")))
+
+        if args.stopwatch_check:
+            run_stopwatch_check(root, cli, Path(runner.sig("acceptedDir")))
 
         if args.select_check:
             run_select_check(root, cli, Path(runner.sig("acceptedDir")))

@@ -311,7 +311,8 @@ def localToolRules(revise: Bool): String =
     tail = if (revise) " Keep behavior the user did not ask to change." else " Replace the starter with the tool the user asked for."
     cb = if (revise) "" else Str.concat(Kimi.checkboxBlock(), Str.concat(" More checked widget reference:", Kimi.controlsExample()))
     fs = Str.concat(" ", Kimi.floatStoreBlock())
-  } yield Str.concat(List.join([base, localKitFacts(), Kimi.listKitFacts(), tail, cb], " "), fs)
+    rc = if (revise) Str.concat(" ", Kimi.randomClockBrief()) else Str.concat(" ", Kimi.randomClockBlock())
+  } yield Str.concat(Str.concat(List.join([base, localKitFacts(), Kimi.listKitFacts(), tail, cb], " "), fs), rc)
 
 def localFixRules(revise: Bool): String =
   Str.concat(localToolRules(revise), " The previous source failed Scuzz check or its Headless gate. Fix every reported error. Keep the requested behavior.")
