@@ -236,6 +236,12 @@ oracle kimiDomainPromptSelection(): Bool =
     all = Kimi.kitNotesFor("dice stopwatch date checklist replace checkbox slider")
   } yield Str.contains(d, "Dice roll:") && !Str.contains(d, "Elapsed:") && Str.contains(w, "Clock.monotonic") && !Str.contains(w, "Dice roll:") && !Str.contains(c, "controlsView") && !Str.contains(c, "Dice roll:") && Str.contains(c, "loadItems") && Str.contains(c, "Float.format") && Str.byteLen(d) < Str.byteLen(all)
 
+oracle toolInitialRetryPromptTargetsCause(): Bool =
+  for {
+    cut = Tool.initialRetryPrompt("BASE", "edit model reached the output limit before returning source")
+    bad = Tool.initialRetryPrompt("BASE", "invalid json in tool reply")
+  } yield Str.contains(cut, "output token limit") && Str.contains(cut, "38") && Str.contains(cut, "BASE") && !Str.contains(bad, "output token limit") && Str.contains(bad, "tool payload") && Str.contains(bad, "BASE")
+
 def sourceViewShowsCode(t: Timeline): Verdict =
   Verdict.onHit(t, "outlined:View source", pair => pair match {
   case (before, after) => Timeline.signalInt(t, after, "showSource") == 1 && Timeline.signalStrHas(t, after, "sourceText", "@main def main") && Timeline.a11yHas(t, after, "outlined:Hide source")

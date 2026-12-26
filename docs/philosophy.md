@@ -212,7 +212,7 @@ Tool prompts state `Clock.parse(text)` returns `Option[Int]` (matched with `Opti
 Both Local and Kimi tool prompts select domain reference blocks (`Kimi.domainBlocksFor`: random dice, manual stopwatch, date arithmetic, row-button checklist toggle with a done list and intersection count, literal 3-argument `Str.replace` with non-empty find guard, Float expense sum via `List.getOrElse` index recursion without two-parameter lambdas) by keywords in the lowercased request and source text, instead of appending every domain example to every prompt. Kimi `kitNotesFor` keeps core language, Store, parse, list, and widget signature facts plus `todayDateExample` and `floatStoreBlock` always, and selects `controlsExample` via `Kimi.controlsHintMatch` and `checkboxBlock` on `checkbox`. Local `localToolRules` uses the same `Kimi.domainBlocksFor` and `Kimi.controlsHintMatch` functions. The checklist block keeps `tasks` and `done` as two `Signal[List[String]]` values, enforces unique task names, toggles done membership by value, and computes the summary label from one pure `doneSummary` helper in handlers and startup.
 Kimi and local chat proposals describe one or two sentences without code and limit tool proposals to simple local controls with Store persistence, without automatic daily resets, background timers, notifications, or network services.
 Kimi repairs source with full-file rewrites.
-Kimi tool generation and repair use at most three model calls per tool request.
+Kimi tool generation and repair use at most three model calls per tool request. An initial payload failure retries with a cause-specific instruction (`initialRetryPrompt`): shorter compact code when the error reports an output limit, and strict schema payload format otherwise. Kimi context-limit errors stop without retry.
 The user can cancel tool generation while it is in progress.
 Cancel returns the session to the previous ready or empty state and stops further Kimi calls.
 A cancelled or superseded result never publishes, never writes session status, and never leaves its candidate directory.
@@ -220,7 +220,7 @@ Kimi tool candidates pass the same source check and Headless gate as local candi
 Kimi tool generation and repair include recent chat turns from the shared workspace.
 When Kimi is selected and the message field is empty, Create tool and Revise tool use the recent conversation as the request.
 Local tool generation still requires request text in the field.
-Local tool generation parses structured JSON edits and uses at most three full-file model calls per tool request, with compact verified kit rules and a gate-failure repair prompt on retries.
+Local tool generation parses structured JSON edits and uses at most three full-file model calls per tool request, with compact verified kit rules and a gate-failure repair prompt on retries. A model-call or JSON payload failure before gate also retries with `initialRetryPrompt` so an output-limit cut asks for a shorter file instead of repeating the identical prompt.
 Local generation and repair check the session epoch before model calls and after replies, so Cancel stops late publication.
 Local generation writes each attempt's raw reply and gate error to `build/os/generation/local-reply-<n>.json` and `local-error-<n>.txt`.
 Reject removes an unaccepted candidate directory from disk.

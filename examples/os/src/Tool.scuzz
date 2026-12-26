@@ -381,13 +381,20 @@ private def localAttempt(session: Session, process: Generate.Process, user: Stri
   for {
     editR <- IO.attempt(localOne(session, process, if (attemptN == 1) localToolRules(revise, Str.concat(request, user)) else localFixRules(revise, Str.concat(request, user)), user, attemptN, epochN))
     candidate <- editR match {
-  case Result.Err(e) => localRetryOrFail(session, process, user, request, e, revise, epochN, attemptN, remaining)
+  case Result.Err(e) => localRetryOrFail(session, process, initialRetryPrompt(user, e), request, e, revise, epochN, attemptN, remaining)
   case Result.Ok(edit) => IO.attempt(checkGenerated(session, edit, revise)).flatMap(r => r match {
   case Result.Ok(c) => IO.pure(c)
   case Result.Err(e) => localRetryOrFail(session, process, localFixUser(request, edit.source, e), request, e, revise, epochN, attemptN, remaining)
 })
 }
   } yield candidate
+
+def initialRetryPrompt(basePrompt: String, error: String): String =
+  if (Str.contains(error, "output limit")) Str.concat("""Previous attempt hit the output token limit and was cut off. Return a complete compact file under 38 non-blank lines with short helper names, no comments, and single-line View lists. Keep the user behavior.
+
+""", basePrompt) else Str.concat("""Previous reply did not yield a valid tool payload. Return only the strict tool payload matching the schema with a short summary and complete source.
+
+""", basePrompt)
 
 private def localRetryOrFail(session: Session, process: Generate.Process, nextUser: String, request: String, error: String, revise: Bool, epochN: Int, attemptN: Int, remaining: Int): IO[Candidate] =
   for {
@@ -518,10 +525,10 @@ def progressIfCurrent(session: Session, epochN: Int, msg: String): IO[Unit] =
 def kimiInitialResult(session: Session, job: String, base: String, revise: Bool, epochN: Int, previous: Result[String, Repair.Edit], remaining: Int): IO[Candidate] =
   previous match {
     case Result.Ok(edit) => kimiAttempt(session, job, edit, revise, epochN, remaining)
-    case Result.Err(error) => if (remaining <= 0) IO.fail(error) else for {
+    case Result.Err(error) => if (remaining <= 0 || Str.contains(error, "exceeds the model context")) IO.fail(error) else for {
   _ <- progressIfCurrent(session, epochN, "Kimi did not return a tool payload. Retrying within budget.")
   _ <- ensureCurrent(session, epochN)
-  next <- IO.attempt(Kimi.editTool(session.apiKey, job, base, revise))
+  next <- IO.attempt(Kimi.editTool(session.apiKey, initialRetryPrompt(job, error), base, revise))
   candidate <- kimiInitialResult(session, job, base, revise, epochN, next, remaining - 1)
 } yield candidate
   }
