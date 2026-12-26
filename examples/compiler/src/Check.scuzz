@@ -3442,7 +3442,7 @@ def ownerTuplePatErr(pat: String, ty: String, ens: List[En]): String =
   if (pat == "()") if (ty == "Unit") "" else "unit pattern needs Unit" else ownerTuplePartsErr(Str.slice(pat, 1, Str.len(pat) - 1), ty, ens)
 
 def ownerTuplePartsErr(pat: String, ty: String, ens: List[En]): String =
-  if (!hasComma(pat)) ownerPatErr(pat, ty, ens) else if (!Type.isTupStr(ty)) "tuple pattern needs a tuple" else if (List.len(splitComma(pat)) != List.len(Type.tupPartsStr(ty))) Str.concat("tuple pattern arity does not match ", ty) else ownerTupleErr(splitComma(pat), Type.tupPartsStr(ty), ens)
+  if (!hasComma(pat)) ownerPatErr(pat, ty, ens) else if (!Type.isTupStr(ty)) "tuple pattern needs a tuple: (a, b) => matches one tuple argument like List.foldLeft (acc, item), while List.map and List.filter pass one item (use x => expr)" else if (List.len(splitComma(pat)) != List.len(Type.tupPartsStr(ty))) Str.concat("tuple pattern arity does not match ", ty) else ownerTupleErr(splitComma(pat), Type.tupPartsStr(ty), ens)
 
 def ownerTupleErr(pats: List[String], tys: List[String], ens: List[En]): String =
   if (List.isEmpty(pats)) "" else ownerTupleNext(ownerPatErr(List.at(pats, 0), if (List.isEmpty(tys)) "A" else List.at(tys, 0), ens), List.tail(pats), if (List.isEmpty(tys)) tys else List.tail(tys), ens)
@@ -4419,8 +4419,13 @@ def checkEnCasesAfter(o: Out, rest: List[EnCase], ens: List[En], ts: List[String
 def checkDefWrap(name: String, ret: String, body: Expr, o: Out, span: (String, Int), ens: List[En], ts: List[String]): Out =
   if (hasErr(o)) bad(Str.concat("in ", Str.concat(name, Str.concat(": ", o.err))), o.span) else checkDefGot(name, ret, body, o, span, ens, ts)
 
+def bodyMismatchMsg(name: String, gotTy: String, ret: String): String =
+  for {
+    base = Str.concat("def ", Str.concat(name, Str.concat(" body ", Str.concat(gotTy, Str.concat(" does not match declared ", ret)))))
+  } yield if (gotTy == "Unit" && ret == "IO[Unit]") Str.concat(base, " (wrap pure Signal.set or pure value in IO.pure(...))") else base
+
 def checkDefGot(name: String, ret: String, body: Expr, o: Out, span: (String, Int), ens: List[En], ts: List[String]): Out =
-  if (hasErr(o)) o else if (tyEqParams(tyStr(o), ret, ens, ts)) bindOrigin(o, o.origin, o.ty, Type.parse(ret), ens, span) else bad(Str.concat("def ", Str.concat(name, Str.concat(" body ", Str.concat(tyStr(o), Str.concat(" does not match declared ", ret))))), spanPick(Parse.spanOf(body), span))
+  if (hasErr(o)) o else if (tyEqParams(tyStr(o), ret, ens, ts)) bindOrigin(o, o.origin, o.ty, Type.parse(ret), ens, span) else bad(bodyMismatchMsg(name, tyStr(o), ret), spanPick(Parse.spanOf(body), span))
 
 def tyEqParams(a: String, b: String, ens: List[En], ts: List[String]): Bool =
   eqPinned(a, b, List.concat(ts, enNames(ens)))

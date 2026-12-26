@@ -380,8 +380,11 @@ def tyckRes(): Bool =
 def rejects(src: String, msg: String): Bool =
   Str.contains(Check.check(src), msg)
 
+def diagnosticHintTypes(): Bool =
+  rejects("def resetVolume(volume: Signal[Int]): IO[Unit] = Signal.set(volume, 0)", "IO.pure(...)") && rejects("def resetAll(a: Signal[Int]): IO[Unit] = for { _ = Signal.set(a, 0) } yield ()", "IO.pure(...)") && rejects("def f(xs: List[String]): List[String] = List.filter(xs, (b, i) => b != \"a\")", "List.map and List.filter pass one item") && Check.check("def sum(xs: List[Int]): Int = List.foldLeft(xs, 0, (acc, n) => acc + n)") == "[]"
+
 def tyckFail(): Bool =
-  tyckDiff(srcFailOk(), wantFailOk()) && rejects(srcFailMis(), "@main body must be IO[Unit]") && tyckOra() && ioTypeArgs() && stringPlusTypes() && kitMethodAcceptedTypes()
+  tyckDiff(srcFailOk(), wantFailOk()) && rejects(srcFailMis(), "@main body must be IO[Unit]") && tyckOra() && diagnosticHintTypes() && ioTypeArgs() && stringPlusTypes() && kitMethodAcceptedTypes()
 
 def kitMethodAcceptedTypes(): Bool =
   Check.check("def f(xs: List[Int]): List[Int] = xs.map(n => n + 1)") == "[]" && Check.check("def g(s: String): String = Str.trim(s)") == "[]" && Check.check("def g(s: String): String = s.trim()") == "[]" && Check.check("def okIo(x: IO[Int]): IO[String] = x.map(n => Str.fromInt(n))") == "[]"
