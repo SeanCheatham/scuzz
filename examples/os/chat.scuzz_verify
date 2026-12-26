@@ -228,6 +228,14 @@ oracle kimiToolBodyUsesThinkingAndTool(): Bool =
 oracle kimiReferenceExamplesCheck(): Bool =
   Tool.sourceOk(Kimi.referenceApp()) && Repair.report(Kimi.parseExample()) == "[]" && Repair.report(Kimi.parseFloatExample()) == "[]" && Repair.report(Kimi.pureHandlerExample()) == "[]" && Repair.report(Kimi.searchFilterExample()) == "[]" && Repair.report(Kimi.todayDateExample()) == "[]" && Repair.report(Kimi.controlsExample()) == "[]" && Repair.report(Kimi.checkboxExample()) == "[]" && Repair.report(Kimi.floatStoreExample()) == "[]" && Str.contains(Kimi.floatStoreExample(), "calcHalf(saved)") && Str.contains(Kimi.listKitFacts(), "List.setAt") && Tool.sourceOk(Kimi.randomToolExample()) && Tool.sourceOk(Kimi.elapsedToolExample()) && Str.contains(Kimi.clockWatchBlock(), "Clock.monotonic()") && Tool.sourceOk(Kimi.dateShiftExample()) && Str.contains(Kimi.dateShiftBlock(), "Option.Some(ms)") && Tool.sourceOk(Kimi.checklistExample()) && Str.contains(Kimi.checklistBlock(), "toggleIn") && Tool.sourceOk(Kimi.replaceExample()) && Str.contains(Kimi.replaceBlock(), "Str.replace")
 
+oracle kimiDomainPromptSelection(): Bool =
+  for {
+    d = Kimi.newToolRules("a dice roller")
+    w = Kimi.newToolRules("a manual stopwatch")
+    c = Kimi.newToolRules("a simple counter")
+    all = Kimi.kitNotesFor("dice stopwatch date checklist replace checkbox slider")
+  } yield Str.contains(d, "Dice roll:") && !Str.contains(d, "Elapsed:") && Str.contains(w, "Clock.monotonic") && !Str.contains(w, "Dice roll:") && !Str.contains(c, "controlsView") && !Str.contains(c, "Dice roll:") && Str.contains(c, "loadItems") && Str.contains(c, "Float.format") && Str.byteLen(d) < Str.byteLen(all)
+
 def sourceViewShowsCode(t: Timeline): Verdict =
   Verdict.onHit(t, "outlined:View source", pair => pair match {
   case (before, after) => Timeline.signalInt(t, after, "showSource") == 1 && Timeline.signalStrHas(t, after, "sourceText", "@main def main") && Timeline.a11yHas(t, after, "outlined:Hide source")

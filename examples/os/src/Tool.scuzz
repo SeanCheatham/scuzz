@@ -305,28 +305,13 @@ def publish(session: Session, candidate: Candidate): Unit =
 def localKitFacts(): String =
   "Tool kit facts: View.checkbox(sig, label) and View.switch(sig, label) take Signal[Int] (1 is on, 0 is off), never Signal[Bool]. View.slider(value, label, min, max, step) takes Signal[Int] and positive Int step. View.segmented(selected, label, choices) takes Signal[Int] index and List[String]. View.select(selected, label, optionsSignal) takes exactly 3 args: Signal[Int] index and Signal[List[String]]. View.editor(textSignal) edits Signal[String]. View.divider() takes 0 args. Never use View.spacer, View.label, Signal.init, or a Time module. A lambda takes ONE parameter like x => expr, never (a, b) =>. List.filter and View.each pass only the item, never an index. Remove by value with List.filter(items, item => item != target). Only these icons exist: Icon.plus(), Icon.check(), Icon.close(), Icon.book(), Icon.code(), Icon.link(), Icon.settings(), Icon.send(). Never use Icon.trash(). Str.toInt(text, default) returns Int. Str.parseInt(text) and Float.parse(text) return Result. For decimals or unit conversions use Float.parse and Float.format(v, 2) with Float arithmetic. Bind Store.get, Store.set, Ui.run with <-. Bind Signal.get with = and Signal.set with _ =. A match arm body is ONE expression: write case Result.Ok(v) => IO.pure(Signal.set(out, Float.format(v, 2))) and case Result.Err(_) => IO.pure(Signal.set(out, \"Enter a number\")) on one line each, or one inline for { ... } yield () on one line for several steps. Never put unbraced statement lines after =>. Keep source under 45 compact lines and put View.column or View.row lists on one line. A handler with only _ = Signal.set steps and no <- IO call returns IO.pure(Signal.set(...)), never a pure for. Never join strings with +; use Str.concat(a, b) or interpolation. summary is a short tool name of 2 to 6 words."
 
-def localDomainBlocks(hintText: String): String =
-  for {
-    low = Str.toLower(hintText)
-    rb = if (Str.contains(low, "dice") || Str.contains(low, "die ") || Str.contains(low, "roll") || Str.contains(low, "random") || Str.contains(low, "coin")) Str.concat(" ", Kimi.randomBlock()) else ""
-    wb = if (Str.contains(low, "stopwatch") || Str.contains(low, "timer") || Str.contains(low, "elapsed") || Str.contains(low, "monotonic")) Str.concat(" ", Kimi.clockWatchBlock()) else ""
-    db = if (Str.contains(low, "date") || Str.contains(low, "calendar") || Str.contains(low, "days") || Str.contains(low, "tomorrow") || Str.contains(low, "month")) Str.concat(" ", Kimi.dateShiftBlock()) else ""
-    kb = if (Str.contains(low, "checklist") || Str.contains(low, "todo") || Str.contains(low, "toggle") || Str.contains(low, "mark done")) Str.concat(" ", Kimi.checklistBlock()) else ""
-    pb = if (Str.contains(low, "replace") || Str.contains(low, "find and") || Str.contains(low, "uppercase") || Str.contains(low, "lowercase")) Str.concat(" ", Kimi.replaceBlock()) else ""
-  } yield Str.concat(Str.concat(Str.concat(Str.concat(rb, wb), db), kb), pb)
-
-def localNeedsControls(hintText: String): Bool =
-  for {
-    low = Str.toLower(hintText)
-  } yield Str.contains(low, "checkbox") || Str.contains(low, "switch") || Str.contains(low, "slider") || Str.contains(low, "volume") || Str.contains(low, "segmented") || Str.contains(low, "dropdown") || Str.contains(low, "picker") || Str.contains(low, "view.select") || Str.contains(low, "editor") || Str.contains(low, "multiline")
-
 def localToolRules(revise: Bool, hintText: String): String =
   for {
     base = Str.replace(Repair.editRules(), "summary is one short sentence.", "summary is a short tool name of 2 to 6 words.")
     tail = if (revise) " Keep behavior the user did not ask to change." else " Replace the starter with the tool the user asked for."
-    cb = if (localNeedsControls(hintText)) Str.concat(" ", Str.concat(Kimi.checkboxBlock(), Str.concat(" More checked widget reference:", Kimi.controlsExample()))) else ""
+    cb = if (Kimi.controlsHintMatch(hintText)) Str.concat(" ", Str.concat(Kimi.checkboxBlock(), Str.concat(" More checked widget reference:", Kimi.controlsExample()))) else ""
     fs = Str.concat(" ", Kimi.floatStoreBlock())
-  } yield Str.concat(Str.concat(List.join([base, localKitFacts(), Kimi.listKitFacts(), tail, cb], " "), fs), localDomainBlocks(hintText))
+  } yield Str.concat(Str.concat(List.join([base, localKitFacts(), Kimi.listKitFacts(), tail, cb], " "), fs), Kimi.domainBlocksFor(hintText))
 
 def localFixRules(revise: Bool, hintText: String): String =
   Str.concat(localToolRules(revise, hintText), " The previous source failed Scuzz check or its Headless gate. Fix every reported error. Keep the requested behavior.")
