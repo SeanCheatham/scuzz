@@ -670,19 +670,21 @@ def expand_headless_events(init: dict, events: list) -> list:
             t = next((x for x in taps if x.get("label") == want), None) or next((x for x in taps if want.lower() in x.get("label", "").lower()), None)
             if t is None:
                 raise RuntimeError(f"no tap button matching {want!r}: taps={taps}")
-            out.append({"op": "tap", "i": t["i"]})
+            out += [{"op": "tap", "i": t["i"]}, {"op": "pump", "k": 3}]
         elif "type_index" in ev:
             idx = ev["type_index"]
             f = next((x for x in fields if x.get("i") == idx), None) or fields[idx]
-            out += [{"op": "select", "i": f["i"], "start": 0, "end": 99}, {"op": "type", "i": f["i"], "value": ev["value"]}]
+            out += [{"op": "select", "i": f["i"], "start": 0, "end": 99}, {"op": "type", "i": f["i"], "value": ev["value"]}, {"op": "pump", "k": 2}]
         elif "type_label" in ev:
             want = ev["type_label"]
             f = next((x for x in fields if x.get("label") == want), None) or next((x for x in fields if want.lower() in x.get("label", "").lower()), None)
             if f is None:
                 raise RuntimeError(f"no field matching {want!r}: fields={fields}")
-            out += [{"op": "select", "i": f["i"], "start": 0, "end": 99}, {"op": "type", "i": f["i"], "value": ev["value"]}]
+            out += [{"op": "select", "i": f["i"], "start": 0, "end": 99}, {"op": "type", "i": f["i"], "value": ev["value"]}, {"op": "pump", "k": 2}]
         else:
             out.append(ev)
+            if ev.get("op") not in ("pump", "quit"):
+                out.append({"op": "pump", "k": 2})
     out.append({"op": "pump", "k": 4})
     return out
 
