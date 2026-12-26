@@ -313,11 +313,16 @@ def localDomainBlocks(hintText: String): String =
     db = if (Str.contains(low, "date") || Str.contains(low, "calendar") || Str.contains(low, "days") || Str.contains(low, "tomorrow") || Str.contains(low, "month")) Str.concat(" ", Kimi.dateShiftBlock()) else ""
   } yield Str.concat(Str.concat(rb, wb), db)
 
+def localNeedsControls(hintText: String): Bool =
+  for {
+    low = Str.toLower(hintText)
+  } yield Str.contains(low, "checkbox") || Str.contains(low, "checklist") || Str.contains(low, "switch") || Str.contains(low, "slider") || Str.contains(low, "volume") || Str.contains(low, "segmented") || Str.contains(low, "dropdown") || Str.contains(low, "picker") || Str.contains(low, "view.select") || Str.contains(low, "editor") || Str.contains(low, "multiline")
+
 def localToolRules(revise: Bool, hintText: String): String =
   for {
     base = Str.replace(Repair.editRules(), "summary is one short sentence.", "summary is a short tool name of 2 to 6 words.")
     tail = if (revise) " Keep behavior the user did not ask to change." else " Replace the starter with the tool the user asked for."
-    cb = if (revise) "" else Str.concat(Kimi.checkboxBlock(), Str.concat(" More checked widget reference:", Kimi.controlsExample()))
+    cb = if (localNeedsControls(hintText)) Str.concat(" ", Str.concat(Kimi.checkboxBlock(), Str.concat(" More checked widget reference:", Kimi.controlsExample()))) else ""
     fs = Str.concat(" ", Kimi.floatStoreBlock())
   } yield Str.concat(Str.concat(List.join([base, localKitFacts(), Kimi.listKitFacts(), tail, cb], " "), fs), localDomainBlocks(hintText))
 
