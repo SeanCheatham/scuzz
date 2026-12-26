@@ -311,12 +311,13 @@ def localDomainBlocks(hintText: String): String =
     rb = if (Str.contains(low, "dice") || Str.contains(low, "die ") || Str.contains(low, "roll") || Str.contains(low, "random") || Str.contains(low, "coin")) Str.concat(" ", Kimi.randomBlock()) else ""
     wb = if (Str.contains(low, "stopwatch") || Str.contains(low, "timer") || Str.contains(low, "elapsed") || Str.contains(low, "monotonic")) Str.concat(" ", Kimi.clockWatchBlock()) else ""
     db = if (Str.contains(low, "date") || Str.contains(low, "calendar") || Str.contains(low, "days") || Str.contains(low, "tomorrow") || Str.contains(low, "month")) Str.concat(" ", Kimi.dateShiftBlock()) else ""
-  } yield Str.concat(Str.concat(rb, wb), db)
+    kb = if (Str.contains(low, "checklist") || Str.contains(low, "todo") || Str.contains(low, "toggle") || Str.contains(low, "mark done")) Str.concat(" ", Kimi.checklistBlock()) else ""
+  } yield Str.concat(Str.concat(Str.concat(rb, wb), db), kb)
 
 def localNeedsControls(hintText: String): Bool =
   for {
     low = Str.toLower(hintText)
-  } yield Str.contains(low, "checkbox") || Str.contains(low, "checklist") || Str.contains(low, "switch") || Str.contains(low, "slider") || Str.contains(low, "volume") || Str.contains(low, "segmented") || Str.contains(low, "dropdown") || Str.contains(low, "picker") || Str.contains(low, "view.select") || Str.contains(low, "editor") || Str.contains(low, "multiline")
+  } yield Str.contains(low, "checkbox") || Str.contains(low, "switch") || Str.contains(low, "slider") || Str.contains(low, "volume") || Str.contains(low, "segmented") || Str.contains(low, "dropdown") || Str.contains(low, "picker") || Str.contains(low, "view.select") || Str.contains(low, "editor") || Str.contains(low, "multiline")
 
 def localToolRules(revise: Bool, hintText: String): String =
   for {

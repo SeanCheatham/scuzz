@@ -603,6 +603,63 @@ def run_stopwatch_check(root: Path, cli: Path, tool_dir: Path):
             proc.wait()
 
 
+def run_checklist_check(root: Path, cli: Path, tool_dir: Path):
+    run_ops, tdir = make_headless_runner(root, cli, tool_dir)
+    store_p = tdir / ".scuzz/store.json"
+    had_store = store_p.exists()
+    prior_store = store_p.read_bytes() if had_store else None
+
+    def text_labels(d: dict) -> list[str]:
+        out: list[str] = []
+        def walk(ns):
+            for n in ns:
+                if n.get("role") == "text" and n.get("label"):
+                    out.append(n["label"])
+                walk(n.get("children", []))
+        walk(d.get("a11y", []))
+        return out
+
+    try:
+        init = run_ops([{"op": "pump", "k": 2}], "cl-init")
+        assert init.get("fields") and init.get("taps"), f"checklist check needs field and buttons: {init}"
+        fi = init["fields"][0]["i"]
+        add_t = next((t for t in init["taps"] if "add" in t.get("label", "").lower()), init["taps"][0])
+        after_add = run_ops([
+            {"op": "select", "i": fi, "start": 0, "end": 99},
+            {"op": "type", "i": fi, "value": "Milk"},
+            {"op": "tap", "i": add_t["i"]},
+            {"op": "pump", "k": 4},
+        ], "cl-add")
+        la = text_labels(after_add)
+        assert "Milk" in la, f"adding task did not show Milk: {la}"
+        skip = ("add", "clear", "reset", "remove", "delete", "save")
+        cand = [t for t in after_add["taps"] if not any(w in t.get("label", "").lower() for w in skip)]
+        assert cand, f"no row toggle button after add: taps={after_add['taps']} labels={la}"
+        toggles = [t for t in cand if "toggle" in t.get("label", "").lower()] or cand
+        before_tog = run_ops([{"op": "pump", "k": 2}], "cl-before-tog")
+        lb = text_labels(before_tog)
+        tog_i = next((t["i"] for t in before_tog["taps"] if t["i"] in {c["i"] for c in cand}), cand[0]["i"])
+        after_tog = run_ops([
+            {"op": "pump", "k": 2},
+            {"op": "tap", "i": tog_i},
+            {"op": "pump", "k": 4},
+        ], "cl-after-tog")
+        lt = text_labels(after_tog)
+        fresh = run_ops([{"op": "pump", "k": 2}], "cl-fresh")
+        lf = text_labels(fresh)
+        print(f"checklist labels added={la} before_tog={lb} after_tog={lt} fresh={lf}", flush=True)
+        assert lt != lb, f"toggling task did not change labels: {lb} vs {lt}"
+        assert "Milk" in lt, f"task missing after toggle: {lt}"
+        assert lf == lt, f"toggle state did not survive fresh process: after={lt} fresh={lf}"
+        print("CHECKLIST_CHECK_OK", flush=True)
+    finally:
+        if had_store and prior_store is not None:
+            store_p.parent.mkdir(parents=True, exist_ok=True)
+            store_p.write_bytes(prior_store)
+        elif store_p.exists():
+            store_p.unlink()
+
+
 def wait_for(pred, timeout_s: float, step: float = 2.0) -> bool:
     deadline = time.time() + timeout_s
     while time.time() < deadline:
@@ -630,6 +687,7 @@ def main() -> int:
     ap.add_argument("--wish", default=WISH, help="user wish sent to chat before Use for tool")
     ap.add_argument("--persist-check", action="store_true", help="check Headless labels survive a fresh process after taps")
     ap.add_argument("--dice-check", action="store_true", help="Headless-check a dice Roll button updates labels and yields varied outcomes")
+    ap.add_argument("--checklist-check", action="store_true", help="Headless-check add task, toggle done, and restart restore")
     ap.add_argument("--stopwatch-check", action="store_true", help="live Headless Start then Stop tap check on a manual stopwatch")
     ap.add_argument("--provider", choices=["kimi", "local"], default="kimi", help="chat and tool provider (default: kimi)")
     ap.add_argument("--select-check", action="store_true", help="Headless-check a View.select changes selected index via ArrowDown+Enter and stays responsive")
@@ -737,6 +795,9 @@ def main() -> int:
 
         if args.dice_check:
             run_dice_check(root, cli, Path(runner.sig("acceptedDir")))
+
+        if args.checklist_check:
+            run_checklist_check(root, cli, Path(runner.sig("acceptedDir")))
 
         if args.stopwatch_check:
             run_stopwatch_check(root, cli, Path(runner.sig("acceptedDir")))
