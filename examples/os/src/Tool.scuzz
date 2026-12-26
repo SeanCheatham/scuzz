@@ -425,6 +425,19 @@ def liveLocalSuite2(): IO[Unit] =
     _ <- IO.println(Str.concat("local2-suite passes=", Str.concat(Str.fromInt(countSweepPasses(lines)), "/3")))
   } yield ()
 
+def liveLocalSuite3(): IO[Unit] =
+  for {
+    slot <- Generate.chatSlot()
+    provider = Signal.make(0)
+    session <- make(slot, provider, Kimi.secret(), Signal.make(""))
+    epochN = Signal.get(session.epoch)
+    l1 <- localBenchCase(session, "dice-store", "A six-sided dice roller tool with a heading Dice and a Roll button that rolls a fair 1 to 6 result, shows the rolled number in a label, and saves the last roll in Store so it restores after restart.", epochN).flatMap(line => IO.println(line).map(_ => line))
+    l2 <- localBenchCase(session, "stopwatch-store", "A manual stopwatch tool with Start and Stop buttons that measures elapsed time between tapping Start and tapping Stop, shows elapsed seconds in a label, and saves the last elapsed milliseconds in Store so it restores after restart. Do not tick in the background.", epochN).flatMap(line => IO.println(line).map(_ => line))
+    l3 <- localBenchCase(session, "checklist-toggle", "A checklist tool where I type a task name and tap Add to put it in the list, tap a row button to mark that task done or not done, and see a label with how many tasks are done. Save tasks and done state in Store so they restore after restart.", epochN).flatMap(line => IO.println(line).map(_ => line))
+    lines = [l1, l2, l3]
+    _ <- IO.println(Str.concat("local3-suite passes=", Str.concat(Str.fromInt(countSweepPasses(lines)), "/3")))
+  } yield ()
+
 private def localBenchCase(session: Session, slug: String, request: String, epochN: Int): IO[String] =
   for {
     start <- Clock.monotonic()
