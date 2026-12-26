@@ -8,7 +8,7 @@ def prompt(): String =
   "Send a message. Select Local or Kimi in Settings. Chat and tool generation use the selected provider in this session."
 
 def history(xs: List[Turn]): List[(String, String)] =
-  List.map(xs, t => (t.role, t.text))
+  List.map(List.filter(xs, t => t.role == "you" || t.role == "scuzz"), t => (t.role, t.text))
 
 private def turnsJsonList(xs: List[Turn]): List[Json] =
   List.map(xs, t => Json.Obj([("role", Json.Str(t.role)), ("text", Json.Str(t.text))]))
@@ -39,7 +39,7 @@ private def parseOneTurn(j: Json, rest: List[Json]): List[Turn] =
     role = Json.getStr(j, "role", "")
     text = Json.getStr(j, "text", "")
     tailTurns = parseTurnItems(rest)
-  } yield if ((role == "you" || role == "scuzz") && text != "") Turn(role = role, text = text) :: tailTurns else tailTurns
+  } yield if ((role == "you" || role == "scuzz" || role == "error") && text != "") Turn(role = role, text = text) :: tailTurns else tailTurns
 
 def parseSavedTurns(raw: String): List[Turn] =
   List.takeRight(parseTurnsParsed(Json.parse(raw)), 30)
@@ -73,9 +73,11 @@ def once(c: Chat): IO[Unit] =
 def serve(c: Chat): IO[Unit] =
   for {
     seen <- Ref.get(c.gate)
-    _ <- once(c).handleErrorWith(e => IO.pure(for {
-  _ = Signal.set(c.turns, List.append(Signal.get(c.turns), Turn(role = "scuzz", text = failText(Signal.get(c.provider), e))))
-} yield Signal.set(c.status, "")))
+    _ <- once(c).handleErrorWith(e => for {
+  _ = Signal.set(c.turns, List.append(Signal.get(c.turns), Turn(role = "error", text = failText(Signal.get(c.provider), e))))
+  _ = Signal.set(c.status, "")
+  _ <- saveTurns(c)
+} yield ())
     left <- Ref.updateAndGet(c.gate, n => if (n == seen) 0 else n)
     _ <- if (left == 0) IO.pure(()) else serve(c)
   } yield ()
@@ -108,7 +110,7 @@ def draftFromReply(text: String, draft: Signal[String]): Unit =
   Signal.set(draft, toolDraftText(text))
 
 def bubble(turn: Turn, draft: Signal[String]): View =
-  if (turn.role == "you") View.align(2, 0, View.maxSize(520, 0, View.card(View.padding(12, View.gap(4, View.column([View.textColor(Theme.muted(), View.text("You")), View.text(turn.text)])))))) else View.align(0, 0, View.maxSize(520, 0, View.card(View.padding(12, View.gap(8, View.column([View.textColor(Theme.accent(), View.text("Scuzz")), View.text(turn.text), View.outlinedButton("Use for tool", _ => draftFromReply(turn.text, draft))]))))))
+  if (turn.role == "error") View.align(0, 0, View.maxSize(520, 0, View.card(View.padding(12, View.gap(4, View.column([View.textColor(Theme.muted(), View.text("Scuzz")), View.text(turn.text)])))))) else if (turn.role == "you") View.align(2, 0, View.maxSize(520, 0, View.card(View.padding(12, View.gap(4, View.column([View.textColor(Theme.muted(), View.text("You")), View.text(turn.text)])))))) else View.align(0, 0, View.maxSize(520, 0, View.card(View.padding(12, View.gap(8, View.column([View.textColor(Theme.accent(), View.text("Scuzz")), View.text(turn.text), View.outlinedButton("Use for tool", _ => draftFromReply(turn.text, draft))]))))))
 
 def emptyState(): View =
   View.center(View.maxSize(440, 0, View.card(View.padding(24, View.gap(12, View.column([View.icon(Icon.book(), Theme.accent()), View.heading(2, View.text("Scuzz")), View.textColor(Theme.muted(), View.text(prompt()))]))))))
@@ -134,7 +136,7 @@ def providerStored(n: Int): String =
 def restoreTurns(turns: Signal[List[Turn]], count: Signal[Int], xs: List[Turn]): Unit =
   for {
     _ = Signal.set(turns, xs)
-  } yield Signal.set(count, List.len(xs))
+  } yield Signal.set(count, List.len(List.filter(xs, t => t.role == "you")))
 
 def backFromSettingsLive(c: Chat): IO[Unit] =
   Store.set("os.provider", providerStored(Signal.get(c.provider))).handleErrorWith(_ => IO.pure(())).flatMap(_ => IO.pure(Signal.set(c.page, 0)))

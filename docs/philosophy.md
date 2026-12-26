@@ -124,10 +124,12 @@ The macOS window can enter full screen.
 The session keeps each message.
 The session saves the last 30 valid chat turns in workspace Store key `os.turns` on send and on reply.
 Each saved turn text holds at most 3000 characters.
-Only `you` and `scuzz` roles with non-empty text are restored.
-Live startup restores saved turns and sets the count signal to the restored length.
+Only `you`, `scuzz`, and `error` roles with non-empty text are restored.
+Live startup restores saved turns and sets the count signal to the number of restored `you` turns.
 Simulation does not read or write `os.turns`.
-Assistant chat bubbles show a `Use for tool` button.
+Assistant `scuzz` chat bubbles show a `Use for tool` button.
+A failed chat reply appends an `error` turn with the failure text, clears `status`, saves turns, and renders without `Use for tool`. `history` excludes `error` turns so failures do not enter model chat history or tool context digests.
+Local chat strips text through the last `</think>` tag and cuts off any trailing unclosed `<think>` block before accepting the reply, and writes the raw chat response to `build/os/generation/local-chat-reply.json`.
 `Use for tool` copies the trimmed reply text capped at 2000 characters into the shared `draft` field.
 `Use for tool` does not send a chat message or start tool generation by itself.
 New chat clears `turns` and `count` and writes an empty turn list to `os.turns` in live sessions.
@@ -184,7 +186,7 @@ Undo requires the snapshot id to pass `idOk`, match the selected tool, and belon
 Delete tool also drops that tool's snapshots from `.scuzz/os/undo.json` and deletes `undo.json` when no snapshots remain.
 Live startup loads `.scuzz/os/undo.json` into the session stack and drops snapshots whose id is not in the restored catalog. Undo works as one LIFO stack across tools: a later revision on another tool sits on top until undone.
 Local chat and local tool generation share one local inference process.
-The owned local inference process runs with a 6144-token context and caps server output at 1536 tokens. Local chat requests cap output at 1024 tokens. Local tool edit requests cap output at 1536 tokens.
+The owned local inference process runs with a 6144-token context and caps server output at 1536 tokens. Local chat requests cap output at 1024 tokens. Local tool edit requests cap output at 1536 tokens. The server reasoning budget is 512 tokens with a budget-exhaustion message that instructs the model to write the final answer. Local chat requests send `reasoning_effort` `"low"`, strip thinking tags from the reply, and retry one chat completion once if the cleaned reply text is empty. Local chat `reasoning_effort` `"none"` is avoided because the pinned backend does not treat `"none"` as a valid effort level and still thinks.
 
 A local model is the default for every generation task.
 Install the OS on a machine that can run a local model.
@@ -205,7 +207,9 @@ Kimi and local tool system prompts state verified kit signatures for checkbox, s
 Both tool prompts also state exact List prefix rules (`List.at`, `List.setAt`, `List.fill(n, value)`, `List.len(xs)`, and no `List.repeat`, `xs(i)`, or `.len` property) and checkbox contracts: `View.checkbox` toggles its own `Signal[Int]` with no callback and never receives a derived `Signal.map` signal. Both prompts include a checked checkbox and Store reference that saves on a `Save` button and initializes its label from loaded Store values. Both prompts also include the checked multi-widget reference covering switch, slider, segmented, select, and editor kits.
 Both prompts include a Float and Store label persistence rule and checked reference: a computed label that must survive restart is formatted by one pure helper called both after `Store.set` in the action handler and to initialize the label Signal from `Store.get` at startup. A saved computed label never starts from a fixed empty string while only the input is restored.
 Tool prompts state `Random.nextInt(bound)` returns `IO[Int]` uniform from 0 to `bound - 1` with `bound >= 1`, and include a checked 1–6 dice reference that persists the last roll to Store.
-Tool prompts state `Clock.monotonic()` returns `IO[Int]` milliseconds and include a checked manual Start/Stop stopwatch reference that guards `s <= 0` and `t < s`, saves elapsed milliseconds to Store, and uses no background timer loop. Local new-tool prompts include both full references; local revise prompts include their concise rules.
+Tool prompts state `Clock.monotonic()` returns `IO[Int]` milliseconds and include a checked manual Start/Stop stopwatch reference that guards `s <= 0` and `t < s`, saves elapsed milliseconds to Store, and uses no background timer loop.
+Tool prompts state `Clock.parse(text)` returns `Option[Int]` (matched with `Option.Some` and `Option.None`, never `Result`) and needs a full ISO timestamp with zone, so a 10-character `YYYY-MM-DD` date is parsed by appending `"T00:00:00Z"`. `Clock.addDays(ms, days)` and `Clock.formatDate(ms)` are pure `Int` and `String` helpers and bind with `=`.
+Local tool prompts select domain reference blocks (random dice, manual stopwatch, date arithmetic) by keywords in the lowercased request and user text, instead of appending every domain example to every prompt. Kimi prompts include all three domain blocks in `kitNotes`.
 Kimi and local chat proposals describe one or two sentences without code and limit tool proposals to simple local controls with Store persistence, without automatic daily resets, background timers, notifications, or network services.
 Kimi repairs source with full-file rewrites.
 Kimi tool generation and repair use at most three model calls per tool request.

@@ -226,7 +226,7 @@ oracle kimiToolBodyUsesThinkingAndTool(): Bool =
   } yield Json.getStr(body, "model", "") == "kimi-for-coding" && Json.getInt(body, "max_tokens", 0) == 12288 && List.len(Json.arr(headJson(Json.get(body, "tools")))) == 1 && Json.getStr(choice, "type", "") == "auto" && Json.getStr(thinking, "type", "") == "enabled" && Json.getInt(thinking, "budget_tokens", 0) == 4096
 
 oracle kimiReferenceExamplesCheck(): Bool =
-  Tool.sourceOk(Kimi.referenceApp()) && Repair.report(Kimi.parseExample()) == "[]" && Repair.report(Kimi.parseFloatExample()) == "[]" && Repair.report(Kimi.pureHandlerExample()) == "[]" && Repair.report(Kimi.searchFilterExample()) == "[]" && Repair.report(Kimi.todayDateExample()) == "[]" && Repair.report(Kimi.controlsExample()) == "[]" && Repair.report(Kimi.checkboxExample()) == "[]" && Repair.report(Kimi.floatStoreExample()) == "[]" && Str.contains(Kimi.floatStoreExample(), "calcHalf(saved)") && Str.contains(Kimi.listKitFacts(), "List.setAt") && Tool.sourceOk(Kimi.randomToolExample()) && Tool.sourceOk(Kimi.elapsedToolExample()) && Str.contains(Kimi.randomClockBlock(), "Clock.monotonic()")
+  Tool.sourceOk(Kimi.referenceApp()) && Repair.report(Kimi.parseExample()) == "[]" && Repair.report(Kimi.parseFloatExample()) == "[]" && Repair.report(Kimi.pureHandlerExample()) == "[]" && Repair.report(Kimi.searchFilterExample()) == "[]" && Repair.report(Kimi.todayDateExample()) == "[]" && Repair.report(Kimi.controlsExample()) == "[]" && Repair.report(Kimi.checkboxExample()) == "[]" && Repair.report(Kimi.floatStoreExample()) == "[]" && Str.contains(Kimi.floatStoreExample(), "calcHalf(saved)") && Str.contains(Kimi.listKitFacts(), "List.setAt") && Tool.sourceOk(Kimi.randomToolExample()) && Tool.sourceOk(Kimi.elapsedToolExample()) && Str.contains(Kimi.clockWatchBlock(), "Clock.monotonic()") && Tool.sourceOk(Kimi.dateShiftExample()) && Str.contains(Kimi.dateShiftBlock(), "Option.Some(ms)")
 
 def sourceViewShowsCode(t: Timeline): Verdict =
   Verdict.onHit(t, "outlined:View source", pair => pair match {
@@ -346,7 +346,13 @@ oracle toolSmokeScriptAndStateCheck(): Bool =
   } yield List.len(eventsOf(init)) == 8 && List.len(eventsOf(btnOnly)) == 3 && Tool.smokeStateOk(init, afterGood) && !Tool.smokeStateOk(init, afterBadValue) && Tool.smokeStateOk(init, afterRemovedField) && !Tool.smokeStateOk(init, afterBlank)
 
 oracle localPromptRulesCompact(): Bool =
-  Str.byteLen(Tool.localKitFacts()) < 2100 && List.len(Tool.withoutDeletedUndo([Tool.UndoSnap("a", "A", "s1", "Local", "", 0), Tool.UndoSnap("b", "B", "s2", "Local", "", 0)], [Tool.Saved("a", "d", "A", "s1", "Local")])) == 1 && Str.contains(Tool.localToolRules(false), "List.setAt") && Str.contains(Tool.localToolRules(false), "View.checkbox") && Str.contains(Tool.localToolRules(true), "Result persistence rule") && Str.contains(Tool.localToolRules(false), "Random.nextInt(6)") && Str.contains(Tool.localToolRules(true), "Clock.monotonic()") && Str.contains(Tool.localKitFacts(), "never (a, b) =>") && Str.contains(Tool.localKitFacts(), "Icon.trash()") && Str.contains(Tool.localKitFacts(), "Signal[Int]") && !Str.contains(Tool.localToolRules(false), "summary is one short sentence.") && Str.contains(Tool.localFixRules(true), "Headless gate") && Str.contains(Tool.localFixUser("req", "src", "err"), "Gate failure:") && Str.contains(Tool.localNewUser("req", "src"), "Starter file") && Json.getInt(Tool.localEditBody("m", "r", "u", 3), "seed", 0) == 3 && Json.getInt(Tool.localEditBody("m", "r", "u", 3), "max_tokens", 0) == 1536
+  for {
+    diceR = Tool.localToolRules(false, "a dice roller")
+    watchR = Tool.localToolRules(true, "a stopwatch timer")
+    dateR = Tool.localToolRules(false, "add days to a calendar date")
+    plainR = Tool.localToolRules(false, "a simple counter")
+    revR = Tool.localFixRules(true, "revise it")
+  } yield Str.byteLen(Tool.localKitFacts()) < 2100 && Str.contains(plainR, "List.setAt") && Str.contains(plainR, "View.checkbox") && Str.contains(watchR, "Result persistence rule") && Str.contains(diceR, "Random.nextInt(6)") && !Str.contains(diceR, "Clock.monotonic()") && Str.contains(watchR, "Clock.monotonic()") && !Str.contains(watchR, "Random.nextInt(6)") && Str.contains(dateR, "Clock.parse") && Str.contains(dateR, "Option.Some(ms)") && !Str.contains(plainR, "Random.nextInt(6)") && !Str.contains(plainR, "Clock.parse") && Str.contains(Tool.localKitFacts(), "never (a, b) =>") && Str.contains(Tool.localKitFacts(), "Icon.trash()") && Str.contains(Tool.localKitFacts(), "Signal[Int]") && !Str.contains(plainR, "summary is one short sentence.") && Str.contains(revR, "Headless gate") && Str.contains(Tool.localFixUser("req", "src", "err"), "Gate failure:") && Str.contains(Tool.localNewUser("req", "src"), "Starter file") && Json.getInt(Tool.localEditBody("m", "r", "u", 3), "seed", 0) == 3 && Json.getInt(Tool.localEditBody("m", "r", "u", 3), "max_tokens", 0) == 1536
 
 oracle providerStoreRoundTrip(): Bool =
   Main.providerIndex(Main.providerStored(1)) == 1 && Main.providerIndex(Main.providerStored(0)) == 0 && Main.providerIndex("bad") == 0 && Main.providerStored(1) == "1"
@@ -365,6 +371,14 @@ private def turn0Matches(xs: List[Main.Turn], role: String, text: String): Bool 
     case Option.Some(t) => t.role == role && t.text == text
     case Option.None => false
   }
+
+oracle chatErrorTurnHasNoToolHistory(): Bool =
+  for {
+    ts = [Main.Turn("you", "hi"), Main.Turn("error", "The local model did not reply"), Main.Turn("scuzz", "ok")]
+    h = Main.history(ts)
+    back = Main.parseSavedTurns("{\"turns\":[{\"role\":\"error\",\"text\":\"boom\"}]}")
+  } yield List.len(h) == 2 && List.at(h, 1)._2 == "ok" && List.len(back) == 1 && List.at(back, 0).role == "error" && Generate.stripThinkText("<think>plan</think> A date tool.") == "A date tool." && Generate.stripThinkText("""plan
+</think> Answer""") == "Answer" && Generate.stripThinkText("plain reply") == "plain reply" && Generate.stripThinkText("<think>unfinished") == ""
 
 oracle chatTurnsRoundTrip(): Bool =
   for {

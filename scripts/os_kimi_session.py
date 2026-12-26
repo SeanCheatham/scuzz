@@ -41,6 +41,14 @@ def turn_text(t) -> str:
         return t.get("text", "")
     return str(t)
 
+
+def turn_role(t) -> str:
+    if isinstance(t, dict) and "payload" in t:
+        return str(t.get("payload", ["", ""])[0])
+    if isinstance(t, dict):
+        return str(t.get("role", ""))
+    return ""
+
 class SessionRunner:
     def __init__(self, root: Path, cli: Path):
         self.root = root
@@ -674,7 +682,8 @@ def main() -> int:
         else:
             raise RuntimeError(f"{gen_label} did not answer the chat request: status={runner.sig('status')!r}")
         turns = runner.sig("turns")
-        proposal = turn_text(turns[1])
+        assert turns and turn_role(turns[-1]) == "scuzz" and not any(turn_role(t) == "error" for t in turns), f"chat failed instead of proposing a tool: {turns}"
+        proposal = turn_text(turns[-1])
         print(f"live {gen_label} proposal: {proposal}", flush=True)
         assert runner.count_label("Use for tool") == 1, "expected one Use for tool button on live reply"
 
