@@ -371,7 +371,7 @@ The script removes the temporary compiler.
 Do not ship two toolchains.
 Product version lives in `VERSION`.
 
-`examples/repair` `elaborate` (`fixColon`) never rewrites `:` to `=` after an `enum` or `trait` keyword or before a `case` token. Earlier it corrupted `enum Priority:\n case ...` into `enum Priority =case Low`, which made enum tool sources fail `sourceOk` and `Repair.finish`.
+`examples/repair` `elaborate` (`fixColon`) never rewrites `:` to `=` when a newline follows the colon (`enum`, `trait`, and `impl ... for ...:` headers) or after an `enum` or `trait` keyword or before a `case` token. Earlier it corrupted `enum Priority:\n case ...` into `enum Priority =case Low`, which made enum tool sources fail `sourceOk` and `Repair.finish`.
 `examples/syntax` is the lexer and parser.
 Call argument mismatch diagnostics add fix hints when a `Signal[...]` parameter gets a plain value (pass the Signal or wrap in `Signal.make`), when a `Signal[...]` value goes to a non-`Signal` parameter (read with `Signal.get`), or when `Unit` goes to an `IO[...]` parameter (`IO.pure(())`).
 `Parse.parseErrorNotes` upgrades parse hints involving the identifier `let` to `pure binding name = expr (Scuzz has no let keyword)`, and an unbound variable named `let` reports a message pointing to `name = expr` bindings. Both `scuzz check` and `scuzz lsp` share these notes. Tool prompts state pure bindings never use `let`.

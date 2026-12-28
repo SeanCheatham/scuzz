@@ -580,3 +580,30 @@ oracle localSharedRulesAndDigest(): Bool =
 oracle kimiEnumBlockChecks(): Bool =
   Str.contains(Kimi.complexBlocksFor("Tasks with priority levels"), "enum Priority:") && !Str.contains(Kimi.complexBlocksFor("plain counter"), "enum Priority:") && Tool.sourceOk(Kimi.enumJsonExample())
 
+oracle repairPreservesHeaderColons(): Bool =
+  Repair.report("""record Marker()
+
+trait Score:
+  def score(n: Int): Int
+impl Score for Marker:
+  def score(n: Int): Int = n + 2
+
+def score(m: Marker): Int = m.score(1)
+""") == "[]" && Repair.report("""trait Show[A]:
+  def render(x: A): String
+
+record Pair(x: Int)
+
+impl Show[Int] for Pair:
+  def render(x: Int): String = Str.fromInt(x)
+""") == "[]" && Repair.report("""enum Box[T]:
+  case Empty
+  case Full(v: T)
+
+def get(b: Box[Int]): Int =
+  b match {
+    case Box.Empty => 0
+    case Box.Full(n) => n
+  }
+""") == "[]"
+

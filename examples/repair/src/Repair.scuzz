@@ -246,9 +246,16 @@ def fixColonId(sp: (List[Tok], List[Tok]), rest: List[Tok], acc: List[Tok], id: 
     case (ws, more) => if (!prevHeaderKw(acc) && !List.isEmpty(more) && isSym(List.at(more, 0), ":")) fixColonDecide(splitWs(List.tail(more)), ws, acc, id) else fixColon2(rest, id :: acc)
   }
 
+def wsHasNl(ws: List[Tok]): Bool =
+  if (List.isEmpty(ws)) false else if (Str.contains(List.at(ws, 0).s, """
+""")) true else wsHasNl(List.tail(ws))
+
+def fixColonKeep(after: List[Tok], ws: List[Tok], acc: List[Tok], id: Tok, afterWs: List[Tok]): List[Tok] =
+  fixColon2(after, pushAll(Tok("y", ":") :: pushAll(acc, id :: ws), afterWs))
+
 def fixColonDecide(sp: (List[Tok], List[Tok]), ws: List[Tok], acc: List[Tok], id: Tok): List[Tok] =
   sp match {
-    case (afterWs, after) => if (!List.isEmpty(after) && isId(List.at(after, 0), "case")) fixColon2(after, pushAll(Tok("y", ":") :: pushAll(acc, id :: ws), afterWs)) else if (isValue(after)) fixColon2(after, Tok("y", "=") :: Tok("w", " ") :: id :: acc) else fixColon2(after, pushAll(Tok("y", ":") :: pushAll(acc, id :: ws), afterWs))
+    case (afterWs, after) => if (wsHasNl(afterWs) || !List.isEmpty(after) && isId(List.at(after, 0), "case")) fixColonKeep(after, ws, acc, id, afterWs) else if (isValue(after)) fixColon2(after, Tok("y", "=") :: Tok("w", " ") :: id :: acc) else fixColonKeep(after, ws, acc, id, afterWs)
   }
 
 def isValue(ts: List[Tok]): Bool =
