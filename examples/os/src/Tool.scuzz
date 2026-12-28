@@ -784,7 +784,7 @@ def liveLocalSuite(): IO[Unit] =
     l2 <- localBenchCase(session, "reading-list", "A reading list tool with a text field for a book title, an Add button that appends the title to a list and saves to Store, and a Remove button on each row. Load saved items from Store on start.", epochN).flatMap(line => IO.println(line).map(_ => line))
     l3 <- localBenchCase(session, "slider-volume", "A volume tool with a slider from 0 to 100, a label showing the volume value, and a Reset volume button that sets volume to 0.", epochN).flatMap(line => IO.println(line).map(_ => line))
     lines = [l1, l2, l3]
-    _ <- IO.println(Str.concat("local-suite passes=", Str.concat(Str.fromInt(countSweepPasses(lines)), "/3")))
+    _ <- localSuiteFinish("local-suite", "local", lines)
   } yield ()
 
 def liveLocalSuite2(): IO[Unit] =
@@ -797,7 +797,7 @@ def liveLocalSuite2(): IO[Unit] =
     l2 <- localBenchCase(session, "word-count", "A word counter tool with a text field and a Count words button that counts non-empty words in the text and shows a label with the word count. Handle empty text by showing 0.", epochN).flatMap(line => IO.println(line).map(_ => line))
     l3 <- localBenchCase(session, "level-segmented", "A level picker tool with View.segmented choices Low, Medium, High and a label showing the selected level name that updates from the segmented Signal[Int] index.", epochN).flatMap(line => IO.println(line).map(_ => line))
     lines = [l1, l2, l3]
-    _ <- IO.println(Str.concat("local2-suite passes=", Str.concat(Str.fromInt(countSweepPasses(lines)), "/3")))
+    _ <- localSuiteFinish("local2-suite", "local2", lines)
   } yield ()
 
 def liveLocalSuite3(): IO[Unit] =
@@ -810,7 +810,7 @@ def liveLocalSuite3(): IO[Unit] =
     l2 <- localBenchCase(session, "stopwatch-store", "A manual stopwatch tool with Start and Stop buttons that measures elapsed time between tapping Start and tapping Stop, shows elapsed seconds in a label, and saves the last elapsed milliseconds in Store so it restores after restart. Do not tick in the background.", epochN).flatMap(line => IO.println(line).map(_ => line))
     l3 <- localBenchCase(session, "checklist-toggle", "A checklist tool where I type a task name and tap Add to put it in the list, tap a row button to mark that task done or not done, and see a label with how many tasks are done. Save tasks and done state in Store so they restore after restart.", epochN).flatMap(line => IO.println(line).map(_ => line))
     lines = [l1, l2, l3]
-    _ <- IO.println(Str.concat("local3-suite passes=", Str.concat(Str.fromInt(countSweepPasses(lines)), "/3")))
+    _ <- localSuiteFinish("local3-suite", "local3", lines)
   } yield ()
 
 private def localBenchCase(session: Session, slug: String, request: String, epochN: Int): IO[String] =
@@ -1018,6 +1018,19 @@ def liveKimiSuite2(): IO[Unit] =
 
 def countSweepPasses(lines: List[String]): Int =
   List.len(List.filter(lines, l => Str.contains(l, " pass ms=")))
+
+def localSuiteOk(lines: List[String]): Bool =
+  List.len(lines) == 3 && countSweepPasses(lines) == 3
+
+private def localSuiteFinish(label: String, okWord: String, lines: List[String]): IO[Unit] =
+  for {
+    summary = Str.concat(label, Str.concat(" passes=", Str.concat(Str.fromInt(countSweepPasses(lines)), "/3")))
+    _ <- IO.println(summary)
+    _ <- Fs.mkdirs("build/os/generation").handleErrorWith(_ => IO.pure(()))
+    _ <- Fs.write(Str.concat("build/os/generation/", Str.concat(label, "-summary.txt")), List.join(List.append(lines, summary), """
+""")).handleErrorWith(_ => IO.pure(()))
+    _ <- if (localSuiteOk(lines)) IO.println(Str.concat(okWord, " proof ok")) else IO.fail(summary)
+  } yield ()
 
 def liveKimiSweep(): IO[Unit] =
   for {

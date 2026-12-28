@@ -678,6 +678,9 @@ def sharedRestoreConfirmClosesModal(t: Timeline): Verdict =
   case (before, after) => Timeline.signalInt(t, before, "sharedRestoreConfirm") == 1 && Timeline.signalInt(t, after, "sharedRestoreConfirm") == 0 && !Timeline.a11yHas(t, after, "danger:Confirm shared restore")
 })
 
+oracle localSuiteGateRequiresAllThree(): Bool =
+  Tool.localSuiteOk(["local-suite a pass ms=1", "local-suite b pass ms=2", "local-suite c pass ms=3"]) && !Tool.localSuiteOk(["local-suite a pass ms=1", "local-suite b pass ms=2", "local-suite c fail ms=3"]) && !Tool.localSuiteOk(["local-suite a pass ms=1", "local-suite b pass ms=2", "local-suite c pass ms=3", "local-suite d pass ms=4"]) && !Tool.localSuiteOk([])
+
 oracle kimiArchiveTagAndStemHelpers(): Bool =
   Tool.kimiArchiveTag("job a") == Tool.kimiArchiveTag("job a") && Tool.kimiArchiveTag("job a") != Tool.kimiArchiveTag("job b") && Str.len(Tool.kimiArchiveTag("job a")) == 8 && Str.endsWith(Tool.kimiArchiveStem("gate", Tool.kimiArchiveTag("job a"), 1), Str.concat("-", Str.fromInt(1))) && Str.contains(Tool.kimiArchiveStem("gate", Tool.kimiArchiveTag("job a"), 2), "kimi-gate-")
 
