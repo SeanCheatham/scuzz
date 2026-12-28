@@ -122,7 +122,13 @@ def joinTy(a: String, b: String): String =
   if (a == "") b else if (b == "" || a == b) a else "?"
 
 def finish(src: String): String =
-  if (Check.check(src) == "[]") src else finishParsed(elaborate(src), Parse.parseFile("Main", elaborate(src)))
+  if (Check.check(src) == "[]") src else finishElaborated(src, elaborate(src))
+
+def finishElaborated(raw: String, elab: String): String =
+  finishElabText(raw, finishParsed(elab, Parse.parseFile("Main", elab)))
+
+def finishElabText(raw: String, text: String): String =
+  if (Check.check(text) == "[]") text else raw
 
 def finishParsed(src: String, p: Parse.Prog): String =
   if (Parse.hasParseError(p)) src else Parse.pretty(p)
