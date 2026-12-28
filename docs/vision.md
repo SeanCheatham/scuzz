@@ -17,6 +17,7 @@ Agents write the language.
 The OS generates tools and experiences in Scuzz for a human user.
 The user and the OS create each tool together.
 The first OS interface is a chat window.
+The OS also has an Apps launcher page for launching and selecting saved tools without using chat.
 The interface can change.
 A local model is the default generator.
 Chat Settings can select Kimi for chat and tool generation with a session API key.
