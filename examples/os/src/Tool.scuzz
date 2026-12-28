@@ -85,11 +85,18 @@ def writeCandidate(dir: String, source: String): IO[Unit] =
   _ <- Fs.write(Fs.join(Fs.join(dir, "src"), "Main.scuzz"), source)
 } yield ()
 
+def cliPathChoice(scuzzEnv: String, installedPath: String, checkoutPath: String): String =
+  if (Str.trim(scuzzEnv) != "") Str.trim(scuzzEnv) else if (installedPath != "") installedPath else if (checkoutPath != "") checkoutPath else "scuzz"
+
 def cli(): IO[String] =
-  Sys.getenv("SCUZZ").flatMap(configured => if (configured != "") IO.pure(configured) else Sys.getenv("SCUZZ_HOME").flatMap(home => if (home == "") IO.pure("scuzz") else for {
-  path = Fs.join(home, "bin/scuzz")
-  hit <- Fs.exists(path)
-} yield if (hit != 0) path else "scuzz"))
+  for {
+    configured <- Sys.getenv("SCUZZ")
+    home <- Sys.getenv("SCUZZ_HOME")
+    instPath = Fs.join(home, "bin/scuzz")
+    coPath = Fs.join(home, "examples/cli/build/cli")
+    instHit <- if (home == "") IO.pure(0) else Fs.exists(instPath).handleErrorWith(_ => IO.pure(0))
+    coHit <- if (home == "") IO.pure(0) else Fs.exists(coPath).handleErrorWith(_ => IO.pure(0))
+  } yield cliPathChoice(configured, if (instHit != 0) instPath else "", if (coHit != 0) coPath else "")
 
 def childEnv(): String =
   "env -u SCUZZ_UI_RUNTIME -u SCUZZ_UI_WIDTH -u SCUZZ_UI_HEIGHT -u SCUZZ_UI_SCALE -u SCUZZ_SNAPSHOT_PATH -u SCUZZ_UI_DEBUG_DUMP -u SCUZZ_UI_RECORD -u SCUZZ_UI_INJECT -u SCUZZ_UI_SCRIPT -u SCUZZ_UI_SERVE -u SCUZZ_FUZZ_DUMP -u SCUZZ_UI_RELOAD_STAMP -u SCUZZ_UI_RELOAD_CODE -u SCUZZ_OS_TOOL_PROOF -u SCUZZ_OS_KIMI_PROOF -u SCUZZ_UI_TITLE "

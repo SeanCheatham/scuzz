@@ -992,3 +992,182 @@ def liveComplexSuite4(): IO[Unit] =
     _ <- if (passCount(lines) == 3) IO.println("complex4 proof ok") else IO.fail(summary)
   } yield ()
 
+private def cx5MenuItem(name: String, price: Float, active: Bool): Json =
+  Json.Obj([("name", Json.Str(name)), ("price", Json.Float(price)), ("active", Json.Bool(active))])
+
+def cx5MenuSeed(firstPrice: Float): String =
+  for {
+    arr = Json.Arr([cx5MenuItem("Espresso", firstPrice, true), cx5MenuItem("Muffin", 4.0, false), cx5MenuItem("Latte", 3.75, true)])
+    doc = Json.Obj([("cafe.menu", Json.Str(jsonStr(arr)))])
+  } yield jsonStr(doc)
+
+private def cx5SeedCard(title: String, col: String, tag: String): Json =
+  Json.Obj([("title", Json.Str(title)), ("col", Json.Str(col)), ("tag", Json.Str(tag))])
+
+def cx5WipSeed(): String =
+  for {
+    arr = Json.Arr([cx5SeedCard("Design", "todo", "ui"), cx5SeedCard("BuildUI", "doing", "core"), cx5SeedCard("WriteDocs", "doing", "docs")])
+    doc = Json.Obj([("flow.cards", Json.Str(jsonStr(arr)))])
+  } yield jsonStr(doc)
+
+def cx5CardsArray(rawStore: String): List[Json] =
+  Json.parse(rawStore) match {
+    case Result.Err(_) => []: List[Json]
+    case Result.Ok(doc) => Json.parse(Json.getStr(doc, "flow.cards", "")) match {
+  case Result.Err(_) => []: List[Json]
+  case Result.Ok(arr) => if (Json.isArr(arr)) Json.arr(arr) else []: List[Json]
+}
+  }
+
+private def cx5CountCol(items: List[Json], col: String): Int =
+  List.head(items) match {
+    case Option.None => 0
+    case Option.Some(item) => (if (Json.getStr(item, "col", "") == col) 1 else 0) + cx5CountCol(List.tail(items), col)
+  }
+
+private def cx5CardField(items: List[Json], title: String, field: String): String =
+  List.head(items) match {
+    case Option.None => ""
+    case Option.Some(item) => if (Json.getStr(item, "title", "") == title) Json.getStr(item, field, "") else cx5CardField(List.tail(items), title, field)
+  }
+
+def cx5FlowCountsOk(rawStore: String, todoN: Int, doingN: Int, doneN: Int): Bool =
+  for {
+    arr = cx5CardsArray(rawStore)
+  } yield List.len(arr) == todoN + doingN + doneN && cx5CountCol(arr, "todo") == todoN && cx5CountCol(arr, "doing") == doingN && cx5CountCol(arr, "done") == doneN && cx5CardField(arr, "Design", "tag") == "ui" && cx5CardField(arr, "BuildUI", "tag") == "core" && cx5CardField(arr, "WriteDocs", "tag") == "docs"
+
+private def cx5RequireTap(dumpRaw: String, labelPart: String): IO[Json] =
+  for {
+    idx = findTapByLabelPart(dumpRaw, labelPart)
+    op <- if (idx < 0) IO.fail(Str.concat("expected tap target missing: ", labelPart)) else IO.pure(tapOp(idx))
+  } yield op
+
+private def cx5MenuCheck(exe: String, sharedFile: String, c: Tool.Candidate): IO[Unit] =
+  for {
+    home <- Tool.crateHome()
+    init <- runOpsDump(exe, home, c.dir, "c5m0", pumpEvents(4), sharedFile)
+    la0 = Tool.dumpLabels(init)
+    _ <- if (labelsContain(la0, "Active total: 6.25") && labelsContain(la0, "Espresso") && labelsContain(la0, "Latte") && !labelsContain(la0, "Muffin")) IO.pure(()) else IO.fail(Str.concat("menu startup labels wrong; labels=", List.join(List.take(la0, 25), "|")))
+    rb <- cx5RequireTap(init, "Refresh menu")
+    updatedSeed = cx5MenuSeed(3.25)
+    _ <- Fs.write(sharedFile, updatedSeed)
+    afterRefresh <- runOpsDump(exe, home, c.dir, "c5m1", List.concat([rb], pumpEvents(25)), sharedFile)
+    la1 = Tool.dumpLabels(afterRefresh)
+    _ <- if (labelsContain(la1, "Active total: 7.00") && labelsContain(la1, "Espresso") && labelsContain(la1, "Latte") && !labelsContain(la1, "Muffin")) IO.pure(()) else IO.fail(Str.concat("menu Refresh after external edit wrong; labels=", List.join(List.take(la1, 25), "|")))
+    rawAfter <- Fs.read(sharedFile)
+    _ <- if (rawAfter == updatedSeed) IO.pure(()) else IO.fail("menu tool wrote to shared Store despite read-only contract")
+    fresh <- runOpsDump(exe, home, c.dir, "c5m2", pumpEvents(4), sharedFile)
+    _ <- if (labelsContain(Tool.dumpLabels(fresh), "Active total: 7.00")) IO.pure(()) else IO.fail("menu fresh process did not reload updated Active total: 7.00 from shared Store")
+  } yield ()
+
+private def cx5MenuCase(session: Tool.Session, exe: String, home: String, digestShared: String): IO[String] =
+  for {
+    start <- Clock.monotonic()
+    _ <- Fs.write(digestShared, cx5MenuSeed(2.5))
+    req = "A read-only shared workspace menu board. Look at Existing shared workspace data in your instructions: exactly one existing shared key holds a JSON array string of menu item objects. Discover that key name from the shared data context (do not guess a different key) and use the record field names visible there for item label, numeric unit cost, and offered boolean flag. At startup read that shared value with Store.getShared(key) and parse the JSON array from its string value. Show one text row per item whose offered flag is true with the item label text, and do NOT render a text row for items whose offered flag is false. Show a label formatted exactly Active total: X.XX (two decimals with Float.format) summing unit costs of only the offered items; for the seeded context data this is Active total: 6.25. Include a button labeled exactly Refresh menu that reloads from Store.getShared and recomputes rows and label. Handle missing key or invalid JSON with label Active total: 0.00 and no rows. Never write to or delete from shared Store. Compute totals with pure helpers and index recursion such as sumAt(items, i) with List.getOrElse rather than foldLeft or multi-name lambdas."
+    res <- IO.attempt(Tool.generateKimi(session, req, Tool.starter(), false))
+    stop <- Clock.monotonic()
+    out <- caseResult("cx5-menu-discover", Str.fromInt(stop - start), res, c => cx5MenuCheck(exe, digestShared, c), digestShared)
+  } yield out
+
+private def cx5WipCheck(exe: String, sharedFile: String, c: Tool.Candidate): IO[Unit] =
+  for {
+    home <- Tool.crateHome()
+    init <- runOpsDump(exe, home, c.dir, "c5w0", pumpEvents(4), sharedFile)
+    la0 = Tool.dumpLabels(init)
+    _ <- if (labelsContain(la0, "Todo: 1") && labelsContain(la0, "Doing: 2") && labelsContain(la0, "Done: 0")) IO.pure(()) else IO.fail(Str.concat("wip initial counts wrong; labels=", List.join(List.take(la0, 25), "|")))
+    nextDesign <- cx5RequireTap(init, "Next Design")
+    afterRefusal <- runOpsDump(exe, home, c.dir, "c5w1", List.concat([nextDesign], pumpEvents(30)), sharedFile)
+    la1 = Tool.dumpLabels(afterRefusal)
+    raw1 <- Fs.read(sharedFile)
+    _ <- if (labelsContain(la1, "Todo: 1") && labelsContain(la1, "Doing: 2") && labelsContain(la1, "WIP limit reached: Doing holds 2") && cx5FlowCountsOk(raw1, 1, 2, 0)) IO.pure(()) else IO.fail(Str.concat("wip refusal failed; labels=", List.join(List.take(la1, 25), "|")))
+    nextBuild <- cx5RequireTap(afterRefusal, "Next BuildUI")
+    afterBuild <- runOpsDump(exe, home, c.dir, "c5w2", List.concat([nextBuild], pumpEvents(30)), sharedFile)
+    la2 = Tool.dumpLabels(afterBuild)
+    raw2 <- Fs.read(sharedFile)
+    _ <- if (labelsContain(la2, "Todo: 1") && labelsContain(la2, "Doing: 1") && labelsContain(la2, "Done: 1") && labelsContain(la2, "Moved: BuildUI") && !labelsContain(la2, "WIP limit reached") && cx5FlowCountsOk(raw2, 1, 1, 1)) IO.pure(()) else IO.fail(Str.concat("wip BuildUI move failed; labels=", List.join(List.take(la2, 25), "|")))
+    nextDesign2 <- cx5RequireTap(afterBuild, "Next Design")
+    afterDesign <- runOpsDump(exe, home, c.dir, "c5w3", List.concat([nextDesign2], pumpEvents(30)), sharedFile)
+    la3 = Tool.dumpLabels(afterDesign)
+    raw3 <- Fs.read(sharedFile)
+    _ <- if (labelsContain(la3, "Todo: 0") && labelsContain(la3, "Doing: 2") && labelsContain(la3, "Done: 1") && labelsContain(la3, "Moved: Design") && cx5FlowCountsOk(raw3, 0, 2, 1)) IO.pure(()) else IO.fail(Str.concat("wip second Design move failed; labels=", List.join(List.take(la3, 25), "|")))
+    fresh <- runOpsDump(exe, home, c.dir, "c5w4", pumpEvents(4), sharedFile)
+    _ <- if (labelsContain(Tool.dumpLabels(fresh), "Doing: 2") && labelsContain(Tool.dumpLabels(fresh), "Done: 1") && labelsContain(Tool.dumpLabels(fresh), "Todo: 0")) IO.pure(()) else IO.fail("wip fresh process did not restore counts after moves")
+  } yield ()
+
+private def cx5WipCase(session: Tool.Session, exe: String, home: String, digestShared: String): IO[String] =
+  for {
+    start <- Clock.monotonic()
+    sharedFile = Fs.join(Fs.dirname(digestShared), "cx5-wip-shared.json")
+    _ <- Fs.write(sharedFile, cx5WipSeed())
+    _ <- Fs.write(digestShared, cx5WipSeed())
+    req = "A three-column shared workflow board backed by shared Store key flow.cards. Its value at Store.getShared(\"flow.cards\") is a JSON array string of card objects with string fields title, col (todo, doing, or done), and tag. At startup load it with Store.getShared(\"flow.cards\") and show section headings Todo, Doing, Done, each card title text, and three count labels formatted exactly Todo: N, Doing: N, and Done: N. For each card in todo or doing show a button labeled Next <title> (for example Next Design). Moving a todo card with Next moves it to doing, EXCEPT the doing column may hold at most 2 cards: when doing already has 2 cards, do NOT move the card and do NOT write Store; set a status label to exactly WIP limit reached: Doing holds 2. Moving a doing card with Next moves it to done. Every successful move updates col on that card record with Json.set(card, \"col\", Json.Str(nextCol)) preserving tag and all other fields, saves the whole array string back with Store.setShared(\"flow.cards\", ...), refreshes card rows and count labels from the saved list, and sets the status label to Moved: <title> (replacing any prior WIP limit reached text). Compute the updated list and refusal decision with pure helpers and recursion rather than foldLeft or multi-name lambdas, and return IO[Unit] flat from button handlers with <- binds. Also load the current Doing count at startup so Doing: 2 shows immediately. Never use timers."
+    res <- IO.attempt(Tool.generateKimi(session, req, Tool.starter(), false))
+    stop <- Clock.monotonic()
+    out <- caseResult("cx5-wip-flow", Str.fromInt(stop - start), res, c => cx5WipCheck(exe, sharedFile, c), sharedFile)
+    _ <- Fs.write(digestShared, "{}")
+  } yield out
+
+private def cx5CsvCheck(exe: String, sharedFile: String, c: Tool.Candidate): IO[Unit] =
+  for {
+    home <- Tool.crateHome()
+    init <- runOpsDump(exe, home, c.dir, "c5s0", pumpEvents(4), sharedFile)
+    ei = editorFocusIndex(init)
+    sb = findTapByLabelPart(init, "Summarize")
+    _ <- if (ei < 0 || sb < 0) IO.fail("csv candidate missed View.editor or Summarize button") else IO.pure(())
+    text = """Espresso,2.5
+Latte,3.75
+broken-line
+"""
+    evs = List.concat(editorTypeEvents(ei, text, sb), pumpEvents(30))
+    after <- runOpsDump(exe, home, c.dir, "c5s1", evs, sharedFile)
+    la1 = Tool.dumpLabels(after)
+    _ <- if (labelsContain(la1, "Rows: 2, Total: 6.25")) IO.pure(()) else IO.fail(Str.concat("csv Summarize label wrong; labels=", List.join(List.take(la1, 30), "|")))
+    rawShared <- Fs.read(sharedFile)
+    sharedSummary = Json.parse(rawShared) match {
+  case Result.Ok(doc) => Json.getStr(doc, "csv.summary", "")
+  case Result.Err(_) => ""
+}
+    _ <- if (sharedSummary == "Rows: 2, Total: 6.25") IO.pure(()) else IO.fail(Str.concat("csv shared key csv.summary wrong: ", sharedSummary))
+    privRaw <- Fs.read(Fs.join(Fs.join(c.dir, ".scuzz"), "store.json")).handleErrorWith(_ => IO.pure(""))
+    _ <- if (Str.contains(privRaw, "Espresso") && Str.contains(privRaw, "broken-line")) IO.pure(()) else IO.fail("csv private Store did not persist raw editor text")
+    fresh <- runOpsDump(exe, home, c.dir, "c5s2", pumpEvents(4), sharedFile)
+    _ <- if (labelsContain(Tool.dumpLabels(fresh), "Rows: 2, Total: 6.25") && Str.contains(fresh, "Latte,3.75")) IO.pure(()) else IO.fail("csv fresh process lost summary label or editor text")
+  } yield ()
+
+private def cx5CsvCase(session: Tool.Session, exe: String, home: String, digestShared: String): IO[String] =
+  for {
+    start <- Clock.monotonic()
+    sharedFile = Fs.join(Fs.dirname(digestShared), "cx5-csv-shared.json")
+    _ <- Fs.write(sharedFile, "{}")
+    _ <- Fs.write(digestShared, "{}")
+    req = "A CSV line summarizer using one multiline View.editor for raw CSV text and a button labeled exactly Summarize. Each valid data line has name,price (for example Espresso,2.5). On Summarize compute a summary label formatted exactly Rows: N, Total: X.XX where N is the count of valid data lines and total sums their prices, SKIPPING blank lines and malformed lines (a line that does not have at least 2 comma-separated parts or whose second part fails Float.parse) using pure index recursion and List.getOrElse rather than foldLeft. For editor content lines Espresso,2.5 and Latte,3.75 plus one malformed line broken-line, the label is exactly Rows: 2, Total: 6.25. Save the raw editor text into private Store key csv.text with Store.set and save the summary label string into shared Store key csv.summary with Store.setShared on Summarize. At startup load private Store key csv.text with Store.get into the editor text Signal and load shared Store key csv.summary with Store.getShared into the summary label Signal (when the saved shared summary string is empty show Rows: 0, Total: 0.00). Format the total with Float.format(total, 2) and split lines with Str.split(text, \"\\n\") filtering lines where Str.trim(line) != \"\". Compute line parsing and summary formatting with pure helpers. Put the editor directly in View.column inside View.padding without wrapping a short layout in View.scroll."
+    res <- IO.attempt(Tool.generateKimi(session, req, Tool.starter(), false))
+    stop <- Clock.monotonic()
+    out <- caseResult("cx5-csv-editor-share", Str.fromInt(stop - start), res, c => cx5CsvCheck(exe, sharedFile, c), sharedFile)
+  } yield out
+
+def liveComplexSuite5(): IO[Unit] =
+  for {
+    slot <- Generate.chatSlot()
+    session <- Tool.make(slot, Signal.make(1), Kimi.secret(), Signal.make(""))
+    exe <- Tool.cli()
+    _ <- if (Str.endsWith(exe, "examples/cli/build/cli")) IO.println(Str.concat("complex5 cli=", exe)) else IO.fail(Str.concat("complex5 resolved unexpected CLI path: ", exe))
+    home <- Tool.crateHome()
+    genDir <- Fs.mkdirs("build/os/generation").flatMap(_ => Fs.canonicalize("build/os/generation"))
+    digestShared = Fs.join(genDir, "complex5-digest-shared.json")
+    envShared <- Sys.getenv("SCUZZ_OS_SHARED_STORE")
+    _ <- if (envShared == digestShared) IO.pure(()) else IO.fail(Str.concat("complex5 needs SCUZZ_OS_SHARED_STORE=", Str.concat(digestShared, Str.concat(" but got ", envShared))))
+    _ <- Fs.write(digestShared, "{}")
+    a <- cx5MenuCase(session, exe, home, digestShared).flatMap(l => IO.println(l).map(_ => l))
+    b <- cx5WipCase(session, exe, home, digestShared).flatMap(l => IO.println(l).map(_ => l))
+    c <- cx5CsvCase(session, exe, home, digestShared).flatMap(l => IO.println(l).map(_ => l))
+    lines = [a, b, c]
+    summary = Str.concat("complex5 passes=", Str.concat(Str.fromInt(passCount(lines)), "/3"))
+    _ <- IO.println(summary)
+    _ <- Fs.write("build/os/generation/complex5-summary.txt", List.join(List.append(lines, summary), """
+"""))
+    _ <- Fs.write(digestShared, "{}")
+    _ <- if (passCount(lines) == 3) IO.println("complex5 proof ok") else IO.fail(summary)
+  } yield ()
+
