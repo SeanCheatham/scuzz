@@ -378,6 +378,7 @@ The script removes the temporary compiler.
 Do not ship two toolchains.
 Product version lives in `VERSION`.
 
+`Repair.finish` returns source unchanged when `Check.check(src)` is already `"[]"`, so valid formatted Scuzz never goes through `elaborate` or `Parse.pretty` (for example record field reads such as `row.size` and `row.head` are never rewritten into List calls). Only source that fails raw check goes through `elaborate` and `Parse.pretty`.
 `examples/repair` `elaborate` (`fixColon`) never rewrites `:` to `=` when a newline follows the colon (`enum`, `trait`, and `impl ... for ...:` headers) or after an `enum` or `trait` keyword or before a `case` token. Earlier it corrupted `enum Priority:\n case ...` into `enum Priority =case Low`, which made enum tool sources fail `sourceOk` and `Repair.finish`.
 `examples/syntax` is the lexer and parser.
 Binder and IO diagnostics also add fix hints: `<-` on a non-`IO` value points to pure `name = expr`, and passing an `IO[...]` value to a non-`IO` parameter points to `name <- expr` (pure `=` on first-class `IO` values remains legal Scuzz).
