@@ -32,7 +32,7 @@ def start(exe: String, weights: String, m: Model): IO[Process] =
     limit = if (profile._2) Str.concat("ulimit -v ", Str.concat(Str.fromInt(m.memory / 1024), " || exit 1; ")) else ""
     prefix = Str.concat(limit, Str.concat("printf '%s' \"$$\" > ", Str.concat(Models.quote(Fs.join(dir, "pid")), "; export MALLOC_ARENA_MAX=2; exec ")))
     deviceArgs = if (device != "") Str.concat(" --device ", Str.concat(Models.quote(device), " --n-gpu-layers auto --fit on")) else " --device none --n-gpu-layers 0 --no-op-offload --fit off"
-    args = List.foldLeft([Models.quote(exe), " -m ", Models.quote(weights), " --host 127.0.0.1 --port ", Str.fromInt(port + 30000), " --api-key ", Models.quote(nonce), " --alias ", Models.quote(nonce), deviceArgs, " --ctx-size 4096 --n-predict 1024 --parallel 1 --cache-ram 0 --no-context-shift --jinja --reasoning off --reasoning-budget 256 --no-webui --threads ", Str.fromInt(profile._1), " --threads-batch ", Str.fromInt(profile._1)], "", p => Str.concat(p._1, p._2))
+    args = List.foldLeft([Models.quote(exe), " -m ", Models.quote(weights), " --host 127.0.0.1 --port ", Str.fromInt(port + 30000), " --api-key ", Models.quote(nonce), " --alias ", Models.quote(nonce), deviceArgs, " --ctx-size 6144 --n-predict 1536 --parallel 1 --cache-ram 0 --no-context-shift --jinja --reasoning off --reasoning-budget 256 --reasoning-budget-message 'Stop thinking now and write the final answer.' --no-webui --threads ", Str.fromInt(profile._1), " --threads-batch ", Str.fromInt(profile._1)], "", p => Str.concat(p._1, p._2))
     logs = Str.concat(" > ", Str.concat(Models.quote(Fs.join(dir, "server.log")), " 2>&1"))
     job <- Fiber.fork(IO.ensure(Sys.exec(Str.concat(prefix, Str.concat(args, logs))).map(_ => ()), Ref.set(exited, true)))
     _ <- progress(Str.concat(if (device != "") "GPU device selected. " else "CPU inference selected. ", Str.concat(if (profile._2) "Loading model; inference virtual memory limit is enforced; log: " else "Loading model; this host cannot enforce an inference virtual memory limit; log: ", Fs.join(dir, "server.log"))))
@@ -78,17 +78,17 @@ def checkContext(p: Process, messages: Json, output: Int): IO[Int] =
     _ <- Models.need(prompt != "", "model chat template returned no prompt")
     tokenized <- post(p, "/tokenize", Json.Obj([("content", Json.Str(prompt)), ("add_special", Json.Bool(true)), ("parse_special", Json.Bool(true))]))
     count = List.len(Json.arr(Models.field(tokenized, "tokens")))
-    _ <- Models.need(count > 0 && count + output <= 4096, "request exceeds the model context; reduce the tool request or source scope")
+    _ <- Models.need(count > 0 && count + output <= 6144, "request exceeds the model context; reduce the tool request or source scope")
   } yield count
 
 def chatSlot(): IO[Ref[List[Process]]] =
   Ref.of([]: List[Process])
 
 private def chatMessages(history: List[(String, String)]): Json =
-  Json.Arr(List.concat([Json.Obj([("role", Json.Str("system")), ("content", Json.Str("Reply to the user. Use short sentences. The chat session creates checked Scuzz tools."))])], List.map(List.takeRight(history, 16), item => Json.Obj([("role", Json.Str(if (item._1 == "you") "user" else "assistant")), ("content", Json.Str(item._2))]))))
+  Json.Arr(List.concat([Json.Obj([("role", Json.Str("system")), ("content", Json.Str("Reply to the user. Use short sentences. When the user asks for a tool or app, describe one concrete small Scuzz UI tool in one or two short sentences without code. Propose only simple local window controls such as text fields, buttons, checkboxes, switches, sliders, or segmented choices with Store persistence. Do not promise automatic daily resets, background timers, notifications, or network services. The chat session creates checked Scuzz tools."))])], List.map(List.takeRight(history, 16), item => Json.Obj([("role", Json.Str(if (item._1 == "you") "user" else "assistant")), ("content", Json.Str(item._2))]))))
 
 private def chatBody(p: Process, history: List[(String, String)]): Json =
-  Json.Obj([("model", Json.Str(p.key)), ("messages", chatMessages(history)), ("stream", Json.Bool(false)), ("max_tokens", Json.Int(1024)), ("temperature", Json.Float(0.7)), ("top_p", Json.Float(0.8)), ("top_k", Json.Int(20)), ("min_p", Json.Float(0.0)), ("cache_prompt", Json.Bool(true)), ("reasoning_effort", Json.Str("none"))])
+  Json.Obj([("model", Json.Str(p.key)), ("messages", chatMessages(history)), ("stream", Json.Bool(false)), ("max_tokens", Json.Int(1024)), ("temperature", Json.Float(0.7)), ("top_p", Json.Float(0.8)), ("top_k", Json.Int(20)), ("min_p", Json.Float(0.0)), ("cache_prompt", Json.Bool(true)), ("reasoning_effort", Json.Str("low"))])
 
 private def bootChat(slot: Ref[List[Process]], exe: String, weights: String, m: Model, note: String => Unit): IO[Process] =
   for {
@@ -108,15 +108,30 @@ private def holdChat(slot: Ref[List[Process]], exe: String, weights: String, m: 
   p <- if (!dead) IO.pure(current) else stop(current).handleErrorWith(_ => IO.pure(())).flatMap(_ => Ref.set(slot, []: List[Process])).flatMap(_ => bootChat(slot, exe, weights, m, note))
 } yield p)
 
+private def chatContentOnce(slot: Ref[List[Process]], p: Process, history: List[(String, String)]): IO[String] =
+  for {
+    result <- post(p, "/v1/chat/completions", chatBody(p, history)).handleErrorWith(e => Ref.get(p.exited).flatMap(dead => (if (dead) Ref.set(slot, []: List[Process]) else IO.pure(())).flatMap(_ => IO.fail(e))))
+    _ <- Fs.mkdirs("build/os/generation")
+    _ <- Fs.write("build/os/generation/local-chat-reply.json", Models.text(result))
+    choices = Json.arr(Models.field(result, "choices"))
+    _ <- Models.need(List.len(choices) == 1, "inference did not return one complete choice")
+  } yield stripThinkText(Json.getStr(Models.field(List.at(choices, 0), "message"), "content", ""))
+
 private def askChat(slot: Ref[List[Process]], p: Process, history: List[(String, String)], note: String => Unit): IO[String] =
   for {
     _ = note("The local model is replying.")
-    result <- post(p, "/v1/chat/completions", chatBody(p, history)).handleErrorWith(e => Ref.get(p.exited).flatMap(dead => (if (dead) Ref.set(slot, []: List[Process]) else IO.pure(())).flatMap(_ => IO.fail(e))))
-    choices = Json.arr(Models.field(result, "choices"))
-    _ <- Models.need(List.len(choices) == 1, "inference did not return one complete choice")
-    content = Str.trim(Json.getStr(Models.field(List.at(choices, 0), "message"), "content", ""))
-    _ <- Models.need(Str.len(content) > 0 && !Str.contains(content, "<think>"), "inference returned no reply")
+    first <- chatContentOnce(slot, p, history)
+    content <- if (Str.len(first) > 0) IO.pure(first) else chatContentOnce(slot, p, history)
+    _ <- Models.need(Str.len(content) > 0, "inference returned no reply text")
   } yield content
+
+def stripThinkText(text: String): String =
+  for {
+    b = Str.lastIndexOf(text, "</think>")
+    after = if (b < 0) Str.trim(text) else Str.trim(Str.byteSlice(text, b + 8, Str.byteLen(text)))
+    openIdx = Str.indexOf(after, "<think>")
+    cleaned = if (openIdx < 0) after else Str.trim(Str.byteSlice(after, 0, openIdx))
+  } yield cleaned
 
 def process(slot: Ref[List[Process]], note: String => Unit): IO[Process] =
   for {

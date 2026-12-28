@@ -1,0 +1,2 @@
+[fuzz]
+events = ["type 0 team.region", "type 1 europe-west", "tap outlined:Save shared key", "tap outlined:Load shared key"]

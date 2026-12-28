@@ -1,0 +1,2 @@
+[fuzz]
+events = ["type 2 Morning", "tap iconleading:Send", "tap outlined:New chat"]

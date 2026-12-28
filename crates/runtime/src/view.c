@@ -5037,9 +5037,11 @@ static void layout_node_ex(SzView *v, float x, float y, float min_w, float min_h
   }
   case SZ_VIEW_COLUMN:
   case SZ_VIEW_LIST: {
-    float cy = y + theme->pad;
-    float inner_w = inset_max_axis(max_w, theme->pad);
-    float h = theme->pad;
+    int is_each = v->kind == SZ_VIEW_LIST && v->each_sig != NULL;
+    float inset = is_each ? 0.f : theme->pad;
+    float cy = y + inset;
+    float inner_w = is_each ? max_w : inset_max_axis(max_w, theme->pad);
+    float h = inset;
     int shown = 0;
     double flex_weight = 0.0;
     float fixed_h = 0.f;
@@ -5101,11 +5103,11 @@ static void layout_node_ex(SzView *v, float x, float y, float min_w, float min_h
     }
     for (i = 0; i < v->child_count; i++) {
       if (!view_is_shown(v->children[i])) {
-        layout_constrained(v->children[i], x + theme->pad, cy,
+        layout_constrained(v->children[i], x + inset, cy,
                            box_loose(inner_w, max_h), theme);
         continue;
       }
-      layout_constrained(v->children[i], x + theme->pad, cy,
+      layout_constrained(v->children[i], x + inset, cy,
                          column_child_box(v->children[i], inner_w, max_h, 0.f, 0),
                          theme);
       cy += v->children[i]->frame.h + layout_gap(theme);
@@ -5114,7 +5116,8 @@ static void layout_node_ex(SzView *v, float x, float y, float min_w, float min_h
     }
     if (shown > 0)
       h -= layout_gap(theme);
-    h += theme->pad;
+    if (!is_each)
+      h += theme->pad;
     v->frame.w = max_w;
     v->frame.h = h;
     if (max_h > 0 && v->frame.h > max_h && v->kind == SZ_VIEW_LIST)
@@ -8712,7 +8715,7 @@ static void paint_node(SzView *v, SkCanvas *c, const SzTheme *theme) {
   case SZ_VIEW_OFFSTAGE:
   case SZ_VIEW_UNCONSTRAINED_BOX:
   case SZ_VIEW_OVERLAY:
-    if (v->kind == SZ_VIEW_LIST)
+    if (v->kind == SZ_VIEW_LIST && v->each_sig == NULL)
       paint_rect(c, v->frame.x, v->frame.y, v->frame.w, v->frame.h, theme->surface);
     if (v->kind == SZ_VIEW_OVERLAY)
       paint_rect(c, v->frame.x, v->frame.y, v->frame.w, v->frame.h, 0x66000000u);

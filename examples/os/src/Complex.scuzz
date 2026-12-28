@@ -1,0 +1,1180 @@
+private def jsonStr(j: Json): String =
+  Json.stringify(j) match {
+    case Result.Ok(s) => s
+    case Result.Err(_) => "{}"
+  }
+
+private def arrItems(j: Json, key: String): List[Json] =
+  List.head(Json.get(j, key)) match {
+    case Option.Some(v) => Json.arr(v)
+    case Option.None => []: List[Json]
+  }
+
+private def tapIdxWhere(items: List[Json], needle: String): Int =
+  if (List.isEmpty(items)) 0 - 1 else if (Str.contains(Str.toLower(Json.getStr(List.at(items, 0), "label", "")), needle)) Json.getInt(List.at(items, 0), "i", 0) else tapIdxWhere(List.tail(items), needle)
+
+def findTapByLabelPart(dumpRaw: String, needle: String): Int =
+  Json.parse(dumpRaw) match {
+    case Result.Err(_) => 0 - 1
+    case Result.Ok(j) => tapIdxWhere(arrItems(j, "taps"), Str.toLower(needle))
+  }
+
+private def fieldIdxWhere(items: List[Json], needle: String): Int =
+  if (List.isEmpty(items)) 0 - 1 else if (needle == "" || Str.contains(Str.toLower(Json.getStr(List.at(items, 0), "label", "")), needle)) Json.getInt(List.at(items, 0), "i", 0) else fieldIdxWhere(List.tail(items), needle)
+
+def findFieldByLabelPart(dumpRaw: String, needle: String): Int =
+  Json.parse(dumpRaw) match {
+    case Result.Err(_) => 0 - 1
+    case Result.Ok(j) => fieldIdxWhere(arrItems(j, "fields"), Str.toLower(needle))
+  }
+
+private def tapOp(i: Int): Json =
+  Json.Obj([("op", Json.Str("tap")), ("i", Json.Int(i))])
+
+private def typeOps(fieldIdx: Int, text: String): List[Json] =
+  [Json.Obj([("op", Json.Str("select")), ("i", Json.Int(fieldIdx)), ("start", Json.Int(0)), ("end", Json.Int(999))]), Json.Obj([("op", Json.Str("type")), ("i", Json.Int(fieldIdx)), ("value", Json.Str(text))])]
+
+private def pumpEvents(k: Int): List[Json] =
+  [Json.Obj([("op", Json.Str("pump")), ("k", Json.Int(k))])]
+
+private def runOpsDump(exe: String, home: String, dir: String, slug: String, events: List[Json], sharedFile: String): IO[String] =
+  for {
+    opsName = Str.concat("build/cx-", Str.concat(slug, "-ops.json"))
+    dumpName = Str.concat("build/cx-", Str.concat(slug, "-dump.json"))
+    doc = jsonStr(Json.Obj([("v", Json.Int(1)), ("kind", Json.Str("inject")), ("events", Json.Arr(events))]))
+    _ <- Fs.write(Fs.join(dir, opsName), doc)
+    cmd = Str.concat(" run --target headless --exec ", Str.concat(Tool.quote(opsName), Str.concat(" --dump ", Str.concat(Tool.quote(dumpName), " ."))))
+    r <- IO.timeout(120000, Sys.exec(Tool.toolCmd(home, dir, exe, cmd, sharedFile)))
+    _ <- if (r._1 == 0) IO.pure(()) else IO.fail(Tool.commandError("complex behavior headless run failed", r))
+    raw <- Fs.read(Fs.join(dir, dumpName))
+  } yield raw
+
+private def labelsContain(labels: List[String], part: String): Bool =
+  List.exists(labels, l => Str.contains(l, part))
+
+private def cleanupCandidate(slug: String, dir: String, sharedFile: String): IO[Unit] =
+  for {
+    raw <- Fs.readBytes(Fs.join(dir, "build/snapshot.png")).handleErrorWith(_ => IO.pure(Bytes.fromStr("")))
+    _ <- if (Bytes.len(raw) > 0) Fs.writeBytes(Str.concat("build/os/generation/complex-", Str.concat(slug, ".png")), raw) else IO.pure(())
+    src <- Fs.read(Fs.join(Fs.join(dir, "src"), "Main.scuzz")).handleErrorWith(_ => IO.pure(""))
+    _ <- Fs.write(Str.concat("build/os/generation/complex-", Str.concat(slug, ".scuzz")), src)
+    _ <- Fs.delete(dir).handleErrorWith(_ => IO.pure(()))
+    _ <- Fs.delete(sharedFile).handleErrorWith(_ => IO.pure(()))
+  } yield ()
+
+private def finishCase(slug: String, ms: String, summary: String, sharedFile: String, dir: String): IO[String] =
+  cleanupCandidate(slug, dir, sharedFile).map(_ => s"complex ${slug} pass ms=${ms} summary=${summary}")
+
+private def failCase(slug: String, ms: String, sharedFile: String, dir: String, err: String): IO[String] =
+  cleanupCandidate(slug, dir, sharedFile).map(_ => s"complex ${slug} fail-beh ms=${ms} error=${Str.take(err, 260)}")
+
+private def caseResult(slug: String, ms: String, res: Result[String, Tool.Candidate], check: Tool.Candidate => IO[Unit], sharedFile: String): IO[String] =
+  res match {
+    case Result.Err(error) => IO.pure(s"complex ${slug} fail-generate ms=${ms} error=${Str.take(error, 260)}")
+    case Result.Ok(c) => IO.attempt(check(c)).flatMap(r => r match {
+  case Result.Ok(_) => finishCase(slug, ms, c.summary, sharedFile, c.dir)
+  case Result.Err(err) => failCase(slug, ms, sharedFile, c.dir, err)
+})
+  }
+
+private def notesCheck(exe: String, sharedFile: String, c: Tool.Candidate): IO[Unit] =
+  for {
+    home <- Tool.crateHome()
+    init <- runOpsDump(exe, home, c.dir, "n0", pumpEvents(2), sharedFile)
+    fi = findFieldByLabelPart(init, "title")
+    bi = findTapByLabelPart(init, "Add note")
+    _ <- if (fi < 0 || bi < 0) IO.fail("notes candidate missed Title field or Add note button") else IO.pure(())
+    afterAdd <- runOpsDump(exe, home, c.dir, "n1", List.concat(List.concat(typeOps(fi, "Trip plan"), [tapOp(bi)]), pumpEvents(4)), sharedFile)
+    _ <- if (labelsContain(Tool.dumpLabels(afterAdd), "Trip plan")) IO.pure(()) else IO.fail("notes add tap did not show Trip plan in labels")
+    fresh <- runOpsDump(exe, home, c.dir, "n2", pumpEvents(2), sharedFile)
+    _ <- if (labelsContain(Tool.dumpLabels(fresh), "Trip plan")) IO.pure(()) else IO.fail("notes fresh reload lost Trip plan from shared JSON Store")
+  } yield ()
+
+private def notesCase(session: Tool.Session, exe: String, home: String): IO[String] =
+  for {
+    start <- Clock.monotonic()
+    sharedFile = Str.concat(home, "/build/os/generation/complex-notes-shared.json")
+    _ <- Fs.delete(sharedFile).handleErrorWith(_ => IO.pure(()))
+    req = "A notes manager with View.tabs having two tabs labeled Notes and Stats. On the Notes tab: a Title text field with hint Title, an Add note button labeled exactly Add note, and one row per note showing the title and a Remove button. Notes are records with title and tag fields saved as a JSON array under shared workspace Store key notes.items using Store.getShared and Store.setShared. On the Stats tab show one label with the total note count, like 2 notes. Compute the count label with one pure helper called in handlers and at startup. Load notes from shared Store on startup so they survive restart. Use one tab view helper per tab."
+    res <- IO.attempt(Tool.generateKimi(session, req, Tool.starter(), false))
+    stop <- Clock.monotonic()
+    ms = Str.fromInt(stop - start)
+    out <- caseResult("json-notes-tabs", ms, res, c => notesCheck(exe, sharedFile, c), sharedFile)
+  } yield out
+
+private def readerCheck(exe: String, sharedFile: String, c: Tool.Candidate): IO[Unit] =
+  for {
+    home <- Tool.crateHome()
+    init <- runOpsDump(exe, home, c.dir, "r0", pumpEvents(2), sharedFile)
+    bi = findTapByLabelPart(init, "Refresh")
+    out <- if (bi < 0) IO.pure(init) else runOpsDump(exe, home, c.dir, "r1", List.concat([tapOp(bi)], pumpEvents(4)), sharedFile)
+    labels = Tool.dumpLabels(out)
+    _ <- if (labelsContain(labels, "CrossToolMemo") && labelsContain(labels, "1")) IO.pure(()) else IO.fail(Str.concat("shared reader did not display CrossToolMemo from pre-seeded shared store; labels=", List.join(List.take(labels, 12), "|")))
+  } yield ()
+
+private def readerCase(session: Tool.Session, exe: String, home: String): IO[String] =
+  for {
+    start <- Clock.monotonic()
+    sharedFile = Str.concat(home, "/build/os/generation/complex-reader-shared.json")
+    _ <- Fs.mkdirs("build/os/generation").flatMap(_ => Fs.write(sharedFile, "{\"notes.items\":\"[{\\\"title\\\":\\\"CrossToolMemo\\\",\\\"tag\\\":\\\"work\\\"}]\"}"))
+    req = "A shared notes summary reader for an existing workspace Store key notes.items written by another tool. The value under notes.items is a JSON array of objects each with a string field named title. Load it with Store.getShared on startup and show a label exactly Shared notes: N where N is the number of notes. List every note title on screen. Include a Refresh button labeled exactly Refresh that reloads Store.getShared again so notes written by another process appear after tapping it. Handle missing or invalid JSON without crashing."
+    res <- IO.attempt(Tool.generateKimi(session, req, Tool.starter(), false))
+    stop <- Clock.monotonic()
+    ms = Str.fromInt(stop - start)
+    out <- caseResult("shared-reader", ms, res, c => readerCheck(exe, sharedFile, c), sharedFile)
+  } yield out
+
+private def weatherCheck(exe: String, sharedFile: String, c: Tool.Candidate): IO[Unit] =
+  for {
+    home <- Tool.crateHome()
+    init <- runOpsDump(exe, home, c.dir, "w0", pumpEvents(2), sharedFile)
+    bi = findTapByLabelPart(init, "Load weather")
+    _ <- if (bi < 0) IO.fail("weather candidate missed Load weather button") else IO.pure(())
+    after <- runOpsDump(exe, home, c.dir, "w1", List.concat([tapOp(bi)], pumpEvents(80)), sharedFile)
+    _ <- if (labelsContain(Tool.dumpLabels(after), "Temperature:")) IO.pure(()) else IO.fail(Str.concat("weather Load weather tap did not produce Temperature: label; labels=", List.join(List.take(Tool.dumpLabels(after), 15), "|")))
+    fresh <- runOpsDump(exe, home, c.dir, "w2", pumpEvents(2), sharedFile)
+    _ <- if (labelsContain(Tool.dumpLabels(fresh), "Temperature:")) IO.pure(()) else IO.fail("weather fresh reload did not restore cached Temperature: label from Store")
+  } yield ()
+
+private def weatherCase(session: Tool.Session, exe: String, home: String): IO[String] =
+  for {
+    start <- Clock.monotonic()
+    sharedFile = Str.concat(home, "/build/os/generation/complex-weather-shared.json")
+    req = "A weather dashboard with View.segmented labeled City with choices Tokyo, London, New York and a Load weather button labeled exactly Load weather. Tapping Load weather fetches current temperature for the chosen city from https://api.open-meteo.com/v1/forecast with current=temperature_2m query parameter (Tokyo lat 35.68 lon 139.69, London lat 51.5 lon -0.12, New York lat 40.71 lon -74.01) via Net.httpGet with IO.timeout(20000, ...) and IO.attempt. Parse current.temperature_2m from JSON and show a label starting with Temperature: followed by degrees in C. Never fetch on startup. On error show a short message instead of crashing. Save the last temperature label string to Store and restore that label from Store on startup using one pure helper."
+    res <- IO.attempt(Tool.generateKimi(session, req, Tool.starter(), false))
+    stop <- Clock.monotonic()
+    ms = Str.fromInt(stop - start)
+    out <- caseResult("http-weather", ms, res, c => weatherCheck(exe, sharedFile, c), sharedFile)
+  } yield out
+
+private def habitsCheck(exe: String, sharedFile: String, c: Tool.Candidate): IO[Unit] =
+  for {
+    home <- Tool.crateHome()
+    init <- runOpsDump(exe, home, c.dir, "g0", pumpEvents(2), sharedFile)
+    wi = findTapByLabelPart(init, "+1 Water")
+    _ <- if (wi < 0) IO.fail("habit grid missed +1 Water button") else IO.pure(())
+    after <- runOpsDump(exe, home, c.dir, "g1", [tapOp(wi), tapOp(wi), Json.Obj([("op", Json.Str("pump")), ("k", Json.Int(4))])], sharedFile)
+    _ <- if (Tool.hasNumericLabel(Tool.dumpLabels(after), "2")) IO.pure(()) else IO.fail("habit grid two +1 Water taps did not show 2")
+    fresh <- runOpsDump(exe, home, c.dir, "g2", pumpEvents(2), sharedFile)
+    _ <- if (Tool.hasNumericLabel(Tool.dumpLabels(fresh), "2")) IO.pure(()) else IO.fail("habit grid reload lost Water count 2")
+    ri = findTapByLabelPart(fresh, "Reset all")
+    reset <- if (ri < 0) IO.pure(fresh) else runOpsDump(exe, home, c.dir, "g3", List.concat([tapOp(ri)], pumpEvents(4)), sharedFile)
+    _ <- if (ri < 0 || Tool.hasNumericLabel(Tool.dumpLabels(reset), "0")) IO.pure(()) else IO.fail("habit Reset all did not restore 0")
+  } yield ()
+
+private def habitsCase(session: Tool.Session, exe: String, home: String): IO[String] =
+  for {
+    start <- Clock.monotonic()
+    sharedFile = Str.concat(home, "/build/os/generation/complex-habits-shared.json")
+    req = "A habit grid board with four habits named Water, Read, Walk, Sleep laid out with View.grid(2, ...). Each habit card shows the habit name, its own integer count, and a button labeled +1 Water, +1 Read, +1 Walk, or +1 Sleep respectively that increments ONLY that habit's count and saves all four counts to Store so they restore after restart. Also show a View.progress bar for total completions as a percentage of 20 (0 to 100) and a Reset all button labeled exactly Reset all that sets all four counts to 0 and saves."
+    res <- IO.attempt(Tool.generateKimi(session, req, Tool.starter(), false))
+    stop <- Clock.monotonic()
+    ms = Str.fromInt(stop - start)
+    out <- caseResult("habit-grid", ms, res, c => habitsCheck(exe, sharedFile, c), sharedFile)
+  } yield out
+
+private def passCount(lines: List[String]): Int =
+  List.len(List.filter(lines, l => Str.contains(l, " pass ms=")))
+
+def liveComplexSuite(): IO[Unit] =
+  for {
+    slot <- Generate.chatSlot()
+    provider = Signal.make(1)
+    context = Signal.make("")
+    session <- Tool.make(slot, provider, Kimi.secret(), context)
+    exe <- Tool.cli()
+    home <- Tool.crateHome()
+    _ <- Fs.mkdirs("build/os/generation")
+    a <- notesCase(session, exe, home).flatMap(l => IO.println(l).map(_ => l))
+    b <- readerCase(session, exe, home).flatMap(l => IO.println(l).map(_ => l))
+    c <- weatherCase(session, exe, home).flatMap(l => IO.println(l).map(_ => l))
+    d <- habitsCase(session, exe, home).flatMap(l => IO.println(l).map(_ => l))
+    lines = [a, b, c, d]
+    summary = s"complex passes=${Str.fromInt(passCount(lines))}/4"
+    _ <- IO.println(summary)
+    _ <- Fs.write("build/os/generation/complex-summary.txt", List.join(List.append(lines, summary), """
+"""))
+  } yield ()
+
+private def schemaReuseCheck(exe: String, sharedFile: String, c: Tool.Candidate): IO[Unit] =
+  for {
+    _ <- if (Str.contains(c.source, "ledger.entries") && Str.contains(c.source, "\"price\"")) IO.pure(()) else IO.fail("generated source missed ledger.entries or price key that was only in shared data digest")
+    home <- Tool.crateHome()
+    init <- runOpsDump(exe, home, c.dir, "sr0", pumpEvents(2), sharedFile)
+    labels = Tool.dumpLabels(init)
+    _ <- if (labelsContain(labels, "Espresso") && labelsContain(labels, "10.50")) IO.pure(()) else IO.fail(Str.concat("schema reuse startup did not show Espresso and 10.50; labels=", List.join(List.take(labels, 15), "|")))
+  } yield ()
+
+def liveSchemaReuseProof(): IO[Unit] =
+  for {
+    start <- Clock.monotonic()
+    configured <- Sys.getenv("SCUZZ_OS_SHARED_STORE")
+    _ <- if (configured == "") IO.fail("schema-reuse proof needs SCUZZ_OS_SHARED_STORE set to an isolated seed file") else IO.pure(())
+    seed = "{\"ledger.entries\":\"[{\\\"name\\\":\\\"Espresso\\\",\\\"price\\\":7.25},{\\\"name\\\":\\\"Tea\\\",\\\"price\\\":3.25}]\"}"
+    _ <- Fs.mkdirs(Fs.dirname(configured)).handleErrorWith(_ => IO.pure(()))
+    _ <- Fs.write(configured, seed)
+    slot <- Generate.chatSlot()
+    session <- Tool.make(slot, Signal.make(1), Kimi.secret(), Signal.make(""))
+    exe <- Tool.cli()
+    req = "Build a small spending summary reader for the expense entries already saved in the workspace shared Store. Use the existing shared data keys and JSON record fields shown in your context, without hardcoding a different key. Show a label with Total: and the sum of all entry amounts formatted to 2 decimal places (Float.format(sum, 2)), and list each entry name on screen. Include a Refresh button labeled exactly Refresh that reloads from shared Store. Handle missing or invalid data without crashing."
+    res <- IO.attempt(Tool.generateKimi(session, req, Tool.starter(), false))
+    stop <- Clock.monotonic()
+    out <- caseResult("schema-reuse", Str.fromInt(stop - start), res, c => schemaReuseCheck(exe, configured, c), Str.concat(configured, ".unused"))
+    _ <- Fs.delete(configured).handleErrorWith(_ => IO.pure(()))
+    _ <- if (Str.contains(out, " pass ms=")) IO.println(Str.concat("schema-reuse proof ok: ", out)) else IO.fail(out)
+  } yield ()
+
+private def saveOnly(slug: String, dir: String): IO[Unit] =
+  for {
+    raw <- Fs.readBytes(Fs.join(dir, "build/snapshot.png")).handleErrorWith(_ => IO.pure(Bytes.fromStr("")))
+    _ <- if (Bytes.len(raw) > 0) Fs.writeBytes(Str.concat("build/os/generation/cross-", Str.concat(slug, ".png")), raw) else IO.pure(())
+    src <- Fs.read(Fs.join(Fs.join(dir, "src"), "Main.scuzz")).handleErrorWith(_ => IO.pure(""))
+    _ <- Fs.write(Str.concat("build/os/generation/cross-", Str.concat(slug, ".scuzz")), src)
+    _ <- Fs.delete(dir).handleErrorWith(_ => IO.pure(()))
+  } yield ()
+
+private def appendToFirstKey(j: Json, keys: List[(String, Json)]): String =
+  List.head(keys) match {
+    case Option.None => ""
+    case Option.Some(p) => Json.parse(Json.strOr(p._2, "")) match {
+  case Result.Err(_) => ""
+  case Result.Ok(arrJ) => for {
+  nextArr = List.append(Json.arr(arrJ), Json.Obj([("siteName", Json.Str("SecondLink5")), ("url", Json.Str("https://example.com"))]))
+  outer = Json.set(j, p._1, Json.Str(jsonStr(Json.Arr(nextArr))))
+} yield jsonStr(outer)
+}
+  }
+
+private def appendBookmarkToShared(raw: String): String =
+  Json.parse(raw) match {
+    case Result.Err(_) => ""
+    case Result.Ok(j) => if (!Json.isObj(j)) "" else appendToFirstKey(j, List.take(Json.pairs(j), 1))
+  }
+
+private def crossToolBCheck(exe: String, sharedFile: String, c: Tool.Candidate): IO[Unit] =
+  for {
+    _ <- if (Str.contains(c.source, "siteName")) IO.pure(()) else IO.fail("reader B source missed siteName field that only existed in Tool A data digest")
+    home <- Tool.crateHome()
+    init <- runOpsDump(exe, home, c.dir, "xb0", pumpEvents(2), sharedFile)
+    labels0 = Tool.dumpLabels(init)
+    _ <- if (labelsContain(labels0, "MarsRover9")) IO.pure(()) else IO.fail(Str.concat("reader B startup did not show Tool A saved MarsRover9; labels=", List.join(List.take(labels0, 15), "|")))
+    raw <- Fs.read(sharedFile)
+    nextRaw = appendBookmarkToShared(raw)
+    _ <- if (Str.contains(nextRaw, "SecondLink5")) IO.pure(()) else IO.fail("could not append second bookmark into Tool A shared JSON format")
+    _ <- Fs.write(sharedFile, nextRaw)
+    out2 <- runOpsDump(exe, home, c.dir, "xb1", pumpEvents(2), sharedFile)
+    labels2 = Tool.dumpLabels(out2)
+    _ <- if (labelsContain(labels2, "MarsRover9") && labelsContain(labels2, "SecondLink5")) IO.pure(()) else IO.fail(Str.concat("reader B fresh process did not see both bookmarks after external shared write; labels=", List.join(List.take(labels2, 15), "|")))
+  } yield ()
+
+private def crossToolAWrite(exe: String, sharedFile: String, c: Tool.Candidate): IO[Unit] =
+  for {
+    home <- Tool.crateHome()
+    init <- runOpsDump(exe, home, c.dir, "xa0", pumpEvents(2), sharedFile)
+    fi = findFieldByLabelPart(init, "bookmark")
+    bi = findTapByLabelPart(init, "Add bookmark")
+    _ <- if (fi < 0 || bi < 0) IO.fail("Tool A missed Bookmark name field or Add bookmark button") else IO.pure(())
+    after <- runOpsDump(exe, home, c.dir, "xa1", List.concat(List.concat(typeOps(fi, "MarsRover9"), [tapOp(bi)]), pumpEvents(4)), sharedFile)
+    raw <- Fs.read(sharedFile).handleErrorWith(_ => IO.pure(""))
+    _ <- if (Str.contains(raw, "MarsRover9")) IO.pure(()) else IO.fail("Tool A did not persist MarsRover9 to shared Store file on disk")
+  } yield ()
+
+def liveCrossToolProof(): IO[Unit] =
+  for {
+    start <- Clock.monotonic()
+    configured <- Sys.getenv("SCUZZ_OS_SHARED_STORE")
+    _ <- if (configured == "") IO.fail("cross-tool proof needs SCUZZ_OS_SHARED_STORE set") else IO.pure(())
+    _ <- Fs.delete(configured).handleErrorWith(_ => IO.pure(()))
+    slot <- Generate.chatSlot()
+    session <- Tool.make(slot, Signal.make(1), Kimi.secret(), Signal.make(""))
+    exe <- Tool.cli()
+    reqA = "Build a small bookmark list tool with a Bookmark name text field with hint Bookmark name, an Add bookmark button labeled exactly Add bookmark, and a list of saved bookmark names. Save bookmarks as a JSON array of objects with string fields siteName and url in ONE shared workspace Store key (choose a clear name like bookmarks.items) using Store.getShared and Store.setShared so another tool in this workspace can read them. Persist on Add and load from shared Store on startup. Do not use private Store.set for the list."
+    resA <- IO.attempt(Tool.generateKimi(session, reqA, Tool.starter(), false))
+    _ <- resA match {
+  case Result.Err(error) => IO.fail(Str.concat("Tool A generation failed: ", error))
+  case Result.Ok(cA) => crossToolAWrite(exe, configured, cA).handleErrorWith(e => saveOnly("tool-a-fail", cA.dir).flatMap(_ => IO.fail(e))).flatMap(_ => saveOnly("tool-a", cA.dir))
+}
+    reqB = "Build a small reader widget for the bookmark list already saved in this workspace's shared Store by our bookmark tool. Look at the existing shared workspace data keys and JSON values in your context to find the shared Store key and the bookmark display-name field inside each JSON object. Show a label with Bookmark count: and the number of saved bookmarks, and list each bookmark name on screen. Include a Refresh button labeled exactly Refresh that reloads from shared Store. Never modify or delete the shared data. Handle missing data without crashing."
+    resB <- IO.attempt(Tool.generateKimi(session, reqB, Tool.starter(), false))
+    stop <- Clock.monotonic()
+    ms = Str.fromInt(stop - start)
+    out <- caseResult("reader-b", ms, resB, c => crossToolBCheck(exe, configured, c), Str.concat(configured, ".unused"))
+    _ <- Fs.delete(configured).handleErrorWith(_ => IO.pure(()))
+    _ <- if (Str.contains(out, " pass ms=")) IO.println(s"cross-tool proof ok: ${out}") else IO.fail(out)
+  } yield ()
+
+private def a11yAllRoles(nodes: List[Json]): List[String] =
+  if (List.isEmpty(nodes)) []: List[String] else List.concat(nodeAllRoles(List.at(nodes, 0)), a11yAllRoles(List.tail(nodes)))
+
+private def nodeAllRoles(n: Json): List[String] =
+  Json.getStr(n, "role", "") :: a11yAllRoles(arrItems(n, "children"))
+
+private def editorFocusIndex(dumpRaw: String): Int =
+  Json.parse(dumpRaw) match {
+    case Result.Err(_) => 0 - 1
+    case Result.Ok(j) => List.indexWhere(a11yAllRoles(arrItems(j, "a11y")), r => r == "editor")
+  }
+
+private def editorTypeEvents(editorA11yIdx: Int, text: String, btnTapIdx: Int): List[Json] =
+  [Json.Obj([("op", Json.Str("accessibility")), ("i", Json.Int(editorA11yIdx)), ("action", Json.Str("focus"))]), Json.Obj([("op", Json.Str("type")), ("value", Json.Str(text))]), Json.Obj([("op", Json.Str("pump")), ("k", Json.Int(2))]), tapOp(btnTapIdx), Json.Obj([("op", Json.Str("pump")), ("k", Json.Int(4))])]
+
+private def freqCheck(exe: String, sharedFile: String, c: Tool.Candidate): IO[Unit] =
+  for {
+    home <- Tool.crateHome()
+    init <- runOpsDump(exe, home, c.dir, "f0", pumpEvents(2), sharedFile)
+    ei = editorFocusIndex(init)
+    bi = findTapByLabelPart(init, "Analyze")
+    _ <- if (ei < 0 || bi < 0) IO.fail("word frequency candidate missed editor or Analyze button") else IO.pure(())
+    after <- runOpsDump(exe, home, c.dir, "f1", editorTypeEvents(ei, "cat dog cat bird cat", bi), sharedFile)
+    labels = Tool.dumpLabels(after)
+    catIdx = List.indexWhere(labels, l => l == "cat: 3")
+    dogIdx = List.indexWhere(labels, l => l == "dog: 1")
+    _ <- if (catIdx >= 0 && dogIdx >= 0 && catIdx < dogIdx) IO.pure(()) else IO.fail(Str.concat("word frequency did not show sorted cat: 3 then dog: 1; labels=", List.join(List.take(labels, 20), "|")))
+    fresh <- runOpsDump(exe, home, c.dir, "f2", pumpEvents(2), sharedFile)
+    _ <- if (labelsContain(Tool.dumpLabels(fresh), "cat: 3")) IO.pure(()) else IO.fail("word frequency lost cat: 3 after fresh restart")
+  } yield ()
+
+private def freqCase(session: Tool.Session, exe: String, home: String): IO[String] =
+  for {
+    start <- Clock.monotonic()
+    sharedFile = Str.concat(home, "/build/os/generation/c2-freq-shared.json")
+    req = "A word frequency analyzer with a multiline View.editor for text input, an Analyze button labeled exactly Analyze, and a list of result labels for the top 8 words formatted as word: count (for example cat: 3) sorted from most frequent to least frequent. Split text into lowercase words on single spaces after replacing newlines with spaces, ignoring empty words, using a Map[String, Int] count map. Save the source text to Store on Analyze and initialize both the editor text Signal and the result lines Signal from Store on startup using ONE pure helper topLines(text) returning List[String]. Use View.each for the result rows."
+    res <- IO.attempt(Tool.generateKimi(session, req, Tool.starter(), false))
+    stop <- Clock.monotonic()
+    out <- caseResult("map-word-freq", Str.fromInt(stop - start), res, c => freqCheck(exe, sharedFile, c), sharedFile)
+  } yield out
+
+private def csvCheck(exe: String, sharedFile: String, c: Tool.Candidate): IO[Unit] =
+  for {
+    _ <- Fs.write(Fs.join(c.dir, "budget.csv"), """rent,1200
+food,50.5
+books,19.25
+""")
+    home <- Tool.crateHome()
+    init <- runOpsDump(exe, home, c.dir, "c0", pumpEvents(2), sharedFile)
+    ii = findTapByLabelPart(init, "Import CSV")
+    ei = findTapByLabelPart(init, "Export summary")
+    _ <- if (ii < 0 || ei < 0) IO.fail("CSV candidate missed Import CSV or Export summary button") else IO.pure(())
+    afterImport <- runOpsDump(exe, home, c.dir, "c1", List.concat([tapOp(ii)], pumpEvents(5)), sharedFile)
+    _ <- if (labelsContain(Tool.dumpLabels(afterImport), "1269.75")) IO.pure(()) else IO.fail(Str.concat("CSV Import did not show total 1269.75; labels=", List.join(List.take(Tool.dumpLabels(afterImport), 15), "|")))
+    afterExport <- runOpsDump(exe, home, c.dir, "c2", List.concat([tapOp(ei)], pumpEvents(5)), sharedFile)
+    expHit <- Fs.exists(Fs.join(c.dir, "summary.csv"))
+    expText <- Fs.read(Fs.join(c.dir, "summary.csv")).handleErrorWith(_ => IO.pure(""))
+    _ <- if (expHit != 0 && Str.len(Str.trim(expText)) > 0) IO.pure(()) else IO.fail("CSV Export summary did not write non-empty summary.csv")
+    fresh <- runOpsDump(exe, home, c.dir, "c3", pumpEvents(2), sharedFile)
+    _ <- if (labelsContain(Tool.dumpLabels(fresh), "1269.75")) IO.pure(()) else IO.fail("CSV total 1269.75 did not survive fresh restart")
+  } yield ()
+
+private def csvCase(session: Tool.Session, exe: String, home: String): IO[String] =
+  for {
+    start <- Clock.monotonic()
+    sharedFile = Str.concat(home, "/build/os/generation/c2-csv-shared.json")
+    req = "A CSV budget file tool that reads item,amount lines (like rent,1200) from a file named budget.csv in the tool working directory when the user taps an Import CSV button labeled exactly Import CSV. Parse each amount with Float.parse and sum them with Float arithmetic, showing a label with the total formatted to 2 decimals like Total: 1269.75 (include the exact number with 2 decimals). Handle a missing or malformed file without crashing by showing a hint label. Save the imported raw CSV text to Store so the total label is computed from that saved CSV at startup by one pure helper and survives restart. Add an Export summary button labeled exactly Export summary that writes a non-empty summary.csv file in the working directory via Fs.write and shows a short confirmation label."
+    res <- IO.attempt(Tool.generateKimi(session, req, Tool.starter(), false))
+    stop <- Clock.monotonic()
+    out <- caseResult("csv-budget", Str.fromInt(stop - start), res, c => csvCheck(exe, sharedFile, c), sharedFile)
+  } yield out
+
+private def inventoryCheck(exe: String, sharedFile: String, c: Tool.Candidate): IO[Unit] =
+  for {
+    home <- Tool.crateHome()
+    init <- runOpsDump(exe, home, c.dir, "i0", pumpEvents(2), sharedFile)
+    nameF = findFieldByLabelPart(init, "Name")
+    priceF = findFieldByLabelPart(init, "Price")
+    searchF = findFieldByLabelPart(init, "Search")
+    addB = findTapByLabelPart(init, "Add item")
+    filtB = findTapByLabelPart(init, "Filter")
+    _ <- if (nameF < 0 || priceF < 0 || searchF < 0 || addB < 0 || filtB < 0) IO.fail("inventory missed Name/Price/Search fields or Add item/Filter buttons") else IO.pure(())
+    add1 = List.concat(List.concat(typeOps(nameF, "Apple"), typeOps(priceF, "2.5")), [tapOp(addB), Json.Obj([("op", Json.Str("pump")), ("k", Json.Int(3))])])
+    add2 = List.concat(List.concat(typeOps(nameF, "Banana"), typeOps(priceF, "4.0")), [tapOp(addB), Json.Obj([("op", Json.Str("pump")), ("k", Json.Int(3))])])
+    step1 <- runOpsDump(exe, home, c.dir, "i1", List.concat(add1, add2), sharedFile)
+    _ <- if (labelsContain(Tool.dumpLabels(step1), "Apple") && labelsContain(Tool.dumpLabels(step1), "Banana")) IO.pure(()) else IO.fail("inventory adding two items did not show Apple and Banana")
+    filtScript = List.concat(List.concat(typeOps(searchF, "Ban"), [tapOp(filtB)]), pumpEvents(4))
+    filtered <- runOpsDump(exe, home, c.dir, "i2", filtScript, sharedFile)
+    flabels = Tool.dumpLabels(filtered)
+    _ <- if (labelsContain(flabels, "Banana") && !labelsContain(flabels, "Apple")) IO.pure(()) else IO.fail(Str.concat("inventory Filter by Ban did not keep only Banana; labels=", List.join(List.take(flabels, 20), "|")))
+    fresh <- runOpsDump(exe, home, c.dir, "i3", pumpEvents(2), sharedFile)
+    freshLabels = Tool.dumpLabels(fresh)
+    _ <- if (labelsContain(freshLabels, "Apple") && labelsContain(freshLabels, "Banana")) IO.pure(()) else IO.fail("inventory fresh restart did not reload all saved items")
+  } yield ()
+
+private def inventoryCase(session: Tool.Session, exe: String, home: String): IO[String] =
+  for {
+    start <- Clock.monotonic()
+    sharedFile = Str.concat(home, "/build/os/generation/c2-inv-shared.json")
+    req = "An inventory list tool with three separate text fields: one with hint exactly Name, one with hint exactly Price, and a search field with hint exactly Search. Add an Add item button labeled exactly Add item that adds a record with name and numeric price to a List of items, saves all items in Store as JSON or text so they reload on startup, and clears the Name and Price fields after Add. Show the current displayed items with View.each and show the count of displayed items. Add a Filter button labeled exactly Filter that filters the displayed list by case-insensitive substring match against the Search field (empty search shows all items). Keep Add item and Filter handlers simple and non-crashing on invalid price."
+    res <- IO.attempt(Tool.generateKimi(session, req, Tool.starter(), false))
+    stop <- Clock.monotonic()
+    out <- caseResult("filter-inventory", Str.fromInt(stop - start), res, c => inventoryCheck(exe, sharedFile, c), sharedFile)
+  } yield out
+
+private def postCheck(exe: String, sharedFile: String, c: Tool.Candidate): IO[Unit] =
+  for {
+    home <- Tool.crateHome()
+    init <- runOpsDump(exe, home, c.dir, "p0", pumpEvents(2), sharedFile)
+    fi = findFieldByLabelPart(init, "Post")
+    bi = findTapByLabelPart(init, "Load post")
+    _ <- if (fi < 0 || bi < 0) IO.fail("post reader missed Post ID field or Load post button") else IO.pure(())
+    after <- runOpsDump(exe, home, c.dir, "p1", List.concat(List.concat(typeOps(fi, "4"), [tapOp(bi)]), pumpEvents(80)), sharedFile)
+    _ <- if (labelsContain(Tool.dumpLabels(after), "eum et est occaecati")) IO.pure(()) else IO.fail(Str.concat("post reader did not show post 4 title eum et est occaecati; labels=", List.join(List.take(Tool.dumpLabels(after), 15), "|")))
+    fresh <- runOpsDump(exe, home, c.dir, "p2", pumpEvents(2), sharedFile)
+    _ <- if (labelsContain(Tool.dumpLabels(fresh), "eum et est occaecati")) IO.pure(()) else IO.fail("post reader fresh start did not restore cached title without auto-fetch")
+  } yield ()
+
+private def postCase(session: Tool.Session, exe: String, home: String): IO[String] =
+  for {
+    start <- Clock.monotonic()
+    sharedFile = Str.concat(home, "/build/os/generation/c2-post-shared.json")
+    req = "A JSONPlaceholder post reader with a Post ID text field (hint Post ID) and a Load post button labeled exactly Load post. When tapped, validate the field text as a positive integer with Str.parseInt(Str.trim(...)), build URL https://jsonplaceholder.typicode.com/posts/ plus that number, and fetch it with Net.httpGet wrapped in IO.attempt and IO.timeout(20000, ...). Parse the JSON object and read its title string field with Json.parse and Json.getStr (or Json.path). Show the title in a label starting with Post title: followed by the title text. Never fetch on startup. Save the last fetched title string to Store on success and initialize the label from Store.get on startup via one pure helper so it shows again after restart. For non-integer input show Enter a post number, and on HTTP or network failure show a short error label without crashing."
+    res <- IO.attempt(Tool.generateKimi(session, req, Tool.starter(), false))
+    stop <- Clock.monotonic()
+    out <- caseResult("jsonplaceholder-post", Str.fromInt(stop - start), res, c => postCheck(exe, sharedFile, c), sharedFile)
+  } yield out
+
+def liveComplexSuite2(): IO[Unit] =
+  for {
+    slot <- Generate.chatSlot()
+    session <- Tool.make(slot, Signal.make(1), Kimi.secret(), Signal.make(""))
+    exe <- Tool.cli()
+    home <- Tool.crateHome()
+    _ <- Fs.mkdirs("build/os/generation")
+    a <- freqCase(session, exe, home).flatMap(l => IO.println(l).map(_ => l))
+    b <- csvCase(session, exe, home).flatMap(l => IO.println(l).map(_ => l))
+    c <- inventoryCase(session, exe, home).flatMap(l => IO.println(l).map(_ => l))
+    d <- postCase(session, exe, home).flatMap(l => IO.println(l).map(_ => l))
+    lines = [a, b, c, d]
+    summary = s"complex2 passes=${Str.fromInt(passCount(lines))}/4"
+    _ <- IO.println(summary)
+    _ <- Fs.write("build/os/generation/complex2-summary.txt", List.join(List.append(lines, summary), """
+"""))
+  } yield ()
+
+def liveInventoryProof(): IO[Unit] =
+  for {
+    slot <- Generate.chatSlot()
+    session <- Tool.make(slot, Signal.make(1), Kimi.secret(), Signal.make(""))
+    exe <- Tool.cli()
+    home <- Tool.crateHome()
+    line <- inventoryCase(session, exe, home)
+    _ <- IO.println(line)
+    _ <- if (Str.contains(line, " pass ms=")) IO.pure(()) else IO.fail(line)
+  } yield ()
+
+def liveChatDataProof(): IO[Unit] =
+  for {
+    configured <- Sys.getenv("SCUZZ_OS_SHARED_STORE")
+    _ <- if (configured == "") IO.fail("chat-data proof needs SCUZZ_OS_SHARED_STORE set") else IO.pure(())
+    _ <- Fs.mkdirs(Fs.dirname(configured)).handleErrorWith(_ => IO.pure(()))
+    _ <- Fs.write(configured, "{\"team.size\":\"7\",\"motto\":\"purple-sprocket-17\"}")
+    sharedText <- Tool.readSharedChatDigest()
+    _ <- if (Str.contains(sharedText, "purple-sprocket-17")) IO.pure(()) else IO.fail("readSharedChatDigest missed seeded value")
+    reply <- Kimi.chatReply(Kimi.secret(), [("you", "Using the shared workspace Store data in your context, what is our team size and our motto? Reply in one short sentence.")], sharedText)
+    _ <- Fs.delete(configured).handleErrorWith(_ => IO.pure(()))
+    _ <- IO.println(Str.concat("chat-data reply: ", reply))
+    _ <- if (Str.contains(reply, "7") && Str.contains(reply, "purple-sprocket-17")) IO.println("chat-data proof ok") else IO.fail(Str.concat("Kimi chat reply missed seeded values: ", reply))
+  } yield ()
+
+private def modalCheck(exe: String, sharedFile: String, c: Tool.Candidate): IO[Unit] =
+  for {
+    home <- Tool.crateHome()
+    init <- runOpsDump(exe, home, c.dir, "m0", pumpEvents(2), sharedFile)
+    openIdx = findTapByLabelPart(init, "New item")
+    _ <- if (openIdx < 0) IO.fail("modal candidate missed New item button") else IO.pure(())
+    opened <- runOpsDump(exe, home, c.dir, "m1", List.concat([tapOp(openIdx)], pumpEvents(4)), sharedFile)
+    saveIdx = findTapByLabelPart(opened, "Save item")
+    fi = findFieldByLabelPart(opened, "Item name")
+    _ <- if (saveIdx < 0 || fi < 0) IO.fail("opening modal did not expose Save item button and Item name field in taps/fields") else IO.pure(())
+    saved <- runOpsDump(exe, home, c.dir, "m2", List.concat(List.concat(List.concat([tapOp(openIdx)], pumpEvents(3)), typeOps(fi, "ModalBook9")), [tapOp(saveIdx), Json.Obj([("op", Json.Str("pump")), ("k", Json.Int(5))])]), sharedFile)
+    _ <- if (labelsContain(Tool.dumpLabels(saved), "ModalBook9")) IO.pure(()) else IO.fail("saving from modal did not show ModalBook9 in main view")
+    fresh <- runOpsDump(exe, home, c.dir, "m3", pumpEvents(2), sharedFile)
+    _ <- if (labelsContain(Tool.dumpLabels(fresh), "ModalBook9")) IO.pure(()) else IO.fail("fresh restart lost saved modal item ModalBook9")
+  } yield ()
+
+private def modalCase(session: Tool.Session, exe: String, home: String): IO[String] =
+  for {
+    start <- Clock.monotonic()
+    sharedFile = Str.concat(home, "/build/os/generation/c3-modal-shared.json")
+    req = "An item list tool with a modal dialog for adding items. Main screen shows a heading, a New item button labeled exactly New item, and a list of saved item names with View.each. Use View.stack([mainContent, modalOverlayView]) with View.overlay(openSignal, \"New item\", ...). When openSignal is 1 the modal card shows a text field with hint exactly Item name, a Save item button labeled exactly Save item, and a Close modal button labeled exactly Close modal. Tapping New item sets openSignal to 1. Tapping Save item requires non-empty trimmed name, appends to items, saves list to Store, clears the draft, and sets openSignal to 0 (empty name shows a short error label inside modal without closing). Tapping Close modal sets openSignal to 0 without adding. Load saved items from Store at startup and start with openSignal = 0. Build modal inner views using pure for = local View bindings and helper functions."
+    res <- IO.attempt(Tool.generateKimi(session, req, Tool.starter(), false))
+    stop <- Clock.monotonic()
+    out <- caseResult("modal-overlay", Str.fromInt(stop - start), res, c => modalCheck(exe, sharedFile, c), sharedFile)
+  } yield out
+
+private def imageCheck(exe: String, sharedFile: String, c: Tool.Candidate): IO[Unit] =
+  for {
+    home <- Tool.crateHome()
+    init <- runOpsDump(exe, home, c.dir, "i0", pumpEvents(2), sharedFile)
+    _ <- if (!labelsContain(Tool.dumpLabels(init), "Fetched picture")) IO.pure(()) else IO.fail("image tool mounted picture on startup without button tap")
+    bi = findTapByLabelPart(init, "Load picture")
+    _ <- if (bi < 0) IO.fail("image candidate missed Load picture button") else IO.pure(())
+    after <- runOpsDump(exe, home, c.dir, "i1", List.concat([tapOp(bi)], pumpEvents(80)), sharedFile)
+    _ <- if (labelsContain(Tool.dumpLabels(after), "Fetched picture")) IO.pure(()) else IO.fail(Str.concat("Load picture tap did not render Fetched picture image node; labels=", List.join(List.take(Tool.dumpLabels(after), 15), "|")))
+    fresh <- runOpsDump(exe, home, c.dir, "i2", pumpEvents(2), sharedFile)
+    _ <- if (labelsContain(Tool.dumpLabels(fresh), "Loaded") || labelsContain(Tool.dumpLabels(fresh), "loaded")) IO.pure(()) else IO.fail("image tool did not restore cached status label from Store on restart")
+  } yield ()
+
+private def imageCase(session: Tool.Session, exe: String, home: String): IO[String] =
+  for {
+    start <- Clock.monotonic()
+    sharedFile = Str.concat(home, "/build/os/generation/c3-img-shared.json")
+    req = "A picture viewer tool with a Load picture button labeled exactly Load picture and a View.image with accessibility label exactly Fetched picture. Only when Load picture is tapped, download https://placehold.co/200x200/png via Net.httpGetBytes wrapped in IO.attempt and IO.timeout(20000, ...), decode the Bytes with Image.decode matching Result.Ok(img) and Result.Err(_), and show it with View.sized(200, 200, View.image(img, \"Fetched picture\")) (or View.image). Show a status label that starts as Press Load picture, shows Loading... while fetching, and on success shows Loaded picture (must contain the word Loaded). Save only that status text string in Store and restore the status label from Store on startup so the Loaded status text appears again after restart. Never download or store binary image bytes at startup or in Store. Handle HTTP or decode errors with a short error status label."
+    res <- IO.attempt(Tool.generateKimi(session, req, Tool.starter(), false))
+    stop <- Clock.monotonic()
+    out <- caseResult("http-image", Str.fromInt(stop - start), res, c => imageCheck(exe, sharedFile, c), sharedFile)
+  } yield out
+
+def liveComplexSuite3(): IO[Unit] =
+  for {
+    slot <- Generate.chatSlot()
+    session <- Tool.make(slot, Signal.make(1), Kimi.secret(), Signal.make(""))
+    exe <- Tool.cli()
+    home <- Tool.crateHome()
+    _ <- Fs.mkdirs("build/os/generation")
+    a <- modalCase(session, exe, home).flatMap(l => IO.println(l).map(_ => l))
+    b <- imageCase(session, exe, home).flatMap(l => IO.println(l).map(_ => l))
+    lines = [a, b]
+    _ <- IO.println(s"complex3 passes=${Str.fromInt(passCount(lines))}/2")
+  } yield ()
+
+def liveModalProof(): IO[Unit] =
+  for {
+    slot <- Generate.chatSlot()
+    session <- Tool.make(slot, Signal.make(1), Kimi.secret(), Signal.make(""))
+    exe <- Tool.cli()
+    home <- Tool.crateHome()
+    line <- modalCase(session, exe, home)
+    _ <- IO.println(line)
+    _ <- if (Str.contains(line, " pass ms=")) IO.pure(()) else IO.fail(line)
+  } yield ()
+
+private def evolveRunTool(exe: String, dir: String, events: List[Json], tag: String): IO[String] =
+  for {
+    home <- Tool.crateHome()
+    sharedFile = Str.concat(home, "/build/evolve-work/shared-store.json")
+    raw <- runOpsDump(exe, home, dir, tag, events, sharedFile)
+  } yield raw
+
+private def pureCandidate(r: Result[String, Tool.Candidate]): IO[Tool.Candidate] =
+  r match {
+    case Result.Err(e) => IO.fail(e)
+    case Result.Ok(c) => IO.pure(c)
+  }
+
+private def evolveAddOld(exe: String, dir: String): IO[Unit] =
+  for {
+    init <- evolveRunTool(exe, dir, pumpEvents(2), "e0")
+    fi = findFieldByLabelPart(init, "Title")
+    bi = findTapByLabelPart(init, "Add")
+    _ <- if (fi < 0 || bi < 0) IO.fail("v1 notes tool missed Title field or Add button") else IO.pure(())
+    after <- evolveRunTool(exe, dir, List.concat(List.concat(typeOps(fi, "OldNote1"), [tapOp(bi)]), pumpEvents(5)), "e1")
+    _ <- if (labelsContain(Tool.dumpLabels(after), "OldNote1")) IO.pure(()) else IO.fail("v1 tool did not add OldNote1")
+    storeRaw <- Fs.read(Fs.join(Fs.join(dir, ".scuzz"), "store.json")).handleErrorWith(_ => IO.pure(""))
+    _ <- if (Str.contains(storeRaw, "OldNote1")) IO.pure(()) else IO.fail("v1 tool Store file does not contain OldNote1")
+  } yield ()
+
+private def evolveRevBehavior(exe: String, dir: String): IO[Unit] =
+  for {
+    init <- evolveRunTool(exe, dir, pumpEvents(2), "er0")
+    labels = Tool.dumpLabels(init)
+    _ <- if (labelsContain(labels, "OldNote1") && labelsContain(labels, "general")) IO.pure(()) else IO.fail(Str.concat("revised candidate did not load pre-existing OldNote1 with default tag general; labels=", List.join(List.take(labels, 20), "|")))
+    ti = findFieldByLabelPart(init, "Title")
+    gi = findFieldByLabelPart(init, "Tag")
+    bi = findTapByLabelPart(init, "Add")
+    _ <- if (ti < 0 || gi < 0 || bi < 0) IO.fail("revised tool missed Title, Tag, or Add") else IO.pure(())
+    after <- evolveRunTool(exe, dir, List.concat(List.concat(List.concat(typeOps(ti, "NewNote2"), typeOps(gi, "work")), [tapOp(bi)]), pumpEvents(5)), "er1")
+    l2 = Tool.dumpLabels(after)
+    _ <- if (labelsContain(l2, "NewNote2") && labelsContain(l2, "work")) IO.pure(()) else IO.fail("revised tool did not add tagged NewNote2 with work tag")
+  } yield ()
+
+private def evolveAcceptedCheck(exe: String, dir: String): IO[Unit] =
+  for {
+    fresh <- evolveRunTool(exe, dir, pumpEvents(2), "ea0")
+    l = Tool.dumpLabels(fresh)
+    _ <- if (labelsContain(l, "OldNote1") && labelsContain(l, "NewNote2")) IO.pure(()) else IO.fail(Str.concat("accepted revision lost persisted notes after overwrite; labels=", List.join(List.take(l, 20), "|")))
+  } yield ()
+
+private def evolveUndoCheck(exe: String, dir: String, v1Source: String): IO[Unit] =
+  for {
+    diskSrc <- Fs.read(Fs.join(Fs.join(dir, "src"), "Main.scuzz"))
+    _ <- if (diskSrc == v1Source) IO.pure(()) else IO.fail("Undo did not restore exact v1 source file")
+    fresh <- evolveRunTool(exe, dir, pumpEvents(2), "eu0")
+    _ <- if (labelsContain(Tool.dumpLabels(fresh), "OldNote1")) IO.pure(()) else IO.fail("Undo restored v1 source but v1 Headless no longer loads OldNote1 from restored Store")
+  } yield ()
+
+def liveEvolveProof(): IO[Unit] =
+  for {
+    home <- Tool.crateHome()
+    slot <- Generate.chatSlot()
+    session <- Tool.make(slot, Signal.make(1), Kimi.secret(), Signal.make(""))
+    exe <- Tool.cli()
+    req1 = "A simple notes list tool with a Title text field (hint exactly Title), an Add button labeled exactly Add, and one row per saved note title. Persist notes as a JSON array of objects with a string field title under private Store key notes.items using Store.get and Store.set. Load and show saved notes from Store at startup. Keep the app clean and compact."
+    r1 <- IO.attempt(Tool.generateKimi(session, req1, Tool.starter(), false))
+    c1 <- pureCandidate(r1)
+    _ = Tool.publish(session, c1)
+    _ <- Tool.accept(session)
+    _ <- if (Signal.get(session.stage) == 3 && Signal.get(session.savedCount) == 1) IO.pure(()) else IO.fail("v1 accept did not reach saved stage 3")
+    dir = Signal.get(session.acceptedDir)
+    _ <- evolveAddOld(exe, dir)
+    v1DiskSource <- Fs.read(Fs.join(Fs.join(dir, "src"), "Main.scuzz"))
+    _ = Signal.set(session.reviseMode, 1)
+    revReq = "Revise this notes tool so every note also has a tag string. Add a second text field with hint exactly Tag, and show each note row with its title and tag visible in labels. Keep the Add button labeled exactly Add and the title field hint Title. Keep private Store key notes.items. Notes already saved in Store are JSON objects that may lack the tag field; decode tag with Json.getStr(j, \"tag\", \"general\") default so all existing saved notes still appear with tag general. Save new notes with both title and tag fields. Load from Store at startup and keep labels readable."
+    r2 <- IO.attempt(Tool.generateKimi(session, revReq, v1DiskSource, true))
+    c2 <- pureCandidate(r2)
+    _ <- evolveRevBehavior(exe, c2.dir)
+    _ = Tool.publish(session, c2)
+    _ <- Tool.accept(session)
+    _ <- if (Signal.get(session.stage) == 3 && Signal.get(session.undoAvailable) == 1) IO.pure(()) else IO.fail("accepted revision did not enable Undo on tool")
+    _ <- evolveAcceptedCheck(exe, dir)
+    _ <- Tool.undoLive(session)
+    _ <- evolveUndoCheck(exe, dir, v1DiskSource)
+    _ <- Fs.write(Str.concat(home, "/build/evolve-v1-source.scuzz"), v1DiskSource)
+    _ <- Fs.write(Str.concat(home, "/build/evolve-v2-source.scuzz"), c2.source)
+    _ <- Fs.delete(".scuzz/os").handleErrorWith(_ => IO.pure(()))
+    _ <- IO.println("evolve proof ok: schema evolution, accept Store merge, and Undo Store rollback")
+  } yield ()
+
+private def finCheck(exe: String, sharedFile: String, c: Tool.Candidate): IO[Unit] =
+  for {
+    _ <- Fs.delete(sharedFile).handleErrorWith(_ => IO.pure(()))
+    home <- Tool.crateHome()
+    init <- runOpsDump(exe, home, c.dir, "cf0", pumpEvents(2), sharedFile)
+    nf = findFieldByLabelPart(init, "Name")
+    af = findFieldByLabelPart(init, "Amount")
+    addB = findTapByLabelPart(init, "Add expense")
+    sumTab = findTapByLabelPart(init, "Summary")
+    _ <- if (nf < 0 || af < 0 || addB < 0 || sumTab < 0) IO.fail("finance tool missed Name/Amount fields, Add expense button, or Summary tab") else IO.pure(())
+    both = List.concat(List.concat(List.concat(typeOps(nf, "Coffee"), typeOps(af, "4.5")), [tapOp(addB), Json.Obj([("op", Json.Str("pump")), ("k", Json.Int(3))])]), List.concat(List.concat(typeOps(nf, "Lunch"), typeOps(af, "12.25")), [tapOp(addB)]))
+    after <- runOpsDump(exe, home, c.dir, "cf1", List.concat(both, pumpEvents(5)), sharedFile)
+    l1 = Tool.dumpLabels(after)
+    _ <- if (labelsContain(l1, "Coffee") && labelsContain(l1, "16.75")) IO.pure(()) else IO.fail(Str.concat("finance add two expenses missed Coffee or 16.75; labels=", List.join(List.take(l1, 25), "|")))
+    sumOut <- runOpsDump(exe, home, c.dir, "cf2", List.concat([tapOp(sumTab)], pumpEvents(4)), sharedFile)
+    ls = Tool.dumpLabels(sumOut)
+    _ <- if (labelsContain(ls, "Total spent: 16.75")) IO.pure(()) else IO.fail(Str.concat("Summary tab after fresh restart did not show Total spent: 16.75; labels=", List.join(List.take(ls, 25), "|")))
+  } yield ()
+
+private def finCase(session: Tool.Session, exe: String, home: String): IO[String] =
+  for {
+    start <- Clock.monotonic()
+    sharedFile = Str.concat(home, "/build/os/generation/cap-fin-shared.json")
+    req = "A shared expense tracker with two tabs labeled Expenses and Summary via View.tabs. On Expenses tab: a Name text field with hint exactly Name, an Amount text field with hint exactly Amount, an Add expense button labeled exactly Add expense, and rows of saved expenses. Parse amounts with Float.parse and show total as 2-decimal Float.format. Each expense is a record with name (String) and amount (Float), encoded into a JSON array of objects with Json.Float for amount (never stringified numbers) and saved under shared Store key finance.expenses using Store.setShared. Load from Store.getShared on startup and decode amount with Json.getFloat. On Summary tab show a label exactly Total spent: <sum formatted to 2 decimals> (so Total spent: 16.75) computed from the loaded or updated expenses with one pure helper called in the Add handler and at startup. Also show count of expenses."
+    res <- IO.attempt(Tool.generateKimi(session, req, Tool.starter(), false))
+    stop <- Clock.monotonic()
+    out <- caseResult("finance-hub", Str.fromInt(stop - start), res, c => finCheck(exe, sharedFile, c), sharedFile)
+  } yield out
+
+private def kanbanCheck(exe: String, sharedFile: String, c: Tool.Candidate): IO[Unit] =
+  for {
+    home <- Tool.crateHome()
+    init <- runOpsDump(exe, home, c.dir, "kb0", pumpEvents(2), sharedFile)
+    tf = findFieldByLabelPart(init, "Task")
+    addB = findTapByLabelPart(init, "Add task")
+    _ <- if (tf < 0 || addB < 0) IO.fail("kanban missed Task field or Add task button") else IO.pure(())
+    added <- runOpsDump(exe, home, c.dir, "kb1", List.concat(List.concat(typeOps(tf, "BuildUI"), [tapOp(addB)]), pumpEvents(4)), sharedFile)
+    _ <- if (labelsContain(Tool.dumpLabels(added), "Todo: 1")) IO.pure(()) else IO.fail(Str.concat("kanban after Add task did not show Todo: 1; labels=", List.join(List.take(Tool.dumpLabels(added), 20), "|")))
+    withNext <- runOpsDump(exe, home, c.dir, "kb2", pumpEvents(2), sharedFile)
+    nIdx = findTapByLabelPart(withNext, "Next")
+    _ <- if (nIdx < 0) IO.fail("kanban missed Next button on task card") else IO.pure(())
+    moved <- runOpsDump(exe, home, c.dir, "kb3", List.concat([tapOp(nIdx)], pumpEvents(4)), sharedFile)
+    lm = Tool.dumpLabels(moved)
+    _ <- if (labelsContain(lm, "Doing: 1") && labelsContain(lm, "Todo: 0")) IO.pure(()) else IO.fail(Str.concat("kanban Next tap did not move task to Doing (Doing: 1, Todo: 0); labels=", List.join(List.take(lm, 20), "|")))
+    fresh <- runOpsDump(exe, home, c.dir, "kb4", pumpEvents(2), sharedFile)
+    _ <- if (labelsContain(Tool.dumpLabels(fresh), "Doing: 1")) IO.pure(()) else IO.fail("kanban fresh restart lost task column position")
+  } yield ()
+
+private def kanbanCase(session: Tool.Session, exe: String, home: String): IO[String] =
+  for {
+    start <- Clock.monotonic()
+    sharedFile = Str.concat(home, "/build/os/generation/cap-kanban-shared.json")
+    req = "A 3-column kanban board laid out with View.grid(3, ...) for Todo, Doing, Done columns. Tasks are records with title (String) and col (Int 0, 1, or 2) persisted as a JSON array in private Store key kanban.tasks (encode col with Json.Int, decode with Json.getInt). Above or at the top of the columns show three exact text labels computed from the task list with pure helpers: Todo: N, Doing: N, and Done: N where N is each column's task count (for example Todo: 1, Doing: 0, Done: 0). Add a Task text field (hint exactly Task) and Add task button labeled exactly Add task that adds to column 0 and saves to Store. Each task card shows its title and a button labeled exactly Next that moves that task from col 0 to 1 or col 1 to 2 (col 2 stays 2) and saves the updated list to Store. Clear the Task draft after Add. Load tasks from Store at startup."
+    res <- IO.attempt(Tool.generateKimi(session, req, Tool.starter(), false))
+    stop <- Clock.monotonic()
+    out <- caseResult("kanban-board", Str.fromInt(stop - start), res, c => kanbanCheck(exe, sharedFile, c), sharedFile)
+  } yield out
+
+private def journalCheck(exe: String, sharedFile: String, c: Tool.Candidate): IO[Unit] =
+  for {
+    home <- Tool.crateHome()
+    init <- runOpsDump(exe, home, c.dir, "j0", pumpEvents(2), sharedFile)
+    tf = findFieldByLabelPart(init, "Title")
+    sb = findTapByLabelPart(init, "Save note")
+    ei = editorFocusIndex(init)
+    _ <- if (tf < 0 || sb < 0 || ei < 0) IO.fail("journal tool missed Title field, Save note button, or editor") else IO.pure(())
+    evs = List.concat(List.concat(typeOps(tf, "Daily"), List.take(editorTypeEvents(ei, "alpha beta gamma delta", sb), 3)), List.concat([tapOp(sb)], pumpEvents(5)))
+    after <- runOpsDump(exe, home, c.dir, "j1", evs, sharedFile)
+    l1 = Tool.dumpLabels(after)
+    _ <- if (labelsContain(l1, "Words: 4")) IO.pure(()) else IO.fail(Str.concat("journal Save note did not show Words: 4; labels=", List.join(List.take(l1, 20), "|")))
+    fresh <- runOpsDump(exe, home, c.dir, "j2", pumpEvents(2), sharedFile)
+    lf = Tool.dumpLabels(fresh)
+    _ <- if (labelsContain(lf, "Words: 4") && Str.contains(fresh, "Daily") && Str.contains(fresh, "alpha beta gamma delta")) IO.pure(()) else IO.fail("journal fresh reload lost title, editor body text, or Words: 4 label")
+  } yield ()
+
+private def journalCase(session: Tool.Session, exe: String, home: String): IO[String] =
+  for {
+    start <- Clock.monotonic()
+    sharedFile = Str.concat(home, "/build/os/generation/cap-journal-shared.json")
+    req = "A single-note journal editor with a Title text field (hint exactly Title), a multiline View.editor for the note body, a Save note button labeled exactly Save note, and a word-count label in format Words: N. Word count N is the number of non-empty words in the body computed by one pure helper wordCount(s) that splits lowercase-free raw text on spaces after replacing newlines with spaces using Str.replace(s, newlineString, spaceString) and Str.split and List.filter for non-empty tokens (so alpha beta gamma delta gives 4). Save both title and body as ONE JSON object (Json.Obj with title and text string fields) in private Store key journal.current on Save note and set the word-count label to Words: N using the same helper. At startup load Store key journal.current, parse the JSON object with Json.parse and Json.getStr, and initialize the Title signal, the editor text signal, and the Words: N label from the saved title and body using the same pure helpers so all three restore after restart. If Store is empty start with empty title, empty body, and Words: 0."
+    res <- IO.attempt(Tool.generateKimi(session, req, Tool.starter(), false))
+    stop <- Clock.monotonic()
+    out <- caseResult("journal-studio", Str.fromInt(stop - start), res, c => journalCheck(exe, sharedFile, c), sharedFile)
+  } yield out
+
+def liveCapstoneSuite(): IO[Unit] =
+  for {
+    slot <- Generate.chatSlot()
+    session <- Tool.make(slot, Signal.make(1), Kimi.secret(), Signal.make(""))
+    exe <- Tool.cli()
+    home <- Tool.crateHome()
+    _ <- Fs.mkdirs("build/os/generation")
+    a <- finCase(session, exe, home).flatMap(l => IO.println(l).map(_ => l))
+    b <- kanbanCase(session, exe, home).flatMap(l => IO.println(l).map(_ => l))
+    c <- journalCase(session, exe, home).flatMap(l => IO.println(l).map(_ => l))
+    lines = [a, b, c]
+    summary = s"capstone passes=${Str.fromInt(passCount(lines))}/3"
+    _ <- IO.println(summary)
+    _ <- Fs.write("build/os/generation/capstone-summary.txt", List.join(List.append(lines, summary), """
+"""))
+  } yield ()
+
+private def jsonPostCheck(exe: String, sharedFile: String, c: Tool.Candidate): IO[Unit] =
+  for {
+    home <- Tool.crateHome()
+    init <- runOpsDump(exe, home, c.dir, "jp0", pumpEvents(2), sharedFile)
+    tf = findFieldByLabelPart(init, "Title")
+    bf = findFieldByLabelPart(init, "Body")
+    sb = findTapByLabelPart(init, "Submit post")
+    _ <- if (tf < 0 || bf < 0 || sb < 0) IO.fail("POST candidate missed Title/Body fields or Submit post button") else IO.pure(())
+    _ <- if (!labelsContain(Tool.dumpLabels(init), "Created id:")) IO.pure(()) else IO.fail("POST tool posted on startup without button tap")
+    evs = List.concat(List.concat(List.concat(typeOps(tf, "Quote \" test"), typeOps(bf, "Body text")), [tapOp(sb)]), pumpEvents(80))
+    after <- runOpsDump(exe, home, c.dir, "jp1", evs, sharedFile)
+    la = Tool.dumpLabels(after)
+    okId = List.exists(la, l => Str.startsWith(l, "Created id: ") && l != "Created id: 0")
+    _ <- if (okId) IO.pure(()) else IO.fail(Str.concat("POST Submit post did not create a post id from JSONPlaceholder (quote in title tested); labels=", List.join(List.take(la, 20), "|")))
+    fresh <- runOpsDump(exe, home, c.dir, "jp2", pumpEvents(2), sharedFile)
+    _ <- if (List.exists(Tool.dumpLabels(fresh), l => Str.startsWith(l, "Created id: ") && l != "Created id: 0")) IO.pure(()) else IO.fail("POST fresh restart did not restore cached Created id label without re-posting")
+  } yield ()
+
+private def jsonPostFormCase(session: Tool.Session, exe: String, home: String): IO[String] =
+  for {
+    start <- Clock.monotonic()
+    sharedFile = Str.concat(home, "/build/os/generation/cx-post-shared.json")
+    req = "A form tool that creates a post through the JSONPlaceholder HTTP POST API. Two text fields with hints exactly Title and Body and a button labeled exactly Submit post. On button tap only (never on startup), when Title is non-empty POST to https://jsonplaceholder.typicode.com/posts with Content-Type application/json and body built safely with Json.stringify(Json.Obj(...)) containing title, body, and userId 1, wrapped in IO.attempt and IO.timeout(20000, ...). Parse the response JSON id field and show a label starting with Created id: followed by the numeric id. Handle non-2xx status and network errors with a readable error label and never crash. Save the successful Created id: label string to Store and restore that label on startup from Store so a fresh start shows it without sending another POST."
+    res <- IO.attempt(Tool.generateKimi(session, req, Tool.starter(), false))
+    stop <- Clock.monotonic()
+    out <- caseResult("json-post", Str.fromInt(stop - start), res, c => jsonPostCheck(exe, sharedFile, c), sharedFile)
+  } yield out
+
+def liveJsonPostProof(): IO[Unit] =
+  for {
+    slot <- Generate.chatSlot()
+    session <- Tool.make(slot, Signal.make(1), Kimi.secret(), Signal.make(""))
+    exe <- Tool.cli()
+    home <- Tool.crateHome()
+    line <- jsonPostFormCase(session, exe, home)
+    _ <- IO.println(line)
+    _ <- if (Str.contains(line, " pass ms=")) IO.pure(()) else IO.fail(line)
+  } yield ()
+
+private def localSharedCheck(exe: String, sharedFile: String, c: Tool.Candidate): IO[Unit] =
+  for {
+    home <- Tool.crateHome()
+    init <- runOpsDump(exe, home, c.dir, "ls0", pumpEvents(2), sharedFile)
+    l0 = Tool.dumpLabels(init)
+    _ <- if (labelsContain(l0, "5")) IO.pure(()) else IO.fail(Str.concat("local shared tool startup did not load seeded 5 from shared Store; labels=", List.join(List.take(l0, 15), "|")))
+    bi = findTapByLabelPart(init, "Add one")
+    _ <- if (bi < 0) IO.fail("local shared candidate missed Add one button") else IO.pure(())
+    after <- runOpsDump(exe, home, c.dir, "ls1", List.concat([tapOp(bi)], pumpEvents(5)), sharedFile)
+    sraw <- Fs.read(sharedFile).handleErrorWith(_ => IO.pure(""))
+    _ <- if (Str.contains(sraw, "\"6\"") || Str.contains(sraw, ":6")) IO.pure(()) else IO.fail(Str.concat("local shared tap did not persist 6 to shared Store file; file=", sraw))
+  } yield ()
+
+private def localSharedResult(exe: String, sharedFile: String, res: Result[String, Tool.Candidate]): IO[String] =
+  res match {
+    case Result.Err(e) => IO.pure(Str.concat("local-shared fail-generate ", Str.take(e, 240)))
+    case Result.Ok(c) => IO.attempt(localSharedCheck(exe, sharedFile, c)).flatMap(r => r match {
+  case Result.Ok(_) => Tool.removeDir(c.dir).map(_ => "local-shared pass")
+  case Result.Err(err) => Tool.removeDir(c.dir).map(_ => Str.concat("local-shared fail-beh ", Str.take(err, 240)))
+})
+  }
+
+def liveLocalSharedProof(): IO[Unit] =
+  for {
+    configured <- Sys.getenv("SCUZZ_OS_SHARED_STORE")
+    _ <- if (configured == "") IO.fail("local-shared proof needs SCUZZ_OS_SHARED_STORE set") else IO.pure(())
+    _ <- Fs.mkdirs(Fs.dirname(configured)).handleErrorWith(_ => IO.pure(()))
+    _ <- Fs.write(configured, "{\"counter.total\":\"5\"}")
+    slot <- Generate.chatSlot()
+    session <- Tool.make(slot, Signal.make(0), Kimi.secret(), Signal.make(""))
+    exe <- Tool.cli()
+    req = "Build a shared ticket counter using workspace shared Store key counter.total which stores a string integer. Show a label starting with Count: and the number, and a button labeled exactly Add one that adds 1 to the current shared count, saves it with Store.setShared, and updates the label. Load the initial value from Store.getShared at startup with one pure label helper. Keep under 40 lines."
+    res <- IO.attempt(Tool.generateLive(session, req, Tool.starter(), false, Signal.get(session.epoch)))
+    out <- localSharedResult(exe, configured, res)
+    _ <- IO.println(out)
+    _ <- Fs.delete(configured).handleErrorWith(_ => IO.pure(()))
+    _ <- if (out == "local-shared pass") IO.println("local-shared proof ok") else IO.fail(out)
+  } yield ()
+
+private def enumCheck(exe: String, sharedFile: String, c: Tool.Candidate): IO[Unit] =
+  for {
+    home <- Tool.crateHome()
+    init <- runOpsDump(exe, home, c.dir, "et0", pumpEvents(2), sharedFile)
+    tf = findFieldByLabelPart(init, "Task")
+    hb = findTapByLabelPart(init, "Add high")
+    _ <- if (tf < 0 || hb < 0) IO.fail("enum task candidate missed Task field or Add high button") else IO.pure(())
+    added <- runOpsDump(exe, home, c.dir, "et1", List.concat(List.concat(typeOps(tf, "UrgentTask8"), [tapOp(hb)]), pumpEvents(5)), sharedFile)
+    la = Tool.dumpLabels(added)
+    _ <- if (labelsContain(la, "UrgentTask8") && labelsContain(la, "High")) IO.pure(()) else IO.fail(Str.concat("enum Add high did not show UrgentTask8 and High; labels=", List.join(List.take(la, 20), "|")))
+    fresh <- runOpsDump(exe, home, c.dir, "et2", pumpEvents(2), sharedFile)
+    _ <- if (labelsContain(Tool.dumpLabels(fresh), "UrgentTask8")) IO.pure(()) else IO.fail("enum task lost UrgentTask8 on fresh reload")
+    sp = Fs.join(Fs.join(c.dir, ".scuzz"), "store.json")
+    rawStore <- Fs.read(sp)
+    _ <- Fs.write(sp, Str.replace(rawStore, "High", "BogusEnum"))
+    corrupt <- runOpsDump(exe, home, c.dir, "et3", pumpEvents(3), sharedFile)
+    _ <- if (List.len(Tool.dumpLabels(corrupt)) > 0) IO.pure(()) else IO.fail("enum corrupt Store load produced no UI labels")
+  } yield ()
+
+private def enumTaskResult(exe: String, sharedFile: String, res: Result[String, Tool.Candidate]): IO[String] =
+  res match {
+    case Result.Err(e) => IO.pure(Str.concat("enum-task fail-generate ", Str.take(e, 240)))
+    case Result.Ok(c) => IO.attempt(enumCheck(exe, sharedFile, c)).flatMap(r => r match {
+  case Result.Ok(_) => Tool.removeDir(c.dir).map(_ => Str.concat("enum-task pass summary=", c.summary))
+  case Result.Err(err) => for {
+  _ <- Tool.removeDir(c.dir)
+} yield Str.concat("enum-task fail-beh ", Str.take(err, 240))
+})
+  }
+
+def liveEnumToolProof(): IO[Unit] =
+  for {
+    home <- Tool.crateHome()
+    slot <- Generate.chatSlot()
+    session <- Tool.make(slot, Signal.make(1), Kimi.secret(), Signal.make(""))
+    exe <- Tool.cli()
+    sharedFile = Str.concat(home, "/build/enum-tool-shared.json")
+    req = "A priority task list tool with a Task text field (hint Task) and two buttons labeled exactly Add low and Add high. Model priority with a Scuzz enum Priority with cases Low and Medium and High, and task records with a title String field and a Priority enum field. Persist tasks as JSON in Store (use Json.decode in a proper Result[String, Box] helper function for loading so enum fields decode from case-name strings, and a match helper for encoding Priority to string). Add low adds a Low priority task and Add high adds a High priority task, saving to Store and clearing the Task field. Show each row with the task title and priority name text so High appears for high priority items. At startup load saved tasks from Store and handle corrupt or invalid enum JSON values in Store gracefully without crashing (show a safe fallback list). Compute label text with pure helpers."
+    res <- IO.attempt(Tool.generateKimi(session, req, Tool.starter(), false))
+    out <- enumTaskResult(exe, sharedFile, res)
+    _ <- IO.println(out)
+    _ <- if (Str.contains(out, " pass summary=")) IO.println("enum-tool proof ok") else IO.fail(out)
+  } yield ()
+
+private def cx4KeyEnter(): Json =
+  Json.Obj([("op", Json.Str("key")), ("key", Json.Str("Enter"))])
+
+private def cx4SeedItemJson(): Json =
+  Json.Obj([("title", Json.Str("Seed")), ("votes", Json.Int(0))])
+
+private def cx4NotesArrJson(): Json =
+  Json.Arr([cx4SeedItemJson()])
+
+def cx4SharedSeed(): String =
+  for {
+    arrText = jsonStr(cx4NotesArrJson())
+    doc = Json.Obj([("suite.notes", Json.Str(arrText))])
+  } yield jsonStr(doc)
+
+def cx4BrowserSeedExtra(): String =
+  jsonStr(Json.Obj([("alpha.k", Json.Str("one")), ("beta.k", Json.Str("two")), ("gamma.k", Json.Str("three"))]))
+
+def cx4BrowserSeedInit(): String =
+  jsonStr(Json.Obj([("alpha.k", Json.Str("one")), ("beta.k", Json.Str("two"))]))
+
+def cx4ListLenInStore(rawStore: String): Int =
+  Json.parse(rawStore) match {
+    case Result.Ok(doc) => Json.parse(Json.getStr(doc, "suite.notes", "")) match {
+  case Result.Ok(arr) => List.len(Json.arr(arr))
+  case Result.Err(_) => 0 - 1
+}
+    case Result.Err(_) => 0 - 1
+  }
+
+private def cx4ChipCheck(exe: String, sharedFile: String, c: Tool.Candidate): IO[Unit] =
+  for {
+    home <- Tool.crateHome()
+    init <- runOpsDump(exe, home, c.dir, "c40", pumpEvents(2), sharedFile)
+    la0 = Tool.dumpLabels(init)
+    fi = findFieldByLabelPart(init, "Task name")
+    hb = findTapByLabelPart(init, "Home")
+    _ <- if (fi < 0 || hb < 0) IO.fail("chip tool missed Task name field or Home chip") else IO.pure(())
+    _ <- if (labelsContain(la0, "Category: Work")) IO.pure(()) else IO.fail("chip tool missed initial Category: Work label")
+    afterHome <- runOpsDump(exe, home, c.dir, "c41", [tapOp(hb)], sharedFile)
+    _ <- if (labelsContain(Tool.dumpLabels(afterHome), "Category: Home")) IO.pure(()) else IO.fail("Home choiceChip did not update Category: Home label")
+    evs = List.concat(typeOps(fi, "Desk42"), [cx4KeyEnter()])
+    typed <- runOpsDump(exe, home, c.dir, "c42", List.concat(evs, pumpEvents(8)), sharedFile)
+    _ <- if (labelsContain(Tool.dumpLabels(typed), "Last item: Desk42")) IO.pure(()) else IO.fail("Enter on onSubmit field did not render Last item: Desk42")
+    fresh <- runOpsDump(exe, home, c.dir, "c43", pumpEvents(3), sharedFile)
+    _ <- if (labelsContain(Tool.dumpLabels(fresh), "Last item: Desk42")) IO.pure(()) else IO.fail("fresh process lost Last item: Desk42 from Store")
+  } yield ()
+
+private def cx4ChipCase(session: Tool.Session, exe: String, home: String): IO[String] =
+  for {
+    start <- Clock.monotonic()
+    sharedFile = Str.concat(home, "/build/os/generation/cx4-chip-shared.json")
+    _ <- Fs.write(sharedFile, "{}")
+    req = "A category task tool with a text field whose hint is exactly Task name and two choice chips labeled exactly Work and Home using View.choiceChip on one Signal[Int] (Work value 0, Home value 1). Show a live label formatted exactly Category: Work or Category: Home via a pure helper. Wrap the text field with View.onSubmit so pressing Enter in the field runs the same helper as an Add button: it sets a Last item label to Last item: <typed text> (or Last item: none when blank), saves the typed text into private Store key lastItem, and clears the field. Startup loads lastItem from Store and shows Last item: <saved> when non-empty, else Last item: none. Compute labels with pure helpers."
+    res <- IO.attempt(Tool.generateKimi(session, req, Tool.starter(), false))
+    stop <- Clock.monotonic()
+    out <- caseResult("cx4-chip-submit", Str.fromInt(stop - start), res, c => cx4ChipCheck(exe, sharedFile, c), sharedFile)
+  } yield out
+
+private def cx4AppendCheck(exe: String, sharedFile: String, c: Tool.Candidate): IO[Unit] =
+  for {
+    home <- Tool.crateHome()
+    init <- runOpsDump(exe, home, c.dir, "c4a0", pumpEvents(3), sharedFile)
+    la0 = Tool.dumpLabels(init)
+    fi = findFieldByLabelPart(init, "Note")
+    ab = findTapByLabelPart(init, "Add note")
+    _ <- if (fi < 0 || ab < 0) IO.fail("append tool missed Note field or Add note button") else IO.pure(())
+    _ <- if (labelsContain(la0, "Seed") && labelsContain(la0, "Count: 1")) IO.pure(()) else IO.fail("append tool startup missed seeded Seed item or Count: 1")
+    evs = List.concat(typeOps(fi, "Added9"), [tapOp(ab)])
+    after <- runOpsDump(exe, home, c.dir, "c4a1", List.concat(evs, pumpEvents(40)), sharedFile)
+    la1 = Tool.dumpLabels(after)
+    _ <- if (labelsContain(la1, "Added9") && labelsContain(la1, "Count: 2")) IO.pure(()) else IO.fail("append tool Add note missed Added9 or Count: 2 after append")
+    len1 <- Fs.read(sharedFile).map(raw => cx4ListLenInStore(raw))
+    _ <- if (len1 == 2) IO.pure(()) else IO.fail("shared suite.notes array length after append is not 2")
+    fresh <- runOpsDump(exe, home, c.dir, "c4a2", pumpEvents(3), sharedFile)
+    la2 = Tool.dumpLabels(fresh)
+    _ <- if (labelsContain(la2, "Added9") && labelsContain(la2, "Count: 2")) IO.pure(()) else IO.fail("fresh process missed Added9 or Count: 2")
+    len2 <- Fs.read(sharedFile).map(raw => cx4ListLenInStore(raw))
+    _ <- if (len2 == 2) IO.pure(()) else IO.fail("fresh process appended duplicate item to suite.notes")
+  } yield ()
+
+private def cx4AppendCase(session: Tool.Session, exe: String, home: String): IO[String] =
+  for {
+    start <- Clock.monotonic()
+    sharedFile = Str.concat(home, "/build/os/generation/cx4-append-shared.json")
+    _ <- Fs.write(sharedFile, cx4SharedSeed())
+    req = "A shared note append tool writing to shared workspace Store key suite.notes. Existing value at that key is a JSON array of records with title String and votes Int 0, so decode it from Store.getShared JSON string and encode records with Json.Int for votes. Use Store.appendShared with one item JSON string via Json.stringify of one record helper when appending so concurrent additions are never lost; do NOT append to a stale startup list Signal and overwrite whole list. Text field hint exactly Note and button labeled exactly Add note. Show each saved title in rows and a live count label formatted exactly Count: N (for example Count: 1). Load and compute initial list and Count label at startup from Store.getShared and handle missing store gracefully."
+    res <- IO.attempt(Tool.generateKimi(session, req, Tool.starter(), false))
+    stop <- Clock.monotonic()
+    out <- caseResult("cx4-shared-append", Str.fromInt(stop - start), res, c => cx4AppendCheck(exe, sharedFile, c), sharedFile)
+  } yield out
+
+private def cx4BrowserCheck(exe: String, sharedFile: String, c: Tool.Candidate): IO[Unit] =
+  for {
+    home <- Tool.crateHome()
+    init <- runOpsDump(exe, home, c.dir, "c4b0", pumpEvents(3), sharedFile)
+    la0 = Tool.dumpLabels(init)
+    rb = findTapByLabelPart(init, "Refresh")
+    _ <- if (rb < 0) IO.fail("browser tool missed Refresh button") else IO.pure(())
+    _ <- if (labelsContain(la0, "alpha.k") && labelsContain(la0, "Keys: 2")) IO.pure(()) else IO.fail("browser startup missed alpha.k or Keys: 2 label")
+    _ <- Fs.write(sharedFile, cx4BrowserSeedExtra())
+    after2 <- runOpsDump(exe, home, c.dir, "c4b1", List.concat([tapOp(rb)], pumpEvents(20)), sharedFile)
+    la2 = Tool.dumpLabels(after2)
+    _ <- if (labelsContain(la2, "gamma.k") && labelsContain(la2, "Keys: 3")) IO.pure(()) else IO.fail(Str.concat("browser Refresh did not show new gamma.k and Keys: 3; labels=", List.join(List.take(la2, 20), "|")))
+  } yield ()
+
+private def cx4BrowserCase(session: Tool.Session, exe: String, home: String): IO[String] =
+  for {
+    start <- Clock.monotonic()
+    sharedFile = Str.concat(home, "/build/os/generation/cx4-browser-shared.json")
+    _ <- Fs.write(sharedFile, cx4BrowserSeedInit())
+    req = "A dynamic shared workspace Store key browser. Load ALL shared entries at startup using Store.listShared() (pairs of key and value strings) without hardcoding any key names, sort or keep sorted pairs by key, and show each pair as one text line formatted key = value (for example alpha.k = one). Show a count label formatted exactly Keys: N (for example Keys: 2). Include a button labeled exactly Refresh keys that reloads all pairs from Store.listShared() and updates both the lines and the Keys: N label. Handle empty store with Keys: 0."
+    res <- IO.attempt(Tool.generateKimi(session, req, Tool.starter(), false))
+    stop <- Clock.monotonic()
+    out <- caseResult("cx4-shared-browser", Str.fromInt(stop - start), res, c => cx4BrowserCheck(exe, sharedFile, c), sharedFile)
+  } yield out
+
+def liveComplexSuite4(): IO[Unit] =
+  for {
+    slot <- Generate.chatSlot()
+    session <- Tool.make(slot, Signal.make(1), Kimi.secret(), Signal.make(""))
+    exe <- Tool.cli()
+    home <- Tool.crateHome()
+    _ <- Fs.mkdirs("build/os/generation")
+    a <- cx4ChipCase(session, exe, home).flatMap(l => IO.println(l).map(_ => l))
+    b <- cx4AppendCase(session, exe, home).flatMap(l => IO.println(l).map(_ => l))
+    c <- cx4BrowserCase(session, exe, home).flatMap(l => IO.println(l).map(_ => l))
+    lines = [a, b, c]
+    summary = Str.concat("complex4 passes=", Str.concat(Str.fromInt(passCount(lines)), "/3"))
+    _ <- IO.println(summary)
+    _ <- Fs.write("build/os/generation/complex4-summary.txt", List.join(List.append(lines, summary), """
+"""))
+    _ <- if (passCount(lines) == 3) IO.println("complex4 proof ok") else IO.fail(summary)
+  } yield ()
+
+private def cx5MenuItem(name: String, price: Float, active: Bool): Json =
+  Json.Obj([("name", Json.Str(name)), ("price", Json.Float(price)), ("active", Json.Bool(active))])
+
+def cx5MenuSeed(firstPrice: Float): String =
+  for {
+    arr = Json.Arr([cx5MenuItem("Espresso", firstPrice, true), cx5MenuItem("Muffin", 4.0, false), cx5MenuItem("Latte", 3.75, true)])
+    doc = Json.Obj([("cafe.menu", Json.Str(jsonStr(arr)))])
+  } yield jsonStr(doc)
+
+private def cx5SeedCard(title: String, col: String, tag: String): Json =
+  Json.Obj([("title", Json.Str(title)), ("col", Json.Str(col)), ("tag", Json.Str(tag))])
+
+def cx5WipSeed(): String =
+  for {
+    arr = Json.Arr([cx5SeedCard("Design", "todo", "ui"), cx5SeedCard("BuildUI", "doing", "core"), cx5SeedCard("WriteDocs", "doing", "docs")])
+    doc = Json.Obj([("flow.cards", Json.Str(jsonStr(arr)))])
+  } yield jsonStr(doc)
+
+def cx5CardsArray(rawStore: String): List[Json] =
+  Json.parse(rawStore) match {
+    case Result.Err(_) => []: List[Json]
+    case Result.Ok(doc) => Json.parse(Json.getStr(doc, "flow.cards", "")) match {
+  case Result.Err(_) => []: List[Json]
+  case Result.Ok(arr) => if (Json.isArr(arr)) Json.arr(arr) else []: List[Json]
+}
+  }
+
+private def cx5CountCol(items: List[Json], col: String): Int =
+  List.head(items) match {
+    case Option.None => 0
+    case Option.Some(item) => (if (Json.getStr(item, "col", "") == col) 1 else 0) + cx5CountCol(List.tail(items), col)
+  }
+
+private def cx5CardField(items: List[Json], title: String, field: String): String =
+  List.head(items) match {
+    case Option.None => ""
+    case Option.Some(item) => if (Json.getStr(item, "title", "") == title) Json.getStr(item, field, "") else cx5CardField(List.tail(items), title, field)
+  }
+
+def cx5FlowCountsOk(rawStore: String, todoN: Int, doingN: Int, doneN: Int): Bool =
+  for {
+    arr = cx5CardsArray(rawStore)
+  } yield List.len(arr) == todoN + doingN + doneN && cx5CountCol(arr, "todo") == todoN && cx5CountCol(arr, "doing") == doingN && cx5CountCol(arr, "done") == doneN && cx5CardField(arr, "Design", "tag") == "ui" && cx5CardField(arr, "BuildUI", "tag") == "core" && cx5CardField(arr, "WriteDocs", "tag") == "docs"
+
+private def cx5RequireTap(dumpRaw: String, labelPart: String): IO[Json] =
+  for {
+    idx = findTapByLabelPart(dumpRaw, labelPart)
+    op <- if (idx < 0) IO.fail(Str.concat("expected tap target missing: ", labelPart)) else IO.pure(tapOp(idx))
+  } yield op
+
+private def cx5MenuCheck(exe: String, sharedFile: String, c: Tool.Candidate): IO[Unit] =
+  for {
+    home <- Tool.crateHome()
+    init <- runOpsDump(exe, home, c.dir, "c5m0", pumpEvents(4), sharedFile)
+    la0 = Tool.dumpLabels(init)
+    _ <- if (labelsContain(la0, "Active total: 6.25") && labelsContain(la0, "Espresso") && labelsContain(la0, "Latte") && !labelsContain(la0, "Muffin")) IO.pure(()) else IO.fail(Str.concat("menu startup labels wrong; labels=", List.join(List.take(la0, 25), "|")))
+    rb <- cx5RequireTap(init, "Refresh menu")
+    updatedSeed = cx5MenuSeed(3.25)
+    _ <- Fs.write(sharedFile, updatedSeed)
+    afterRefresh <- runOpsDump(exe, home, c.dir, "c5m1", List.concat([rb], pumpEvents(25)), sharedFile)
+    la1 = Tool.dumpLabels(afterRefresh)
+    _ <- if (labelsContain(la1, "Active total: 7.00") && labelsContain(la1, "Espresso") && labelsContain(la1, "Latte") && !labelsContain(la1, "Muffin")) IO.pure(()) else IO.fail(Str.concat("menu Refresh after external edit wrong; labels=", List.join(List.take(la1, 25), "|")))
+    rawAfter <- Fs.read(sharedFile)
+    _ <- if (rawAfter == updatedSeed) IO.pure(()) else IO.fail("menu tool wrote to shared Store despite read-only contract")
+    fresh <- runOpsDump(exe, home, c.dir, "c5m2", pumpEvents(4), sharedFile)
+    _ <- if (labelsContain(Tool.dumpLabels(fresh), "Active total: 7.00")) IO.pure(()) else IO.fail("menu fresh process did not reload updated Active total: 7.00 from shared Store")
+  } yield ()
+
+private def cx5MenuCase(session: Tool.Session, exe: String, home: String, digestShared: String): IO[String] =
+  for {
+    start <- Clock.monotonic()
+    _ <- Fs.write(digestShared, cx5MenuSeed(2.5))
+    req = "A read-only shared workspace menu board. Look at Existing shared workspace data in your instructions: exactly one existing shared key holds a JSON array string of menu item objects. Discover that key name from the shared data context (do not guess a different key) and use the record field names visible there for item label, numeric unit cost, and offered boolean flag. At startup read that shared value with Store.getShared(key) and parse the JSON array from its string value. Show one text row per item whose offered flag is true with the item label text, and do NOT render a text row for items whose offered flag is false. Show a label formatted exactly Active total: X.XX (two decimals with Float.format) summing unit costs of only the offered items; for the seeded context data this is Active total: 6.25. Include a button labeled exactly Refresh menu that reloads from Store.getShared and recomputes rows and label. Handle missing key or invalid JSON with label Active total: 0.00 and no rows. Never write to or delete from shared Store. Compute totals with pure helpers and index recursion such as sumAt(items, i) with List.getOrElse rather than foldLeft or multi-name lambdas."
+    res <- IO.attempt(Tool.generateKimi(session, req, Tool.starter(), false))
+    stop <- Clock.monotonic()
+    out <- caseResult("cx5-menu-discover", Str.fromInt(stop - start), res, c => cx5MenuCheck(exe, digestShared, c), digestShared)
+  } yield out
+
+private def cx5WipCheck(exe: String, sharedFile: String, c: Tool.Candidate): IO[Unit] =
+  for {
+    home <- Tool.crateHome()
+    init <- runOpsDump(exe, home, c.dir, "c5w0", pumpEvents(4), sharedFile)
+    la0 = Tool.dumpLabels(init)
+    _ <- if (labelsContain(la0, "Todo: 1") && labelsContain(la0, "Doing: 2") && labelsContain(la0, "Done: 0")) IO.pure(()) else IO.fail(Str.concat("wip initial counts wrong; labels=", List.join(List.take(la0, 25), "|")))
+    nextDesign <- cx5RequireTap(init, "Next Design")
+    afterRefusal <- runOpsDump(exe, home, c.dir, "c5w1", List.concat([nextDesign], pumpEvents(30)), sharedFile)
+    la1 = Tool.dumpLabels(afterRefusal)
+    raw1 <- Fs.read(sharedFile)
+    _ <- if (labelsContain(la1, "Todo: 1") && labelsContain(la1, "Doing: 2") && labelsContain(la1, "WIP limit reached: Doing holds 2") && cx5FlowCountsOk(raw1, 1, 2, 0)) IO.pure(()) else IO.fail(Str.concat("wip refusal failed; labels=", List.join(List.take(la1, 25), "|")))
+    nextBuild <- cx5RequireTap(afterRefusal, "Next BuildUI")
+    afterBuild <- runOpsDump(exe, home, c.dir, "c5w2", List.concat([nextBuild], pumpEvents(30)), sharedFile)
+    la2 = Tool.dumpLabels(afterBuild)
+    raw2 <- Fs.read(sharedFile)
+    _ <- if (labelsContain(la2, "Todo: 1") && labelsContain(la2, "Doing: 1") && labelsContain(la2, "Done: 1") && labelsContain(la2, "Moved: BuildUI") && !labelsContain(la2, "WIP limit reached") && cx5FlowCountsOk(raw2, 1, 1, 1)) IO.pure(()) else IO.fail(Str.concat("wip BuildUI move failed; labels=", List.join(List.take(la2, 25), "|")))
+    nextDesign2 <- cx5RequireTap(afterBuild, "Next Design")
+    afterDesign <- runOpsDump(exe, home, c.dir, "c5w3", List.concat([nextDesign2], pumpEvents(30)), sharedFile)
+    la3 = Tool.dumpLabels(afterDesign)
+    raw3 <- Fs.read(sharedFile)
+    _ <- if (labelsContain(la3, "Todo: 0") && labelsContain(la3, "Doing: 2") && labelsContain(la3, "Done: 1") && labelsContain(la3, "Moved: Design") && cx5FlowCountsOk(raw3, 0, 2, 1)) IO.pure(()) else IO.fail(Str.concat("wip second Design move failed; labels=", List.join(List.take(la3, 25), "|")))
+    fresh <- runOpsDump(exe, home, c.dir, "c5w4", pumpEvents(4), sharedFile)
+    _ <- if (labelsContain(Tool.dumpLabels(fresh), "Doing: 2") && labelsContain(Tool.dumpLabels(fresh), "Done: 1") && labelsContain(Tool.dumpLabels(fresh), "Todo: 0")) IO.pure(()) else IO.fail("wip fresh process did not restore counts after moves")
+  } yield ()
+
+private def cx5WipCase(session: Tool.Session, exe: String, home: String, digestShared: String): IO[String] =
+  for {
+    start <- Clock.monotonic()
+    sharedFile = Fs.join(Fs.dirname(digestShared), "cx5-wip-shared.json")
+    _ <- Fs.write(sharedFile, cx5WipSeed())
+    _ <- Fs.write(digestShared, cx5WipSeed())
+    req = "A three-column shared workflow board backed by shared Store key flow.cards. Its value at Store.getShared(\"flow.cards\") is a JSON array string of card objects with string fields title, col (todo, doing, or done), and tag. At startup load it with Store.getShared(\"flow.cards\") and show section headings Todo, Doing, Done, each card title text, and three count labels formatted exactly Todo: N, Doing: N, and Done: N. For each card in todo or doing show a button labeled Next <title> (for example Next Design). Moving a todo card with Next moves it to doing, EXCEPT the doing column may hold at most 2 cards: when doing already has 2 cards, do NOT move the card and do NOT write Store; set a status label to exactly WIP limit reached: Doing holds 2. Moving a doing card with Next moves it to done. Every successful move updates col on that card record with Json.set(card, \"col\", Json.Str(nextCol)) preserving tag and all other fields, saves the whole array string back with Store.setShared(\"flow.cards\", ...), refreshes card rows and count labels from the saved list, and sets the status label to Moved: <title> (replacing any prior WIP limit reached text). Compute the updated list and refusal decision with pure helpers and recursion rather than foldLeft or multi-name lambdas, and return IO[Unit] flat from button handlers with <- binds. Also load the current Doing count at startup so Doing: 2 shows immediately. Never use timers."
+    res <- IO.attempt(Tool.generateKimi(session, req, Tool.starter(), false))
+    stop <- Clock.monotonic()
+    out <- caseResult("cx5-wip-flow", Str.fromInt(stop - start), res, c => cx5WipCheck(exe, sharedFile, c), sharedFile)
+    _ <- Fs.write(digestShared, "{}")
+  } yield out
+
+private def cx5CsvCheck(exe: String, sharedFile: String, c: Tool.Candidate): IO[Unit] =
+  for {
+    home <- Tool.crateHome()
+    init <- runOpsDump(exe, home, c.dir, "c5s0", pumpEvents(4), sharedFile)
+    ei = editorFocusIndex(init)
+    sb = findTapByLabelPart(init, "Summarize")
+    _ <- if (ei < 0 || sb < 0) IO.fail("csv candidate missed View.editor or Summarize button") else IO.pure(())
+    text = """Espresso,2.5
+Latte,3.75
+broken-line
+"""
+    evs = List.concat(editorTypeEvents(ei, text, sb), pumpEvents(30))
+    after <- runOpsDump(exe, home, c.dir, "c5s1", evs, sharedFile)
+    la1 = Tool.dumpLabels(after)
+    _ <- if (labelsContain(la1, "Rows: 2, Total: 6.25")) IO.pure(()) else IO.fail(Str.concat("csv Summarize label wrong; labels=", List.join(List.take(la1, 30), "|")))
+    rawShared <- Fs.read(sharedFile)
+    sharedSummary = Json.parse(rawShared) match {
+  case Result.Ok(doc) => Json.getStr(doc, "csv.summary", "")
+  case Result.Err(_) => ""
+}
+    _ <- if (sharedSummary == "Rows: 2, Total: 6.25") IO.pure(()) else IO.fail(Str.concat("csv shared key csv.summary wrong: ", sharedSummary))
+    privRaw <- Fs.read(Fs.join(Fs.join(c.dir, ".scuzz"), "store.json")).handleErrorWith(_ => IO.pure(""))
+    _ <- if (Str.contains(privRaw, "Espresso") && Str.contains(privRaw, "broken-line")) IO.pure(()) else IO.fail("csv private Store did not persist raw editor text")
+    fresh <- runOpsDump(exe, home, c.dir, "c5s2", pumpEvents(4), sharedFile)
+    _ <- if (labelsContain(Tool.dumpLabels(fresh), "Rows: 2, Total: 6.25") && Str.contains(fresh, "Latte,3.75")) IO.pure(()) else IO.fail("csv fresh process lost summary label or editor text")
+  } yield ()
+
+private def cx5CsvCase(session: Tool.Session, exe: String, home: String, digestShared: String): IO[String] =
+  for {
+    start <- Clock.monotonic()
+    sharedFile = Fs.join(Fs.dirname(digestShared), "cx5-csv-shared.json")
+    _ <- Fs.write(sharedFile, "{}")
+    _ <- Fs.write(digestShared, "{}")
+    req = "A CSV line summarizer using one multiline View.editor for raw CSV text and a button labeled exactly Summarize. Each valid data line has name,price (for example Espresso,2.5). On Summarize compute a summary label formatted exactly Rows: N, Total: X.XX where N is the count of valid data lines and total sums their prices, SKIPPING blank lines and malformed lines (a line that does not have at least 2 comma-separated parts or whose second part fails Float.parse) using pure index recursion and List.getOrElse rather than foldLeft. For editor content lines Espresso,2.5 and Latte,3.75 plus one malformed line broken-line, the label is exactly Rows: 2, Total: 6.25. Save the raw editor text into private Store key csv.text with Store.set and save the summary label string into shared Store key csv.summary with Store.setShared on Summarize. At startup load private Store key csv.text with Store.get into the editor text Signal and load shared Store key csv.summary with Store.getShared into the summary label Signal (when the saved shared summary string is empty show Rows: 0, Total: 0.00). Format the total with Float.format(total, 2) and split lines with Str.split(text, \"\\n\") filtering lines where Str.trim(line) != \"\". Compute line parsing and summary formatting with pure helpers. Put the editor directly in View.column inside View.padding without wrapping a short layout in View.scroll."
+    res <- IO.attempt(Tool.generateKimi(session, req, Tool.starter(), false))
+    stop <- Clock.monotonic()
+    out <- caseResult("cx5-csv-editor-share", Str.fromInt(stop - start), res, c => cx5CsvCheck(exe, sharedFile, c), sharedFile)
+  } yield out
+
+def liveComplexSuite5(): IO[Unit] =
+  for {
+    slot <- Generate.chatSlot()
+    session <- Tool.make(slot, Signal.make(1), Kimi.secret(), Signal.make(""))
+    exe <- Tool.cli()
+    _ <- if (Str.endsWith(exe, "examples/cli/build/cli")) IO.println(Str.concat("complex5 cli=", exe)) else IO.fail(Str.concat("complex5 resolved unexpected CLI path: ", exe))
+    home <- Tool.crateHome()
+    genDir <- Fs.mkdirs("build/os/generation").flatMap(_ => Fs.canonicalize("build/os/generation"))
+    digestShared = Fs.join(genDir, "complex5-digest-shared.json")
+    envShared <- Sys.getenv("SCUZZ_OS_SHARED_STORE")
+    _ <- if (envShared == digestShared) IO.pure(()) else IO.fail(Str.concat("complex5 needs SCUZZ_OS_SHARED_STORE=", Str.concat(digestShared, Str.concat(" but got ", envShared))))
+    caseFilter <- Sys.getenv("SCUZZ_OS_KIMI_CASE")
+    all = caseFilter == ""
+    runMenu = all || Str.contains("cx5-menu-discover", caseFilter)
+    runWip = all || Str.contains("cx5-wip-flow", caseFilter)
+    runCsv = all || Str.contains("cx5-csv-editor-share", caseFilter)
+    _ <- if (runMenu || runWip || runCsv) IO.pure(()) else IO.fail(Str.concat("complex5 case filter matched no case: ", caseFilter))
+    _ <- Fs.write(digestShared, "{}")
+    a <- if (runMenu) cx5MenuCase(session, exe, home, digestShared).flatMap(l => IO.println(l).map(_ => l)) else IO.pure("")
+    b <- if (runWip) cx5WipCase(session, exe, home, digestShared).flatMap(l => IO.println(l).map(_ => l)) else IO.pure("")
+    c <- if (runCsv) cx5CsvCase(session, exe, home, digestShared).flatMap(l => IO.println(l).map(_ => l)) else IO.pure("")
+    lines = List.filter([a, b, c], line => line != "")
+    total = List.len(lines)
+    summary = Str.concat("complex5 passes=", Str.concat(Str.fromInt(passCount(lines)), Str.concat("/", Str.fromInt(total))))
+    _ <- IO.println(summary)
+    _ <- Fs.write("build/os/generation/complex5-summary.txt", List.join(List.append(lines, summary), """
+"""))
+    _ <- Fs.write(digestShared, "{}")
+    _ <- if (total > 0 && passCount(lines) == total) IO.println("complex5 proof ok") else IO.fail(summary)
+  } yield ()
+

@@ -1,0 +1,2 @@
+[fuzz]
+events = ["drive sharedVsPrivateWrite", "drive sharedClearKey", "drive sharedVsPrivateWrite"]

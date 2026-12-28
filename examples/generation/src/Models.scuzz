@@ -109,7 +109,7 @@ def cached(cache: String, m: Model): IO[Bool] =
   } yield linked
 
 def modelJson(cache: String, m: Model, ready: Bool): Json =
-  Json.Obj([("id", Json.Str(m.id)), ("name", Json.Str(m.name)), ("repository", Json.Str(m.repo)), ("revision", Json.Str(m.revision)), ("file", Json.Str(m.file)), ("quantization", Json.Str(m.quant)), ("weight_bytes", Json.Int(m.bytes)), ("sha256", Json.Str(m.sha256)), ("license", Json.Str("Apache-2.0")), ("license_url", Json.Str(m.license)), ("memory_bytes", Json.Int(m.memory)), ("context_tokens", Json.Int(4096)), ("output_tokens", Json.Int(1024)), ("template", Json.Str(m.template)), ("cache", Json.Str(cache)), ("path", Json.Str(snapshot(cache, m))), ("status", Json.Str(if (ready) "cached" else "unavailable"))])
+  Json.Obj([("id", Json.Str(m.id)), ("name", Json.Str(m.name)), ("repository", Json.Str(m.repo)), ("revision", Json.Str(m.revision)), ("file", Json.Str(m.file)), ("quantization", Json.Str(m.quant)), ("weight_bytes", Json.Int(m.bytes)), ("sha256", Json.Str(m.sha256)), ("license", Json.Str("Apache-2.0")), ("license_url", Json.Str(m.license)), ("memory_bytes", Json.Int(m.memory)), ("context_tokens", Json.Int(6144)), ("output_tokens", Json.Int(1536)), ("template", Json.Str(m.template)), ("cache", Json.Str(cache)), ("path", Json.Str(snapshot(cache, m))), ("status", Json.Str(if (ready) "cached" else "unavailable"))])
 
 def listing(): IO[Json] =
   for {

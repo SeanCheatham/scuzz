@@ -35,11 +35,179 @@ def parseReply(raw: String): Result[String, String] =
 } yield if (text == "") Result.Err("Kimi returned no text") else Result.Ok(text)
   }
 
+private def findToolUse(xs: List[Json]): Result[String, Json] =
+  if (List.isEmpty(xs)) Result.Err("Kimi returned no tool call") else if (Json.getStr(List.at(xs, 0), "type", "") == "tool_use") toolInputObject(field(List.at(xs, 0), "input")) else findToolUse(List.tail(xs))
+
+private def toolInputObject(input: Json): Result[String, Json] =
+  if (Json.isObj(input)) Result.Ok(input) else Result.Err("Kimi returned a non-object tool input")
+
+private def toolInputParsed(r: Result[String, Json]): Result[String, Json] =
+  r match {
+    case Result.Err(_) => Result.Err("Kimi returned invalid JSON")
+    case Result.Ok(j) => if (Json.getStr(j, "stop_reason", "") == "max_tokens") Result.Err("Kimi reached the output limit before returning a tool call") else findToolUse(Json.arr(field(j, "content")))
+  }
+
+def toolInputFrom(raw: String): Result[String, Json] =
+  toolInputParsed(Json.parse(raw))
+
+def unfence(text: String): String =
+  if (!Str.startsWith(text, "```") || !Str.endsWith(text, "```") || Str.len(text) < 6) text else unfenceTagLine(Str.trim(Str.dropRight(Str.drop(text, 3), 3)))
+
+private def unfenceTagLine(inner: String): String =
+  unfenceAtNl(inner, Str.indexOf(inner, Hex.decode("0a")))
+
+private def unfenceAtNl(inner: String, nl: Int): String =
+  if (nl <= 0 || nl >= 20) inner else tagLineCheck(inner, nl, Str.slice(inner, 0, nl))
+
+private def tagLineCheck(inner: String, nl: Int, first: String): String =
+  if (Str.contains(first, "{") || Str.contains(first, "def") || Str.contains(first, "(")) inner else Str.trim(Str.drop(inner, nl + 1))
+
+private def stripTag(text: String, openTag: String, closeTag: String): String =
+  if (Str.startsWith(text, openTag) && Str.endsWith(text, closeTag) && Str.len(text) >= Str.len(openTag) + Str.len(closeTag)) Str.trim(Str.dropRight(Str.drop(text, Str.len(openTag)), Str.len(closeTag))) else text
+
+def cleanModelText(raw: String): String =
+  unfence(stripTag(stripTag(stripTag(stripTag(unfence(Str.trim(raw)), "<result>", "</result>"), "<tool_call>", "</tool_call>"), "<function_calls>", "</function_calls>"), "<output>", "</output>"))
+
+def payloadInputFrom(raw: String): Result[String, Json] =
+  toolInputFrom(raw) match {
+    case Result.Ok(input) => Result.Ok(input)
+    case Result.Err(err) => if (Str.contains(err, "output limit")) Result.Err(err) else textPayload(Json.parse(raw))
+  }
+
+private def textPayload(r: Result[String, Json]): Result[String, Json] =
+  r match {
+    case Result.Err(_) => Result.Err("Kimi returned invalid JSON")
+    case Result.Ok(j) => textPayloadText(cleanModelText(List.join(List.map(Json.arr(field(j, "content")), contentBlock), "")))
+  }
+
+private def textPayloadText(text: String): Result[String, Json] =
+  if (text == "") Result.Err("Kimi returned no tool call") else jsonOrInvoke(text, Json.parse(text))
+
+private def jsonOrInvoke(text: String, parsed: Result[String, Json]): Result[String, Json] =
+  parsed match {
+    case Result.Ok(j) => if (Json.isObj(j)) Result.Ok(j) else Result.Err("Kimi returned a non-object tool result")
+    case Result.Err(_) => invokeOrSource(text, invokeInput(text))
+  }
+
+private def simpleTagValue(text: String, tag: String): String =
+  simpleTagAt(text, tag, Str.indexOf(text, Str.concat("<", tag)))
+
+private def simpleTagAt(text: String, tag: String, openAt: Int): String =
+  simpleTagClose(text, openAt, Str.indexOf(text, Str.concat("</", Str.concat(tag, ">"))))
+
+private def simpleTagClose(text: String, openAt: Int, closeAt: Int): String =
+  simpleTagGt(text, openAt, closeAt, tagGtRel(text, openAt))
+
+private def tagGtRel(text: String, openAt: Int): Int =
+  if (openAt < 0) 0 - 1 else Str.indexOf(Str.drop(text, openAt), ">")
+
+private def simpleTagGt(text: String, openAt: Int, closeAt: Int, gtRel: Int): String =
+  if (openAt < 0 || closeAt < 0 || gtRel < 0 || openAt + gtRel + 1 >= closeAt) "" else Str.trim(unXml(Str.slice(text, openAt + gtRel + 1, closeAt)))
+
+private def tagInput(text: String): Result[String, Json] =
+  tagInputSource(simpleTagValue(text, "source"), simpleTagValue(text, "summary"))
+
+private def tagInputSource(source: String, summary: String): Result[String, Json] =
+  if (source == "") Result.Err("no source tag") else Result.Ok(Json.Obj([("summary", Json.Str(if (summary == "") "Generated Scuzz tool" else summary)), ("source", Json.Str(source))]))
+
+private def orJson(a: Result[String, Json], b: Result[String, Json]): Result[String, Json] =
+  a match {
+    case Result.Ok(v) => Result.Ok(v)
+    case Result.Err(_) => b
+  }
+
+private def invokeOrSource(text: String, inv: Result[String, Json]): Result[String, Json] =
+  orJson(inv, orJson(tagInput(text), orJson(embeddedJson(text), orJson(fencedPayload(text), rawSourcePayload(text)))))
+
+def fencedBody(text: String): String =
+  fencedSpan(text, Str.indexOf(text, "```"))
+
+private def fencedSpan(text: String, openAt: Int): String =
+  fencedSpanCheck(text, openAt, if (openAt < 0) 0 - 1 else Str.indexOf(Str.drop(text, openAt + 3), Hex.decode("0a")))
+
+private def fencedSpanCheck(text: String, openAt: Int, nlRel: Int): String =
+  if (openAt < 0 || nlRel < 0) "" else fencedBodyEnd(text, openAt + nlRel + 4, Str.indexOf(Str.drop(text, openAt + nlRel + 4), "```"))
+
+private def fencedBodyEnd(text: String, bodyStart: Int, endRel: Int): String =
+  if (endRel < 0) "" else Str.trim(Str.slice(text, bodyStart, bodyStart + endRel))
+
+private def fencedPayload(text: String): Result[String, Json] =
+  fencedPayloadBody(fencedBody(text))
+
+private def fencedPayloadBody(body: String): Result[String, Json] =
+  if (Str.contains(body, "@main") && Str.contains(body, "Ui.run") && !Str.contains(body, "```")) Result.Ok(Json.Obj([("summary", Json.Str("Generated Scuzz tool")), ("source", Json.Str(body))])) else Result.Err("no fenced Scuzz tool in reply")
+
+private def embeddedJson(text: String): Result[String, Json] =
+  embeddedJsonBounds(text, Str.indexOf(text, "{"), Str.lastIndexOf(text, "}"))
+
+private def embeddedJsonBounds(text: String, first: Int, last: Int): Result[String, Json] =
+  if (first < 0 || last <= first) Result.Err("no json object bounds") else embeddedJsonParsed(Json.parse(Str.slice(text, first, last + 1)))
+
+private def embeddedJsonParsed(r: Result[String, Json]): Result[String, Json] =
+  r match {
+    case Result.Err(_) => Result.Err("embedded json invalid")
+    case Result.Ok(j) => if (Json.isObj(j) && Json.getStr(j, "source", "") != "") Result.Ok(j) else Result.Err("embedded json has no source")
+  }
+
+private def rawSourcePayload(text: String): Result[String, Json] =
+  for {
+    clean = cleanModelText(text)
+  } yield if (Str.contains(clean, "@main") && Str.contains(clean, "Ui.run") && !Str.contains(clean, "<functions")) Result.Ok(Json.Obj([("summary", Json.Str("Generated Scuzz tool")), ("source", Json.Str(clean))])) else Result.Err(Str.concat("Kimi returned non-JSON tool text: ", Str.take(text, 160)))
+
+private def unXml(s: String): String =
+  Str.replace(Str.replace(Str.replace(Str.replace(s, "&lt;", "<"), "&gt;", ">"), "&quot;", "\""), "&amp;", "&")
+
+private def paramOpen(name: String): String =
+  Str.concat("<parameter name=\"", Str.concat(name, "\""))
+
+private def paramClose(rest: String): String =
+  paramCloseAt(rest, Str.indexOf(rest, "</parameter>"))
+
+private def paramCloseAt(rest: String, endAt: Int): String =
+  if (endAt < 0) "" else Str.trim(unXml(Str.slice(rest, 0, endAt)))
+
+def paramValue(text: String, name: String): String =
+  paramStartAt(text, paramOpen(name), Str.indexOf(text, paramOpen(name)))
+
+private def paramStartAt(text: String, tag: String, at: Int): String =
+  paramGtAfter(text, at + Str.len(tag), Str.indexOf(Str.drop(text, at + Str.len(tag)), ">"), at)
+
+private def paramGtAfter(text: String, afterAttr: Int, rel: Int, at: Int): String =
+  if (at < 0 || rel < 0) "" else paramClose(Str.drop(text, afterAttr + rel + 1))
+
+private def invokeInput(text: String): Result[String, Json] =
+  for {
+    summary = paramValue(text, "summary")
+    source = paramValue(text, "source")
+  } yield if (Str.contains(text, "<invoke") && source != "") Result.Ok(Json.Obj([("summary", Json.Str(summary)), ("source", Json.Str(source))])) else Result.Err(Str.concat("Kimi returned non-JSON tool text: ", Str.take(text, 160)))
+
+def editFromInput(input: Json): Result[String, Repair.Edit] =
+  editCheckedInput(Str.trim(Json.getStr(input, "summary", "")), Json.getStr(input, "source", ""))
+
+private def editCheckedInput(summary: String, source: String): Result[String, Repair.Edit] =
+  if (summary == "") Result.Err("Kimi returned an empty summary") else if (Str.byteLen(summary) > 240) Result.Err("Kimi summary exceeds 240 bytes") else if (source == "") Result.Err("Kimi returned an empty source") else Result.Ok(Repair.Edit(summary = summary, source = source))
+
 private def message(item: (String, String)): Json =
   Json.Obj([("role", Json.Str(if (item._1 == "you") "user" else "assistant")), ("content", Json.Str(item._2))])
 
-private def request(history: List[(String, String)]): Json =
-  Json.Obj([("model", Json.Str("kimi-for-coding")), ("max_tokens", Json.Int(1024)), ("system", Json.Str("Reply to the user. Use short sentences. The chat session creates checked Scuzz tools.")), ("messages", Json.Arr(List.map(List.takeRight(history, 16), message)))])
+private def noThinking(): Json =
+  Json.Obj([("type", Json.Str("disabled"))])
+
+private def toolThinking(): Json =
+  Json.Obj([("type", Json.Str("enabled")), ("budget_tokens", Json.Int(4096))])
+
+def chatSystemPrompt(workspace: String): String =
+  Str.concat("Reply to the user. Use short sentences. You are the Scuzz OS assistant. When the user asks for a tool or app, describe one concrete Scuzz UI tool in one or two short sentences without code. Tools can use text fields, buttons, checkboxes, switches, sliders, selects, tabs, lists, and grids, persist private data with Store and shared workspace data with Store.getShared and Store.setShared, store lists of records as JSON, and read public HTTP JSON APIs on a button press. Do not promise automatic daily resets, background timers, notifications, or background network loops. Use the workspace tool, private tool Store, and shared Store context to answer questions about the user tools and data directly when that data is present. The chat window turns proposals into checked tools. ", workspace)
+
+private def request(history: List[(String, String)], workspace: String): Json =
+  Json.Obj([("model", Json.Str("kimi-for-coding")), ("max_tokens", Json.Int(1024)), ("thinking", noThinking()), ("system", Json.Str(chatSystemPrompt(workspace))), ("messages", Json.Arr(List.map(List.takeRight(history, 16), message)))])
+
+def toolBody(system: String, prompt: String, maxTokens: Int, name: String, description: String, schema: Json): Json =
+  for {
+    tool = Json.Obj([("name", Json.Str(name)), ("description", Json.Str(description)), ("input_schema", schema)])
+    choice = Json.Obj([("type", Json.Str("auto"))])
+    user = Json.Obj([("role", Json.Str("user")), ("content", Json.Str(prompt))])
+  } yield Json.Obj([("model", Json.Str("kimi-for-coding")), ("max_tokens", Json.Int(maxTokens)), ("thinking", toolThinking()), ("system", Json.Str(system)), ("tools", Json.Arr([tool])), ("tool_choice", choice), ("messages", Json.Arr([user]))])
 
 private def jsonText(j: Json): String =
   Json.stringify(j) match {
@@ -48,18 +216,318 @@ private def jsonText(j: Json): String =
   }
 
 private def headers(key: String): Map[String, String] =
-  Map.set(Map.set(Map.set(Map.set(Map.set(Map.empty(), "x-api-key", key), "anthropic-version", "2023-06-01"), "Content-Type", "application/json"), "User-Agent", "Scuzz"), "Prefer", "wait=120")
+  Map.set(Map.set(Map.set(Map.set(Map.set(Map.empty(), "x-api-key", key), "anthropic-version", "2023-06-01"), "Content-Type", "application/json"), "User-Agent", "Scuzz"), "Prefer", "wait=180")
 
-def chatReply(key: Secret, history: List[(String, String)]): IO[String] =
+private def credential(key: Secret): IO[String] =
   for {
     configured <- Sys.getenv("KIMI_API_KEY")
     text = credentialText(secretText(key), configured)
     _ <- if (text == "") IO.fail("Enter a Kimi API key in Settings or set KIMI_API_KEY.") else IO.pure(())
-    response <- IO.timeout(130000, Net.httpPost(endpoint(), headers(text), jsonText(request(history))))
-    _ <- if (response._1 >= 200 && response._1 < 300) IO.pure(()) else IO.fail(Str.concat("Kimi request failed with HTTP ", Str.fromInt(response._1)))
-    reply <- parseReply(response._3) match {
+  } yield text
+
+private def postRaw(key: Secret, body: Json): IO[String] =
+  for {
+    text <- credential(key)
+    response <- IO.timeout(190000, Net.httpPost(endpoint(), headers(text), jsonText(body)))
+    _ <- if (response._1 >= 200 && response._1 < 300) IO.pure(()) else IO.fail(Str.concat("Kimi request failed with HTTP ", Str.concat(Str.fromInt(response._1), Str.concat(": ", Str.take(response._3, 200)))))
+  } yield response._3
+
+def chatReply(key: Secret, history: List[(String, String)], workspace: String): IO[String] =
+  for {
+    raw <- postRaw(key, request(history, workspace))
+    reply <- parseReply(raw) match {
   case Result.Ok(value) => IO.pure(value)
   case Result.Err(error) => IO.fail(error)
 }
   } yield reply
+
+private def postTool(key: Secret, system: String, prompt: String, maxTokens: Int, description: String, schema: Json): IO[Json] =
+  for {
+    rules = Str.concat(system, """
+Call the tool to submit the final answer. Do not output JSON text as your final answer.""")
+    body = toolBody(rules, prompt, maxTokens, "tool", description, schema)
+    _ <- Fs.mkdirs("build/os/generation")
+    _ <- Fs.write("build/os/generation/last-request.json", jsonText(body))
+    raw <- postRaw(key, body)
+    _ <- Fs.write("build/os/generation/last-reply.json", raw)
+    input <- payloadInputFrom(raw) match {
+  case Result.Ok(value) => IO.pure(value)
+  case Result.Err(error) => for {
+  _ <- Fs.write("build/os/generation/last-payload-error.json", jsonText(Json.Obj([("error", Json.Str(error)), ("raw", Json.Str(Str.take(raw, 60000)))])))
+  _ <- IO.fail(error)
+} yield Json.Null()
+}
+  } yield input
+
+def referenceApp(): String =
+  "def addItem(items: Signal[List[String]], draft: Signal[String]): IO[Unit] =\n  for {\n    item = Str.trim(Signal.get(draft))\n    next = if (item == \"\") Signal.get(items) else List.append(Signal.get(items), item)\n    _ = Signal.set(items, next)\n    _ = Signal.set(draft, \"\")\n    _ <- Store.set(\"items\", List.join(next, \"\\n\"))\n  } yield ()\n\ndef removeItem(items: Signal[List[String]], target: String): IO[Unit] =\n  for {\n    next = List.filter(Signal.get(items), item => item != target)\n    _ = Signal.set(items, next)\n    _ <- Store.set(\"items\", List.join(next, \"\\n\"))\n  } yield ()\n\ndef loadItems(): IO[List[String]] =\n  Store.get(\"items\").map(raw => if (raw == \"\") []: List[String] else Str.split(raw, \"\\n\"))\n\ndef itemRow(items: Signal[List[String]], item: String): View =\n  View.card(View.padding(12, View.row([View.text(item), View.outlinedButton(\"Remove\", _ => removeItem(items, item))])))\n\ndef appView(items: Signal[List[String]], draft: Signal[String]): View =\n  View.padding(24, View.gap(12, View.column([View.heading(2, View.text(\"Items\")), View.card(View.padding(12, View.row([View.maxSize(320, 0, View.textField(draft, \"Item\")), View.iconLeadingButton(Icon.plus(), \"Add\", _ => addItem(items, draft))]))), View.each(items, item => itemRow(items, item))])))\n\n@main def main: IO[Unit] =\n  for {\n    saved <- loadItems()\n    items = Signal.make(saved)\n    draft = Signal.make(\"\")\n    _ <- Ui.run(_ => appView(items, draft))\n  } yield ()\n"
+
+def parseExample(): String =
+  "def applyIntInput(draft: Signal[String], out: Signal[String]): IO[Unit] =\n  Str.parseInt(Str.trim(Signal.get(draft))) match {\n    case Result.Ok(n) => IO.pure(Signal.set(out, s\"Count: ${Str.fromInt(n)}\"))\n    case Result.Err(_) => IO.pure(Signal.set(out, \"Enter a whole number\"))\n  }\n"
+
+def parseFloatExample(): String =
+  "def applyFloatInput(draft: Signal[String], out: Signal[String]): IO[Unit] =\n  Float.parse(Str.trim(Signal.get(draft))) match {\n    case Result.Ok(v) => IO.pure(Signal.set(out, Float.format(v, 2)))\n    case Result.Err(_) => IO.pure(Signal.set(out, \"Enter a number\"))\n  }\n"
+
+def pureHandlerExample(): String =
+  """def bump(count: Signal[Int]): IO[Unit] =
+  IO.pure(Signal.set(count, Signal.get(count) + 1))
+"""
+
+def searchFilterExample(): String =
+  "def filterNames(names: List[String], raw: String): List[String] =\n  for {\n    q = Str.toLower(Str.trim(raw))\n  } yield if (q == \"\") names else List.filter(names, n => Str.contains(Str.toLower(n), q))\n\ndef searchNames(names: Signal[List[String]], draft: Signal[String], out: Signal[List[String]]): IO[Unit] =\n  IO.pure(Signal.set(out, filterNames(Signal.get(names), Signal.get(draft))))\n"
+
+def todayDateExample(): String =
+  """def todayDateKey(): IO[String] =
+  Clock.realTime().map(ms => Clock.formatDate(ms))
+"""
+
+def listKitFacts(): String =
+  "List kits are prefix functions: never write xs(i) and never use .len on a value. List.at(xs, i) reads item i and PANICS if i is out of range (prefer List.getOrElse(xs, i, fallback) or guard i < List.len(xs) on filtered or user lists). List.setAt(xs, i, v) returns a new list with index i replaced. List.fill(n, value) makes a list of n copies with Int count first. List.len(xs) returns Int. List.append(xs, x) takes List[A] and ONE element A (not a List): it appends one item to xs. NEVER call List.append(xs, ys) with two lists or List.append([x], rest); join two lists with List.concat(xs, ys) and prepend one item with x :: xs or List.cons(x, xs). List.head(xs) returns Option[A], never A: do not pass List.head(xs) to Json.getStr or other non-Option functions. In recursive list transforms prefer index i with List.getOrElse(xs, i, fallback) (returns A directly) and List.tail(xs) or List.drop(xs, 1) for the rest. Valid List names: List.map, List.filter, List.len, List.append, List.concat, List.cons, List.at, List.setAt, List.getOrElse, List.take, List.drop, List.slice, List.range, List.fill, List.join, List.contains, List.isEmpty, List.head, List.tail, List.reverse, List.sort, List.foldLeft. Never use List.repeat."
+
+def checkboxFacts(): String =
+  "Checkbox rule: View.checkbox(sig, label) toggles its own Signal[Int] on tap and has no change callback. Never pass a Signal.map result to View.checkbox or View.switch. Checkboxes that persist to Store use one Signal[Int] per checkbox plus a Save button and initialize their label from loaded values. Checked checkbox and Store reference:"
+
+def checkboxExample(): String =
+  "def loadFlag(key: String): IO[Int] =\n  Store.get(key).map(raw => if (raw == \"1\") 1 else 0)\n\ndef flagSummary(va: Int, vb: Int): String =\n  s\"${Str.fromInt(va + vb)} of 2 on\"\n\ndef saveFlags(a: Signal[Int], b: Signal[Int], status: Signal[String]): IO[Unit] =\n  for {\n    va = Signal.get(a)\n    vb = Signal.get(b)\n    _ <- Store.set(\"fa\", Str.fromInt(va))\n    _ <- Store.set(\"fb\", Str.fromInt(vb))\n  } yield Signal.set(status, flagSummary(va, vb))\n\ndef flagsView(a: Signal[Int], b: Signal[Int], status: Signal[String]): View =\n  View.column([View.checkbox(a, \"Water\"), View.checkbox(b, \"Walk\"), View.button(\"Save\", _ => saveFlags(a, b, status)), View.bindText(status)])\n\n@main def main: IO[Unit] =\n  for {\n    va <- loadFlag(\"fa\")\n    vb <- loadFlag(\"fb\")\n    a = Signal.make(va)\n    b = Signal.make(vb)\n    status = Signal.make(flagSummary(va, vb))\n    _ <- Ui.run(_ => flagsView(a, b, status))\n  } yield ()\n"
+
+def controlsExample(): String =
+  "def controlsView(checked: Signal[Int], volume: Signal[Int], choice: Signal[Int], options: Signal[List[String]], notes: Signal[String]): View =\n  View.column([View.checkbox(checked, \"Done\"), View.switch(checked, \"Enabled\"), View.slider(volume, \"Volume\", 0, 100, 5), View.segmented(choice, \"Mode\", [\"List\", \"Grid\"]), View.select(choice, \"Category\", options), View.editor(notes), View.divider(), View.scroll(View.text(\"More\"))])\n"
+
+def floatStoreExample(): String =
+  "def calcHalf(raw: String): String =\n  Float.parse(Str.trim(raw)) match {\n    case Result.Ok(v) => Float.format(v / 2.0, 2)\n    case Result.Err(_) => \"Enter a number\"\n  }\n\ndef runCalc(draft: Signal[String], result: Signal[String]): IO[Unit] =\n  for {\n    raw = Str.trim(Signal.get(draft))\n    _ <- Store.set(\"input\", raw)\n  } yield Signal.set(result, calcHalf(raw))\n\ndef calcView(draft: Signal[String], result: Signal[String]): View =\n  View.column([View.textField(draft, \"Amount\"), View.button(\"Split in 2\", _ => runCalc(draft, result)), View.bindText(result)])\n\n@main def main: IO[Unit] =\n  for {\n    saved <- Store.get(\"input\")\n    draft = Signal.make(saved)\n    result = Signal.make(if (saved == \"\") \"\" else calcHalf(saved))\n    _ <- Ui.run(_ => calcView(draft, result))\n  } yield ()\n"
+
+def floatStoreBlock(): String =
+  Str.concat("""Result persistence rule: when a tool saves a value to Store so its computed result survives restart, compute the label in ONE pure helper function and call that same helper both in the button handler after Store.set and to initialize the result Signal from Store.get at startup. Never initialize a saved result label to a fixed empty string while restoring only the input. Checked Float parse and Store label reference:
+""", floatStoreExample())
+
+def randomToolExample(): String =
+  "def rollSummary(n: Int): String =\n  s\"Dice roll: ${Str.fromInt(n)}\"\n\ndef loadLastRoll(): IO[Int] =\n  Store.get(\"lastRoll\").map(raw => if (raw == \"\") 0 else Str.toInt(raw, 0))\n\ndef rollDie(out: Signal[String]): IO[Unit] =\n  for {\n    r <- Random.nextInt(6)\n    n = r + 1\n    _ <- Store.set(\"lastRoll\", Str.fromInt(n))\n  } yield Signal.set(out, rollSummary(n))\n\ndef diceView(out: Signal[String]): View =\n  View.column([View.heading(2, View.text(\"Dice\")), View.button(\"Roll\", _ => rollDie(out)), View.bindText(out)])\n\n@main def main: IO[Unit] =\n  for {\n    saved <- loadLastRoll()\n    out = Signal.make(if (saved < 1) \"Roll the die\" else rollSummary(saved))\n    _ <- Ui.run(_ => diceView(out))\n  } yield ()\n"
+
+def elapsedToolExample(): String =
+  "def elapsedText(ms: Int): String =\n  s\"Elapsed: ${Float.format(Float.fromInt(ms) / 1000.0, 2)} s\"\n\ndef loadElapsed(): IO[Int] =\n  Store.get(\"elapsedMs\").map(raw => if (raw == \"\") 0 else Str.toInt(raw, 0))\n\ndef startWatch(startMs: Signal[Int], status: Signal[String]): IO[Unit] =\n  for {\n    t <- Clock.monotonic()\n    _ = Signal.set(startMs, t)\n  } yield Signal.set(status, \"Running\")\n\ndef stopWatch(startMs: Signal[Int], out: Signal[String], status: Signal[String]): IO[Unit] =\n  for {\n    t <- Clock.monotonic()\n    s = Signal.get(startMs)\n    diff = if (s <= 0 || t < s) 0 else t - s\n    _ <- Store.set(\"elapsedMs\", Str.fromInt(diff))\n    _ = Signal.set(startMs, 0)\n    _ = Signal.set(status, \"Stopped\")\n  } yield Signal.set(out, elapsedText(diff))\n\ndef watchView(startMs: Signal[Int], out: Signal[String], status: Signal[String]): View =\n  View.column([View.button(\"Start\", _ => startWatch(startMs, status)), View.button(\"Stop\", _ => stopWatch(startMs, out, status)), View.bindText(status), View.bindText(out)])\n\n@main def main: IO[Unit] =\n  for {\n    saved <- loadElapsed()\n    startMs = Signal.make(0)\n    out = Signal.make(elapsedText(saved))\n    status = Signal.make(\"Stopped\")\n    _ <- Ui.run(_ => watchView(startMs, out, status))\n  } yield ()\n"
+
+def randomBlock(): String =
+  Str.concat("""Random facts: Random.nextInt(bound) returns IO[Int] uniform from 0 to bound - 1. Bind it with r <- Random.nextInt(6) inside a for block that has <-. bound must be positive (1 or more). For a die from 1 to 6 bind r <- Random.nextInt(6) then n = r + 1 with =. Never use Math.random or random(). Persist the last roll to Store and initialize its label from Store.get at startup with one pure label helper. Checked dice reference:
+""", randomToolExample())
+
+def clockWatchBlock(): String =
+  Str.concat("""Manual timer facts: Clock.monotonic() returns IO[Int] milliseconds. Bind it with t <- Clock.monotonic(). For a stopwatch or timer measure elapsed time ONLY with manual Start and Stop buttons: Start stores Clock.monotonic() in a Signal[Int] and Stop subtracts that saved value from a new Clock.monotonic() reading, guarding s <= 0 and t < s. Never use IO.sleep loops, IO.forever, background timers, or automatic ticks. Persist the last elapsed ms to Store and initialize its label from Store.get at startup with one pure label helper. Checked manual Start/Stop stopwatch reference:
+""", elapsedToolExample())
+
+def dateShiftExample(): String =
+  "def dateShiftText(rawDate: String, rawDays: String): String =\n  if (Str.len(Str.trim(rawDate)) != 10) \"Enter a date as YYYY-MM-DD\" else Clock.parse(Str.concat(Str.trim(rawDate), \"T00:00:00Z\")) match {\n  case Option.Some(ms) => Str.parseInt(Str.trim(rawDays)) match {\n  case Result.Ok(d) => Clock.formatDate(Clock.addDays(ms, d))\n  case Result.Err(_) => \"Enter whole days\"\n}\n  case Option.None => \"Enter a valid calendar date\"\n}\n\ndef runDateShift(dateDraft: Signal[String], daysDraft: Signal[String], out: Signal[String]): IO[Unit] =\n  IO.pure(Signal.set(out, dateShiftText(Signal.get(dateDraft), Signal.get(daysDraft))))\n\ndef dateShiftView(dateDraft: Signal[String], daysDraft: Signal[String], out: Signal[String]): View =\n  View.column([View.textField(dateDraft, \"Date YYYY-MM-DD\"), View.textField(daysDraft, \"Days\"), View.button(\"Add days\", _ => runDateShift(dateDraft, daysDraft, out)), View.bindText(out)])\n\n@main def main: IO[Unit] =\n  for {\n    dateDraft = Signal.make(\"\")\n    daysDraft = Signal.make(\"10\")\n    out = Signal.make(\"\")\n    _ <- Ui.run(_ => dateShiftView(dateDraft, daysDraft, out))\n  } yield ()\n"
+
+def dateShiftBlock(): String =
+  Str.concat("Date arithmetic facts: Clock.parse(text) returns Option[Int] epoch milliseconds, NEVER Result. Match it with case Option.Some(ms) => ... and case Option.None => .... Clock.parse requires a full ISO timestamp such as YYYY-MM-DDTHH:MM:SSZ and returns Option.None on a bare YYYY-MM-DD date. For a date-only string d of length 10 parse with Clock.parse(Str.concat(Str.trim(d), \"T00:00:00Z\")) after checking Str.len(Str.trim(d)) == 10. Clock.addDays(ms, days) returns pure Int epoch ms (days can be negative). Clock.formatDate(ms) returns pure YYYY-MM-DD String. Clock.iso8601(ms) returns pure full UTC ISO String. Clock.year(ms), Clock.month(ms), and Clock.day(ms) return pure Int. Bind all of these pure Clock results with =, never with <-. Only Clock.realTime() and Clock.monotonic() are IO. Checked date-offset reference:\n", dateShiftExample())
+
+def expenseExample(): String =
+  "def parseAmount(raw: String): Float =\n  Float.parse(Str.trim(raw)) match {\n    case Result.Ok(v) => v\n    case Result.Err(_) => 0.0\n  }\n\ndef sumAmounts(xs: List[Float], i: Int): Float =\n  if (i >= List.len(xs)) 0.0 else List.getOrElse(xs, i, 0.0) + sumAmounts(xs, i + 1)\n\ndef totalText(amounts: List[Float]): String =\n  s\"Total: ${Float.format(sumAmounts(amounts, 0), 2)}\"\n\ndef loadAmounts(): IO[List[Float]] =\n  Store.get(\"amounts\").map(raw => if (raw == \"\") []: List[Float] else List.map(Str.split(raw, \"\"\"\n\"\"\"), line => parseAmount(line)))\n\ndef addAmount(draft: Signal[String], amounts: Signal[List[Float]], out: Signal[String]): IO[Unit] =\n  for {\n    v = parseAmount(Signal.get(draft))\n    next = if (v <= 0.0) Signal.get(amounts) else List.append(Signal.get(amounts), v)\n    _ = Signal.set(amounts, next)\n    _ = Signal.set(draft, \"\")\n    _ <- Store.set(\"amounts\", List.join(List.map(next, a => Float.format(a, 2)), \"\"\"\n\"\"\"))\n  } yield Signal.set(out, totalText(next))\n\n@main def main: IO[Unit] =\n  for {\n    saved <- loadAmounts()\n    draft = Signal.make(\"\")\n    amounts = Signal.make(saved)\n    out = Signal.make(totalText(saved))\n    _ <- Ui.run(_ => View.padding(24, View.column([View.textField(draft, \"Amount\"), View.button(\"Add amount\", _ => addAmount(draft, amounts, out)), View.bindText(out)])))\n  } yield ()\n"
+
+def expenseBlock(): String =
+  Str.concat("Amount sum facts: sum a List[Float] with simple index recursion and List.getOrElse(xs, i, default): if (i >= List.len(xs)) 0.0 else List.getOrElse(xs, i, 0.0) + sumAmounts(xs, i + 1). Parse decimal amounts with Float.parse(Str.trim(raw)) matching Result.Ok(v) and Result.Err(_) and format totals with Float.format(total, 2). Save a List[Float] to Store as newline-joined strings (List.join(List.map(xs, a => Float.format(a, 2)), \"\\n\")) and load with List.map over Str.split. Compute the total label with ONE pure totalText(amounts) helper called in the button handler after Store.set and at startup from loaded amounts so the total also shows after restart. Checked expense reference:\n", expenseExample())
+
+def replaceExample(): String =
+  "def replaceResult(raw: String, findText: String, replText: String): String =\n  if (findText == \"\") \"Enter text to find\" else Str.replace(raw, findText, replText)\n\ndef runReplace(textDraft: Signal[String], findDraft: Signal[String], replDraft: Signal[String], out: Signal[String]): IO[Unit] =\n  IO.pure(Signal.set(out, replaceResult(Signal.get(textDraft), Signal.get(findDraft), Signal.get(replDraft))))\n\ndef replaceView(textDraft: Signal[String], findDraft: Signal[String], replDraft: Signal[String], out: Signal[String]): View =\n  View.column([View.textField(textDraft, \"Text\"), View.textField(findDraft, \"Find\"), View.textField(replDraft, \"Replace with\"), View.button(\"Replace\", _ => runReplace(textDraft, findDraft, replDraft, out)), View.bindText(out)])\n\n@main def main: IO[Unit] =\n  for {\n    textDraft = Signal.make(\"\")\n    findDraft = Signal.make(\"\")\n    replDraft = Signal.make(\"\")\n    out = Signal.make(\"\")\n    _ <- Ui.run(_ => replaceView(textDraft, findDraft, replDraft, out))\n  } yield ()\n"
+
+def replaceBlock(): String =
+  Str.concat("Text replace facts: Str.replace(text, find, replacement) takes EXACTLY 3 String arguments and returns a pure String with all non-overlapping literal occurrences replaced (it is NOT regex). Str.count does not exist. An empty find string makes Str.replace return the original text unchanged, so guard find == \"\" in a pure helper with a clear hint string. Str.toUpper(text) and Str.toLower(text) take 1 String and return pure String. Bind pure string results with = and update labels with IO.pure(Signal.set(out, helper(...))). Checked reference:\n", replaceExample())
+
+def checklistExample(): String =
+  "def toggleIn(xs: List[String], item: String): List[String] =\n  if (List.contains(xs, item)) List.filter(xs, x => x != item) else List.append(xs, item)\n\ndef doneSummary(done: List[String], all: List[String]): String =\n  s\"${Str.fromInt(List.len(List.filter(done, d => List.contains(all, d))))} of ${Str.fromInt(List.len(all))} done\"\n\ndef loadList(key: String): IO[List[String]] =\n  Store.get(key).map(raw => if (raw == \"\") []: List[String] else Str.split(raw, \"\"\"\n\"\"\"))\n\ndef addTask(tasks: Signal[List[String]], done: Signal[List[String]], draft: Signal[String], out: Signal[String]): IO[Unit] =\n  for {\n    t = Str.trim(Signal.get(draft))\n    next = if (t == \"\" || List.contains(Signal.get(tasks), t)) Signal.get(tasks) else List.append(Signal.get(tasks), t)\n    _ = Signal.set(tasks, next)\n    _ = Signal.set(draft, \"\")\n    _ <- Store.set(\"tasks\", List.join(next, \"\"\"\n\"\"\"))\n  } yield Signal.set(out, doneSummary(Signal.get(done), next))\n\ndef toggleTask(tasks: Signal[List[String]], done: Signal[List[String]], target: String, out: Signal[String]): IO[Unit] =\n  for {\n    next = toggleIn(Signal.get(done), target)\n    _ = Signal.set(done, next)\n    _ <- Store.set(\"done\", List.join(next, \"\"\"\n\"\"\"))\n  } yield Signal.set(out, doneSummary(next, Signal.get(tasks)))\n\ndef taskRow(tasks: Signal[List[String]], done: Signal[List[String]], out: Signal[String], item: String): View =\n  View.row([View.text(item), View.outlinedButton(\"Toggle\", _ => toggleTask(tasks, done, item, out))])\n\n@main def main: IO[Unit] =\n  for {\n    savedTasks <- loadList(\"tasks\")\n    savedDone <- loadList(\"done\")\n    tasks = Signal.make(savedTasks)\n    done = Signal.make(savedDone)\n    draft = Signal.make(\"\")\n    out = Signal.make(doneSummary(savedDone, savedTasks))\n    _ <- Ui.run(_ => View.padding(24, View.column([View.textField(draft, \"Task\"), View.button(\"Add\", _ => addTask(tasks, done, draft, out)), View.each(tasks, item => taskRow(tasks, done, out, item)), View.bindText(out)])))\n  } yield ()\n"
+
+def checklistBlock(): String =
+  Str.concat("""Checklist toggle facts: to let the user tap a row button to mark list items done without View.checkbox inside View.each, keep two Signal[List[String]] values (tasks and done). Toggle membership by value with a pure helper: if (List.contains(xs, item)) List.filter(xs, x => x != item) else List.append(xs, item). Keep task names unique in the add handler by checking List.contains(tasks, t) so duplicates do not share done state. Never create signals inside View.each and never pass Signal.map to View.checkbox. Compute the summary label with ONE pure helper like doneSummary(done, all) that counts List.filter(done, d => List.contains(all, d)) and call it in the handlers and at startup from Store.get. Save tasks and done under separate newline-joined Store keys and load both with Store.get at startup. Checked reference:
+""", checklistExample())
+
+def checkboxBlock(): String =
+  Str.concat(checkboxFacts(), Str.concat("""
+""", checkboxExample()))
+
+def kitNotesCore(): String =
+  for {
+    base = Str.concat(List.join(["Language rules: pure bindings use name = expr and never let name = expr. Top-level named constants need def name(): Type = expr, never bare name = expr at file top level. A lambda always uses => and never uses =. A lambda body is ONE expression. List.map, List.filter, and View.each pass ONE item and no index (write item => expr). (a, b) => is tuple destructuring for ONE tuple argument like List.foldLeft, never two separate arguments. Never write a statement block { ... }. To run several effects from a button, write a top-level def returning IO[Unit] with a for block and call it with _ => helper(args). Signal.make(initial) is pure and creates a signal: bind with items = Signal.make(saved). Never write Signal.init or Signal.of. Bind Signal.get with =. Signal.set is pure Unit: bind with _ = and NEVER with <-.", "Every IO[Unit] function body must evaluate to IO[Unit]. A for block with ONLY = bindings returns a pure value, NEVER IO. For a button handler with only Signal updates and no Store or IO call, use one IO.pure(Signal.set(...)) expression like pureHandlerExample. Never use a pure for block in an IO[Unit] function.", "List.append, List.filter, List.map, Str.fromInt, and arithmetic are pure so bind with = and NEVER with <-. Bind Store.get, Store.set, and Ui.run with <-. Never put a Signal directly in a View.column or View.row list. View.scroll(child) defaults to 64px preferred height unless placed in View.expanded(1, View.scroll(...)) or a sized box; for short lists omit View.scroll and use plain View.column or View.card(View.column(...)) with View.each so rows are not clipped to one 64px row. Do not use View.text with Signal.get (it never updates). Show a changing String signal with View.bindText(Signal.map(count, n => Str.fromInt(n))). View.icon(icon, color) takes 2 arguments such as View.icon(Icon.book(), Theme.accent()); prefer text buttons over View.icon.", "Strings: Str.concat(a, b) takes EXACTLY 2 arguments. Never use ++ and never pass 3 or more arguments to Str.concat. The + operator is numeric only: never join strings with +; use Str.concat(a, b) or s\"...\" interpolation. For several parts use s\"...\" interpolation with ${expr}, like s\"${Str.fromInt(n)} items\". Float kits: Float.fromInt(n) converts Int to Float. Float.parse(text) returns Result[String, Float]. Float.format(value, 2) formats a Float to String with 2 decimals. For unit conversions or decimal numbers use Float.parse and Float arithmetic (like v * 1.8 + 32.0), never integer-only math.", "Only these icons exist: Icon.plus(), Icon.check(), Icon.close(), Icon.book(), Icon.code(), Icon.link(), Icon.settings(), Icon.send(). Never invent other Icon names. Str.toInt(text, default) takes 2 arguments. Here are checked Scuzz reference helpers. Copy their exact structure and idioms, but build the tool the user asked for.", referenceApp(), "Int parse IO helper:", parseExample(), "Float parse IO helper:", parseFloatExample(), "Pure Signal-only IO handler (IO.pure wraps the pure Unit):", pureHandlerExample()], """
+    """), "\n    Always call zero-argument functions with () such as sampleNames() or loadCount(); never pass a bare function name as a value. Wrap a text field as View.onSubmit(View.textField(draft, \"Label\"), _ => helper(draft)) for Enter submit. Use View.dangerButton(\"Delete\", _ => handler()) for destructive buttons.")
+    extra = Str.concat("""
+Search filter and pure for reference:
+""", Str.concat(searchFilterExample(), """
+Never use JavaScript IIFE (() => ...) or (() => { ... }). Never write { } as an expression block. A lambda body is one expression, never { ... }. Multiple pure bindings go in a function-body for block with = and yield value, like searchFilterExample. In @main keep plain loaded data and Signals in different names: loaded = parseItems(saved) and itemsSig = Signal.make(loaded); pass itemsSig to functions expecting Signal, never the plain List. Never reuse one name for both a List and a Signal. After case ... => write exactly ONE expression: wrap several bindings in a for { ... } yield expr block or move them into a top-level helper function, never bare name = value lines after =>. Never build JSON text by interpolating or concatenating user strings into braces; encode Json.Obj with Json.stringify so quotes and newlines escape safely."""))
+    widgetRules = "More exact widget kits: List.map, List.filter, and View.each pass only one item and no index (use item => expr, never (item, i) =>). (a, b) => only destructures one tuple argument like List.foldLeft (acc, n); remove by value with List.filter(items, item => item != target). View.checkbox(checked, label) and View.switch(on, label) take Signal[Int] (1 is on, 0 is off), never Signal[Bool]. View.slider(value, label, min, max, step) takes Signal[Int] value and positive Int step. View.segmented(selected, label, choices) takes Signal[Int] selected index and List[String] choices. View.select(selected, label, optionsSignal) takes Signal[Int] selected index and Signal[List[String]] options (exactly 3 arguments). View.editor(textSignal) edits a Signal[String]. View.divider() takes no arguments and View.scroll(child) wraps one child with 64px default preferred height (use View.expanded(1, View.scroll(...)) for tall lists or plain View.column for short lists). Never use View.spacer, View.label, or a Time module. For a local date string use Clock.realTime() (IO[Int] milliseconds, bind with <-) and Clock.formatDate(ms) (pure String, bind with =). Shared Store kits Store.getShared(key), Store.setShared(key, value), and Store.deleteShared(key) use one workspace-wide Store file shared by all tools; bind with <- and handle missing values as \"\". JSON getters match JSON types: Json.getBool(j, \"key\", false) reads JSON true/false (never Json.getInt on booleans, which returns 0 on true), Json.getInt for integers, Json.getFloat for numbers, Json.getStr for strings. View.listTile(titleString, trailingView) makes a titled row. In 3-column grids or narrow kanban columns stack each card vertically with View.card(View.column([View.text(title), View.outlinedButton(\"Next item\", _ => moveItem())])) and never put the title and its button in one narrow View.row, so action buttons get the most width (also omit an extra View.padding wrapper inside View.card because View.card already pads). View.tabs takes Signal[Int] and View.column of View.section(idString, labelString, childView). View.grid(columnsInt, listOfViews) makes a fixed-column grid; List.map(items, item => someViewExpr(item)) returns List[View] valid inside View.column or View.grid. Checked reference:\n"
+    core = Str.concat(Str.concat(base, extra), Str.concat(listKitFacts(), Str.concat(widgetRules, Str.concat(todayDateExample(), floatStoreBlock()))))
+  } yield core
+
+def controlsHintMatch(hintText: String): Bool =
+  for {
+    low = Str.toLower(hintText)
+  } yield Str.contains(low, "checkbox") || Str.contains(low, "switch") || Str.contains(low, "slider") || Str.contains(low, "volume") || Str.contains(low, "segmented") || Str.contains(low, "dropdown") || Str.contains(low, "picker") || Str.contains(low, "view.select") || Str.contains(low, "editor") || Str.contains(low, "multiline")
+
+def domainBlocksFor(hintText: String): String =
+  for {
+    low = Str.toLower(hintText)
+    rb = if (Str.contains(low, "dice") || Str.contains(low, "die ") || Str.contains(low, "roll") || Str.contains(low, "random") || Str.contains(low, "coin")) randomBlock() else ""
+    wb = if (Str.contains(low, "stopwatch") || Str.contains(low, "timer") || Str.contains(low, "elapsed") || Str.contains(low, "monotonic")) clockWatchBlock() else ""
+    db = if (Str.contains(low, "date") || Str.contains(low, "calendar") || Str.contains(low, "days") || Str.contains(low, "tomorrow") || Str.contains(low, "month")) dateShiftBlock() else ""
+    kb = if (Str.contains(low, "checklist") || Str.contains(low, "todo") || Str.contains(low, "toggle") || Str.contains(low, "mark done")) checklistBlock() else ""
+    pb = if (Str.contains(low, "replace") || Str.contains(low, "find and") || Str.contains(low, "uppercase") || Str.contains(low, "lowercase")) replaceBlock() else ""
+    eb = if (Str.contains(low, "expense") || Str.contains(low, "spending") || Str.contains(low, "budget") || Str.contains(low, "amount list")) expenseBlock() else ""
+  } yield List.join(List.filter([rb, wb, db, kb, pb, eb], part => part != ""), " ")
+
+def kitNotesFor(hintText: String): String =
+  for {
+    low = Str.toLower(hintText)
+    ct = if (controlsHintMatch(hintText)) controlsExample() else ""
+    cb = if (Str.contains(low, "checkbox")) checkboxBlock() else ""
+    dom = domainBlocksFor(hintText)
+  } yield Str.concat(kitNotesCore(), List.join(List.filter([ct, cb, dom, complexBlocksFor(hintText)], part => part != ""), " "))
+
+def tabsExample(): String =
+  "def summaryText(n: Int): String =\n  s\"Total taps: ${Str.fromInt(n)}\"\n\ndef loadCount(key: String): IO[Int] =\n  Store.get(key).map(raw => Str.toInt(raw, 0)).handleErrorWith(_ => IO.pure(0))\n\ndef bump(key: String, count: Signal[Int], total: Signal[String]): IO[Unit] =\n  for {\n    n = Signal.get(count) + 1\n    _ = Signal.set(count, n)\n    _ <- Store.set(key, Str.fromInt(n))\n  } yield Signal.set(total, summaryText(n))\n\ndef resetCount(count: Signal[Int], total: Signal[String]): IO[Unit] =\n  for {\n    _ = Signal.set(count, 0)\n    _ <- Store.set(\"count\", \"0\")\n  } yield Signal.set(total, summaryText(0))\n\ndef counterTab(count: Signal[Int], total: Signal[String]): View =\n  View.card(View.padding(16, View.gap(8, View.column([View.heading(2, View.text(\"Counter\")), View.bindText(Signal.map(count, n => Str.fromInt(n))), View.row([View.button(\"+1\", _ => bump(\"count\", count, total)), View.outlinedButton(\"Reset\", _ => resetCount(count, total))])]))))\n\ndef statsTab(count: Signal[Int], total: Signal[String]): View =\n  View.padding(16, View.column([View.badge(count, View.text(\"Taps\")), View.progress(count, \"Goal\"), View.bindText(total)]))\n\ndef appView(tab: Signal[Int], count: Signal[Int], total: Signal[String]): View =\n  View.tabs(tab, View.column([View.section(\"home\", \"Counter\", counterTab(count, total)), View.section(\"stats\", \"Stats\", statsTab(count, total))]))\n\n@main def main: IO[Unit] =\n  for {\n    saved <- loadCount(\"count\")\n    tab = Signal.make(0)\n    count = Signal.make(saved)\n    total = Signal.make(summaryText(saved))\n    _ <- Ui.run(_ => appView(tab, count, total))\n  } yield ()\n"
+
+def tabsBlock(): String =
+  Str.concat("Multi-tab and layout facts: build tabs with View.tabs(tabSignal, View.column([View.section(\"home\", \"Home\", homeView), View.section(\"stats\", \"Stats\", statsView)])) where tabSignal is Signal[Int] (bind with tab = Signal.make(0) and NEVER pass Signal.map to View.tabs). Put each tab body in its own top-level view helper function. Create Signals once in @main before Ui.run so switching tabs keeps their values. View.listTile(titleString, trailingView) renders a titled row with a trailing button or row. View.badge(intSignal, child) and View.progress(intSignal0to100, labelString) show live progress. View.grid(columns, listOfViews) arranges a fixed column grid. Checked tabs reference:\n", tabsExample())
+
+def sharedJsonExample(): String =
+  "record Task(title: String, tag: String, done: Int)\n\ndef taskJson(t: Task): Json =\n  Json.Obj([(\"title\", Json.Str(t.title)), (\"tag\", Json.Str(t.tag)), (\"done\", Json.Int(t.done))])\n\ndef taskItemText(t: Task): String =\n  Json.stringify(taskJson(t)) match {\n    case Result.Ok(s) => s\n    case Result.Err(_) => \"{}\"\n  }\n\ndef taskFromJson(j: Json): Task =\n  Task(title = Json.getStr(j, \"title\", \"\"), tag = Json.getStr(j, \"tag\", \"\"), done = Json.getInt(j, \"done\", 0))\n\ndef tasksText(tasks: List[Task]): String =\n  Json.stringify(Json.Arr(List.map(tasks, t => taskJson(t)))) match {\n    case Result.Ok(s) => s\n    case Result.Err(_) => \"[]\"\n  }\n\ndef parseTasks(raw: String): List[Task] =\n  if (raw == \"\") []: List[Task] else Json.parse(raw) match {\n  case Result.Ok(j) => List.map(Json.arr(j), j => taskFromJson(j))\n  case Result.Err(_) => []: List[Task]\n}\n\ndef summaryText(tasks: List[Task]): String =\n  s\"${Str.fromInt(List.len(List.filter(tasks, t => t.done == 0)))} open of ${Str.fromInt(List.len(tasks))}\"\n\ndef saveTasks(tasks: List[Task], items: Signal[List[Task]], out: Signal[String]): IO[Unit] =\n  for {\n    _ = Signal.set(items, tasks)\n    _ <- Store.setShared(\"tasks.items\", tasksText(tasks))\n  } yield Signal.set(out, summaryText(tasks))\n\ndef reloadTasks(items: Signal[List[Task]], out: Signal[String]): IO[Unit] =\n  for {\n    raw <- Store.getShared(\"tasks.items\").handleErrorWith(_ => IO.pure(\"\"))\n    next = parseTasks(raw)\n    _ = Signal.set(items, next)\n  } yield Signal.set(out, summaryText(next))\n\ndef addTask(draft: Signal[String], items: Signal[List[Task]], out: Signal[String]): IO[Unit] =\n  for {\n    title = Str.trim(Signal.get(draft))\n    next = if (title == \"\") Signal.get(items) else List.append(Signal.get(items), Task(title = title, tag = \"home\", done = 0))\n    _ = Signal.set(draft, \"\")\n  } yield saveTasks(next, items, out)\n\ndef toggleTask(items: Signal[List[Task]], out: Signal[String], target: Task): IO[Unit] =\n  for {\n    next = List.map(Signal.get(items), t => if (t.title == target.title) Task(title = t.title, tag = t.tag, done = 1 - t.done) else t)\n  } yield saveTasks(next, items, out)\n\ndef taskRow(items: Signal[List[Task]], out: Signal[String], item: Task): View =\n  View.listTile(item.title, View.outlinedButton(if (item.done == 1) \"Reopen\" else \"Done\", _ => toggleTask(items, out, item)))\n\n@main def main: IO[Unit] =\n  for {\n    saved <- Store.getShared(\"tasks.items\").handleErrorWith(_ => IO.pure(\"\"))\n    tasks = parseTasks(saved)\n    draft = Signal.make(\"\")\n    items = Signal.make(tasks)\n    out = Signal.make(summaryText(tasks))\n    _ <- Ui.run(_ => View.padding(24, View.column([View.textField(draft, \"Task\"), View.button(\"Add\", _ => addTask(draft, items, out)), View.outlinedButton(\"Refresh\", _ => reloadTasks(items, out)), View.each(items, item => taskRow(items, out, item)), View.bindText(out)])))\n  } yield ()\n"
+
+def sharedJsonBlock(): String =
+  Str.concat("Shared workspace Store and JSON facts: Store.getShared(key) returns IO[String] (empty string when key is missing), Store.setShared(key, value) and Store.deleteShared(key) return IO[Unit]. Store.listShared() takes NO arguments and returns IO[List[(String, String)]] of ALL shared keys sorted by key (string values unwrapped, non-string JSON values as JSON text, empty list when shared file is missing); bind pairs <- Store.listShared() and read pair._1 and pair._2 so a generic dashboard can list every shared key without knowing names. Bind them with <- and never inside Signal.get or View lists. These three kits share one workspace store across ALL tools in this OS workspace. Plain Store.get, Store.set, Store.delete stay private to one tool. Use shared keys like \"tasks.items\" or \"notes.items\" when another tool or summary view should read the same data. Store.appendShared(key, itemJson) returns IO[Unit] and atomically appends ONE item to a shared JSON list under the cross-process lock (stores the JSON array string under key so Store.getShared readers still Json.parse an array; missing or non-array key starts [item]; non-JSON itemJson appends a string). For multi-writer shared lists prefer Store.appendShared(key, taskItemText(t)) over appending to a stale startup Signal list and Store.setShared the whole list, which loses items added by other open windows. For shared reader or dashboard tools include a Refresh button that reloads from Store.getShared so updates written by other open windows show on demand without restarting, using the exact reloadTasks helper structure from the reference (bind raw with <- in for and yield Signal.set, NEVER wrap an IO call in IO.pure which makes IO[IO[Unit]]). Encode Int and Float record fields with Json.Int(n) and Json.Float(v), never Json.Str(Float.format(...)) (Json.getFloat and Json.floatOr read both Json.Int and Json.Float numbers, never quoted strings). Save a list of records by mapping one record->Json helper over List.map into Json.Arr, encoding with Json.stringify (returns Result[String, String], match Result.Ok(s) and Result.Err(_)), and loading with Json.parse + Json.arr + List.map over one Json->record helper using Json.getStr(j, \"field\", \"\") for strings, Json.getInt(j, \"field\", 0) for integer numbers, Json.getFloat(j, \"field\", 0.0) for decimal numbers, and Json.getBool(j, \"field\", false) for JSON true/false booleans (encode a Bool field with Json.Bool(b)). When reading existing shared data from the context digest, choose each getter from the exact JSON value type shown there: a true/false value decodes with Json.getBool, never Json.getInt (Json.getInt returns its default 0 even on true, which silently filters out boolean-true items). Never split structured records with Str.split. Add .handleErrorWith(_ => IO.pure(\"\")) on Store.getShared at startup so a missing store never crashes startup. Optional typed decode: Json.decode(j) ONLY works in a helper function with return type Result[String, Record], e.g. def decodeLib(j: Json): Result[String, Library] = Json.decode(j) where record Library(items: List[Item]) wraps the list. Never put Json.decode(...) directly in a match scrutinee, for binding, or non-Result helper (it fails with Json.decode needs a record result). Decode wrapper then read lib.items. Checked JSON and shared Store reference:\n", sharedJsonExample())
+
+def chipExample(): String =
+  "def catName(n: Int): String =\n  if (n == 1) \"Home\" else \"Work\"\n\ndef modeName(n: Int): String =\n  if (n == 2) \"Grid\" else \"List\"\n\ndef addItem(draft: Signal[String], item: Signal[String]): IO[Unit] =\n  for {\n    name = Str.trim(Signal.get(draft))\n    _ = Signal.set(draft, \"\")\n  } yield IO.pure(Signal.set(item, if (name == \"\") \"No item\" else name))\n\n@main def main: IO[Unit] =\n  for {\n    cat = Signal.make(0)\n    mode = Signal.make(1)\n    starred = Signal.make(0)\n    details = Signal.make(0)\n    draft = Signal.make(\"\")\n    item = Signal.make(\"None\")\n    catText = Signal.map(cat, n => Str.concat(\"Category: \", catName(n)))\n    modeText = Signal.map(mode, n => Str.concat(\"Layout: \", modeName(n)))\n    starText = Signal.map(starred, s => if (s != 0) \"Starred: yes\" else \"Starred: no\")\n    _ <- Ui.run(_ => View.padding(16, View.column([View.heading(2, View.text(\"Task options\")), View.wrap([View.choiceChip(cat, 0, \"Work\"), View.choiceChip(cat, 1, \"Home\")]), View.radioGroup(\"Layout mode\", View.row([View.radio(mode, 1, \"List mode\"), View.radio(mode, 2, \"Grid mode\")])), View.filterChip(starred, \"Starred filter\"), View.expansionTile(details, \"Details\", View.text(\"Hidden detail body\")), View.onSubmit(View.textField(draft, \"Item name\"), _ => addItem(draft, item)), View.wrap([View.button(\"Save item\", _ => addItem(draft, item)), View.dangerButton(\"Clear item\", _ => Signal.set(item, \"None\"))]), View.bindText(catText), View.bindText(modeText), View.bindText(starText), View.bindText(item)])))\n  } yield ()\n"
+
+def chipBlock(): String =
+  Str.concat("""Chip, radio, collapsible, and submit facts: View.choiceChip(sig, valueInt, label) and View.radio(sig, valueInt, label) take NO callback; tapping writes valueInt into their shared Signal[Int] (bind chip = Signal.make(initialInt)). Put View.radio inside View.radioGroup(groupLabel, child). View.filterChip(sig, label), View.switchListTile(sig, label), and View.checkboxListTile(sig, label) toggle a 0-or-1 Signal[Int] themselves with NO callback (never pass a Signal.map derived signal). View.expansionTile(openSig, titleString, bodyView) toggles openSig from its header tap and shows bodyView when openSig is nonzero. View.onSubmit(View.textField(draft, label), _ => submitHelper(draft)) submits on Enter (only wraps View.textField). View.dangerButton(label, handler) is for delete or clear actions. Checked reference:
+""", chipExample())
+
+def jsonUpdateExample(): String =
+  """def setJsonField(raw: String, field: String, value: Json): String =
+  Json.parse(raw) match {
+    case Result.Err(_) => raw
+    case Result.Ok(obj) => if (!Json.isObj(obj)) raw else Json.stringify(Json.set(obj, field, value)) match {
+  case Result.Ok(s) => s
+  case Result.Err(_) => raw
+}
+  }
+
+def mergeJsonFields(raw: String, patch: Json): String =
+  Json.parse(raw) match {
+    case Result.Err(_) => raw
+    case Result.Ok(obj) => if (!Json.isObj(obj)) raw else Json.stringify(Json.merge(obj, patch)) match {
+  case Result.Ok(s) => s
+  case Result.Err(_) => raw
+}
+  }
+
+def jsonFieldKeys(raw: String): List[String] =
+  Json.parse(raw) match {
+    case Result.Err(_) => []: List[String]
+    case Result.Ok(obj) => if (Json.isObj(obj)) List.map(Json.pairs(obj), pair => pair._1) else []: List[String]
+  }
+
+"""
+
+def jsonUpdateBlock(): String =
+  Str.concat("""Field-preserving shared record updates: when other tools may also write fields on a shared JSON record, update one field with Json.set(obj, field, jsonVal) or merge fields with Json.merge(obj, patchObj) on the parsed Json object (after Json.isObj(obj)) and NEVER rebuild from a partial struct, which drops fields other tools added. Json.set and Json.merge are pure (bind with =) and return a new Json. Inspect fields dynamically with Json.pairs(obj) returning List[(String, Json)]. Checked field-preserving helpers:
+""", jsonUpdateExample())
+
+def httpExample(): String =
+  "def weatherText(raw: String): String =\n  Json.parse(raw) match {\n    case Result.Ok(j) => Json.path(j, [\"current\", \"temperature_2m\"]) match {\n  case Result.Ok(v) => s\"Temperature: ${Float.format(Json.floatOr(v, 0.0), 1)} C\"\n  case Result.Err(_) => \"No temperature in weather response\"\n}\n    case Result.Err(_) => \"Invalid weather response\"\n  }\n\ndef fetchWeather(out: Signal[String]): IO[Unit] =\n  for {\n    _ = Signal.set(out, \"Loading weather...\")\n    r <- IO.attempt(IO.timeout(20000, Net.httpGet(\"https://api.open-meteo.com/v1/forecast?latitude=40.71&longitude=-74.01&current=temperature_2m\", Map.set(Map.empty(), \"Accept\", \"application/json\"))))\n    msg = r match {\n  case Result.Ok(resp) => if (resp._1 >= 200 && resp._1 < 300) weatherText(resp._3) else s\"Weather HTTP ${Str.fromInt(resp._1)}\"\n  case Result.Err(_) => \"Weather request failed or timed out\"\n}\n    _ <- if (Str.startsWith(msg, \"Temperature:\")) Store.set(\"lastWeather\", msg).handleErrorWith(_ => IO.pure(())) else IO.pure(())\n    _ = Signal.set(out, msg)\n  } yield ()\n\n@main def main: IO[Unit] =\n  for {\n    saved <- Store.get(\"lastWeather\").handleErrorWith(_ => IO.pure(\"\"))\n    out = Signal.make(if (saved == \"\") \"Press Load weather\" else saved)\n    _ <- Ui.run(_ => View.padding(24, View.column([View.heading(2, View.text(\"Weather\")), View.button(\"Load weather\", _ => fetchWeather(out)), View.bindText(out)])))\n  } yield ()\n"
+
+def httpBlock(): String =
+  Str.concat("HTTP and JSON API facts: Net.httpGet(url, headersMap) returns IO[(Int, Map[String, String], String)] where _1 is HTTP status and _3 is body text. Call Net.httpGet ONLY inside a button handler function, NEVER in @main at startup and NEVER in a background loop. Always wrap it with IO.attempt(IO.timeout(20000, Net.httpGet(url, Map.set(Map.empty(), \"Accept\", \"application/json\")))) and bind r <- that IO value, then match case Result.Ok(resp) and case Result.Err(_) into ONE pure label String so network errors and timeouts show a message instead of crashing. Use Json.parse then Json.path(j, [\"current\", \"temperature_2m\"]) returning Result[String, Json] or List.head(Json.get(j, \"key\")) returning Option[Json], with Json.floatOr(v, 0.0) or Json.getFloat(obj, \"key\", 0.0). Cache the last successful result in Store.set so the label restores from Store.get on startup via one pure label helper. Never auto-fetch on startup. Checked Open-Meteo weather reference:\n", httpExample())
+
+def mapFreqExample(): String =
+  "def addWord(m: Map[String, Int], w: String): Map[String, Int] =\n  Map.set(m, w, Map.getOrElse(m, w, 0) + 1)\n\ndef wordsOf(text: String): List[String] =\n  List.filter(Str.split(Str.toLower(Str.replace(text, \"\"\"\n\"\"\", \" \")), \" \"), w => w != \"\")\n\ndef countWords(words: List[String], i: Int, m: Map[String, Int]): Map[String, Int] =\n  if (i >= List.len(words)) m else countWords(words, i + 1, addWord(m, List.getOrElse(words, i, \"\")))\n\ndef topLines(text: String): List[String] =\n  for {\n    m = countWords(wordsOf(text), 0, Map.empty(): Map[String, Int])\n    sorted = List.reverse(List.sortBy(Map.keys(m), k => Map.getOrElse(m, k, 0)))\n  } yield List.map(List.take(sorted, 8), k => s\"${k}: ${Str.fromInt(Map.getOrElse(m, k, 0))}\")\n\ndef runAnalyze(textSig: Signal[String], linesSig: Signal[List[String]]): IO[Unit] =\n  for {\n    raw = Signal.get(textSig)\n    lines = topLines(raw)\n    _ = Signal.set(linesSig, lines)\n    _ <- Store.set(\"sourceText\", raw).handleErrorWith(_ => IO.pure(()))\n  } yield ()\n\ndef appView(textSig: Signal[String], linesSig: Signal[List[String]]): View =\n  View.padding(24, View.gap(12, View.column([View.heading(2, View.text(\"Word frequency\")), View.editor(textSig), View.button(\"Analyze\", _ => runAnalyze(textSig, linesSig)), View.each(linesSig, line => View.text(line))])))\n\n@main def main: IO[Unit] =\n  for {\n    saved <- Store.get(\"sourceText\").handleErrorWith(_ => IO.pure(\"\"))\n    textSig = Signal.make(saved)\n    linesSig = Signal.make(topLines(saved))\n    _ <- Ui.run(_ => appView(textSig, linesSig))\n  } yield ()\n"
+
+def mapFreqBlock(): String =
+  Str.concat("Map counting and sorting facts: Map.getOrElse(m, key, default) returns the stored value or default (Int 0 for counts). Map.set(m, key, value) returns a NEW map with the key updated (pure, bind with =). Map.keys(m) returns List[String] of keys. Type an empty map with ascription (Map.empty(): Map[String, Int]). Sort counts descending by List.reverse(List.sortBy(keys, k => Map.getOrElse(m, k, 0))) (List.sortBy sorts ascending by the Int key function, which passes one item and no index). For word counts split lowercase text with Str.split after Str.replace(text, \"\\n\", \" \"), filter out empty strings, and compute top lines like \"cat: 3\" with ONE pure helper topLines(text) returning List[String] rendered with View.each. Save the source text to Store on Analyze and initialize both source and result lines from Store.get at startup so results survive restart. View.editor(textSignal) is a multiline editor. Checked Map reference:\n", mapFreqExample())
+
+def csvFsExample(): String =
+  "def parsePrice(line: String): Float =\n  Float.parse(Str.trim(List.getOrElse(Str.split(line, \",\"), 1, \"\"))) match {\n    case Result.Ok(v) => v\n    case Result.Err(_) => 0.0\n  }\n\ndef pricesSum(xs: List[Float], i: Int): Float =\n  if (i >= List.len(xs)) 0.0 else List.getOrElse(xs, i, 0.0) + pricesSum(xs, i + 1)\n\ndef totalText(raw: String): String =\n  for {\n    lines = List.filter(Str.split(raw, \"\"\"\n\"\"\"), l => Str.trim(l) != \"\")\n    total = pricesSum(List.map(lines, l => parsePrice(l)), 0)\n  } yield s\"Total: ${Float.format(total, 2)} from ${Str.fromInt(List.len(lines))} rows\"\n\ndef exportText(raw: String): String =\n  for {\n    lines = List.filter(Str.split(raw, \"\"\"\n\"\"\"), l => Str.trim(l) != \"\")\n  } yield s\"item,price,row\\n${List.join(List.map(lines, l => Str.concat(l, \",1\")), \"\\n\")}\"\n\ndef importCsv(out: Signal[String]): IO[Unit] =\n  for {\n    r <- IO.attempt(Fs.read(\"input.csv\"))\n    msg <- r match {\n  case Result.Ok(text) => Store.set(\"csvRaw\", text).map(_ => totalText(text))\n  case Result.Err(_) => IO.pure(\"Put item,price lines in input.csv first\")\n}\n  } yield Signal.set(out, msg)\n\ndef exportCsv(out: Signal[String]): IO[Unit] =\n  for {\n    saved <- Store.get(\"csvRaw\").handleErrorWith(_ => IO.pure(\"\"))\n    _ <- if (saved == \"\") IO.pure(()) else Fs.write(\"summary.csv\", exportText(saved)).handleErrorWith(_ => IO.pure(()))\n    msg = if (saved == \"\") \"Import a CSV before exporting\" else \"Exported summary.csv\"\n  } yield Signal.set(out, msg)\n\n@main def main: IO[Unit] =\n  for {\n    saved <- Store.get(\"csvRaw\").handleErrorWith(_ => IO.pure(\"\"))\n    out = Signal.make(if (saved == \"\") \"Load input.csv\" else totalText(saved))\n    _ <- Ui.run(_ => View.padding(24, View.column([View.button(\"Import CSV\", _ => importCsv(out)), View.button(\"Export summary\", _ => exportCsv(out)), View.bindText(out)])))\n  } yield ()\n"
+
+def csvFsBlock(): String =
+  Str.concat("Fs file import and export facts: Fs.read(path) returns IO[String] and fails with an error when the file does not exist. Always wrap file reads in IO.attempt(Fs.read(path)) and match case Result.Ok(text) and case Result.Err(_) so missing files show a hint instead of crashing. Fs.write(path, text) writes the whole file and returns IO[Unit]; wrap in .handleErrorWith(_ => IO.pure(())) or IO.attempt so write failures do not crash. Fs.exists(path) returns IO[Int] (1 exists, 0 missing). Paths stay relative file names like \"input.csv\" in the tool working directory, never absolute host paths. Split CSV lines with Str.split(raw, \"\\n\") and fields with Str.split(line, \",\") using List.getOrElse(parts, idx, \"\") so short rows never crash List.at. Parse amounts with Float.parse(Str.trim(...)) matching Result.Ok and Result.Err. Save imported CSV text to Store with Store.set so the computed total label restores from Store.get on startup via one pure helper. Export writes a real file via Fs.write on an explicit button. Checked CSV and Fs reference:\n", csvFsExample())
+
+def overlayExample(): String =
+  "def openModal(modal: Signal[Int], err: Signal[String]): Unit =\n  for {\n    _ = Signal.set(err, \"\")\n  } yield Signal.set(modal, 1)\n\ndef closeModal(modal: Signal[Int]): Unit =\n  Signal.set(modal, 0)\n\ndef saveAndClose(next: List[String], draft: Signal[String], modal: Signal[Int], items: Signal[List[String]], err: Signal[String]): IO[Unit] =\n  for {\n    _ = Signal.set(items, next)\n    _ = Signal.set(draft, \"\")\n    _ = Signal.set(err, \"\")\n    _ <- Store.set(\"items\", List.join(next, \"\"\"\n\"\"\")).handleErrorWith(_ => IO.pure(()))\n  } yield Signal.set(modal, 0)\n\ndef saveItem(draft: Signal[String], modal: Signal[Int], items: Signal[List[String]], err: Signal[String]): IO[Unit] =\n  for {\n    v = Str.trim(Signal.get(draft))\n    next = if (v == \"\") Signal.get(items) else List.append(Signal.get(items), v)\n  } yield if (v == \"\") Signal.set(err, \"Name cannot be empty\") else saveAndClose(next, draft, modal, items, err)\n\ndef modalBody(draft: Signal[String], modal: Signal[Int], items: Signal[List[String]], err: Signal[String]): View =\n  for {\n    buttons = View.row([View.button(\"Save item\", _ => saveItem(draft, modal, items, err)), View.outlinedButton(\"Cancel modal\", _ => closeModal(modal))])\n    inner = View.column([View.heading(3, View.text(\"New item\")), View.textField(draft, \"Item name\"), View.bindText(err), buttons])\n  } yield View.overlay(modal, \"New item\", View.center(View.card(View.padding(16, View.gap(8, inner)))))\n\ndef appView(modal: Signal[Int], draft: Signal[String], items: Signal[List[String]], err: Signal[String]): View =\n  View.stack([View.padding(24, View.column([View.heading(2, View.text(\"Items\")), View.button(\"New item\", _ => openModal(modal, err)), View.each(items, i => View.card(View.text(i)))])), modalBody(draft, modal, items, err)])\n\n@main def main: IO[Unit] =\n  for {\n    saved <- Store.get(\"items\").handleErrorWith(_ => IO.pure(\"\"))\n    items = Signal.make(if (saved == \"\") []: List[String] else Str.split(saved, \"\"\"\n\"\"\"))\n    modal = Signal.make(0)\n    draft = Signal.make(\"\")\n    err = Signal.make(\"\")\n    _ <- Ui.run(_ => appView(modal, draft, items, err))\n  } yield ()\n"
+
+def overlayBlock(): String =
+  Str.concat("Modal dialog facts: layer a modal with View.stack([mainContentView, View.overlay(openSig, \"Dialog title\", View.center(View.card(dialogBodyView)))]) where openSig is Signal[Int] (1 opens, 0 closes, bind openSig = Signal.make(0) in @main). Open button sets openSig to 1 via Signal.set. Save button runs a helper IO[Unit] with a for block that validates input, appends or updates items, saves Store.set, and yields Signal.set(modal, 0). Always include a visible Cancel button inside the modal card that sets modal to 0. Build card rows or inner views in pure for = bindings and pass them to View.column or View.card (local View bindings are valid and safe). Never wrap the main screen itself in View.overlay; pass the main screen and the overlay as two children of View.stack. Checked modal reference:\n", overlayExample())
+
+def imageExample(): String =
+  "def imageBox(raw: Bytes): View =\n  if (Bytes.len(raw) == 0) View.text(\"No image loaded\") else Image.decode(raw) match {\n  case Result.Ok(img) => View.sized(200, 200, View.image(img, \"Fetched picture\"))\n  case Result.Err(_) => View.text(\"Image decode failed\")\n}\n\ndef fetchImage(png: Signal[Bytes], status: Signal[String]): IO[Unit] =\n  for {\n    _ = Signal.set(status, \"Loading image...\")\n    r <- IO.attempt(IO.timeout(20000, Net.httpGetBytes(\"https://placehold.co/200x200/png\", Map.set(Map.empty(), \"Accept\", \"image/png\"))))\n    msg = r match {\n  case Result.Ok(resp) => if (resp._1 == 200) \"Loaded 200x200 image\" else s\"Image HTTP ${Str.fromInt(resp._1)}\"\n  case Result.Err(_) => \"Image download failed or timed out\"\n}\n    _ = Signal.set(png, bytesOf(r))\n    _ <- Store.set(\"lastImgStatus\", msg).handleErrorWith(_ => IO.pure(()))\n  } yield Signal.set(status, msg)\n\ndef bytesOf(r: Result[String, (Int, Map[String, String], Bytes)]): Bytes =\n  r match {\n    case Result.Ok(resp) => resp._3\n    case Result.Err(_) => Bytes.fromStr(\"\")\n  }\n\n@main def main: IO[Unit] =\n  for {\n    saved <- Store.get(\"lastImgStatus\").handleErrorWith(_ => IO.pure(\"\"))\n    png = Signal.make(Bytes.fromStr(\"\"))\n    status = Signal.make(if (saved == \"\") \"Press Load picture\" else saved)\n    _ <- Ui.run(_ => View.padding(24, View.gap(12, View.column([View.heading(2, View.text(\"Picture viewer\")), View.button(\"Load picture\", _ => fetchImage(png, status)), View.bindText(status), View.each(Signal.map(png, b => [b]), b => imageBox(b))]))))\n  } yield ()\n"
+
+def imageBlock(): String =
+  Str.concat("""HTTP image and View.image facts: Net.httpGetBytes(url, headersMap) returns IO[(Int, Map[String, String], Bytes)] where _3 is Bytes. Call it ONLY on a button tap, NEVER at startup or in a loop, and wrap with IO.attempt(IO.timeout(20000, Net.httpGetBytes(...))). Decode with Image.decode(bytes) returning Result[String, Image] (match Result.Ok(img) and Result.Err(_)) and display with View.sized(width, height, View.image(img, labelString)) or View.image(img, labelString). Hold fetched Bytes in a Signal[Bytes] or [Bytes] list rendered via View.each and update it with Signal.set in the button handler. Do NOT save binary Bytes into Store (Store values are text strings); save only the status or URL string label to Store so status text restores from Store.get on startup. Since pixels are not persisted, start the image slot empty and label the restored status honestly such as Last loaded image - press Load picture to show it again (never show a Loaded label beside an empty image slot). Checked image fetch reference:
+""", imageExample())
+
+def postExample(): String =
+  "def postBody(title: String, body: String): String =\n  Json.stringify(Json.Obj([(\"title\", Json.Str(title)), (\"body\", Json.Str(body)), (\"userId\", Json.Int(1))])) match {\n    case Result.Ok(s) => s\n    case Result.Err(_) => \"{}\"\n  }\n\ndef postResult(raw: String, status: Int): String =\n  if (status < 200 || status >= 300) s\"HTTP status ${Str.fromInt(status)}\" else Json.parse(raw) match {\n  case Result.Ok(j) => s\"Created id: ${Str.fromInt(Json.getInt(j, \"id\", 0))}\"\n  case Result.Err(_) => \"Invalid JSON in response\"\n}\n\ndef submitInner(title: String, body: String, out: Signal[String]): IO[Unit] =\n  for {\n    _ = Signal.set(out, \"Posting...\")\n    r <- IO.attempt(IO.timeout(20000, Net.httpPost(\"https://jsonplaceholder.typicode.com/posts\", Map.set(Map.set(Map.empty(), \"Content-Type\", \"application/json\"), \"Accept\", \"application/json\"), postBody(title, body))))\n    msg = r match {\n  case Result.Ok(resp) => postResult(resp._3, resp._1)\n  case Result.Err(_) => \"Post request failed or timed out\"\n}\n    _ <- if (Str.startsWith(msg, \"Created id: \") && msg != \"Created id: 0\") Store.set(\"lastPostLabel\", msg).handleErrorWith(_ => IO.pure(())) else IO.pure(())\n  } yield Signal.set(out, msg)\n\ndef submitPost(titleSig: Signal[String], bodySig: Signal[String], out: Signal[String]): IO[Unit] =\n  for {\n    title = Str.trim(Signal.get(titleSig))\n    body = Str.trim(Signal.get(bodySig))\n    _ <- if (title == \"\") IO.pure(Signal.set(out, \"Enter a title first\")) else submitInner(title, body, out)\n  } yield ()\n\n@main def main: IO[Unit] =\n  for {\n    saved <- Store.get(\"lastPostLabel\").handleErrorWith(_ => IO.pure(\"\"))\n    titleSig = Signal.make(\"\")\n    bodySig = Signal.make(\"\")\n    out = Signal.make(if (saved == \"\") \"Fill title and press Submit post\" else saved)\n    _ <- Ui.run(_ => View.padding(24, View.column([View.textField(titleSig, \"Title\"), View.textField(bodySig, \"Body\"), View.button(\"Submit post\", _ => submitPost(titleSig, bodySig, out)), View.bindText(out)])))\n  } yield ()\n"
+
+def httpPostBlock(): String =
+  Str.concat("HTTP POST JSON facts: build the request body with Json.stringify(Json.Obj([...])) matching Result.Ok(s) and Result.Err(_) and pass field values as Json.Str(s) or Json.Int(n) inside Json.Obj; NEVER interpolate or Str.concat raw user text into JSON string literals (a double quote in user input breaks hand-built JSON). Net.httpPost(url, headersMap, bodyText) returns IO[(Int, Map[String, String], String)] with status _1 and body _3. Pass Content-Type and Accept headers with Map.set(Map.set(Map.empty(), \"Content-Type\", \"application/json\"), \"Accept\", \"application/json\"). Call Net.httpPost ONLY inside a button handler (NEVER on startup or loop) wrapped in IO.attempt(IO.timeout(20000, ...)) and match Result.Ok(resp) and Result.Err(_) into one pure label String. Check HTTP status is 2xx before parsing response JSON with Json.parse and reading fields via Json.getInt/Json.getStr. Cache the success label string in Store.set and restore it at startup from Store.get with .handleErrorWith so restart never re-sends the POST. Checked POST reference:\n", postExample())
+
+def enumJsonExample(): String =
+  "enum Priority:\n  case Low\n  case Medium\n  case High\n\nrecord Task(title: String, prio: Priority)\n\nrecord TaskBox(items: List[Task])\n\ndef prioName(p: Priority): String =\n  p match {\n    case Priority.Low => \"Low\"\n    case Priority.Medium => \"Medium\"\n    case Priority.High => \"High\"\n  }\n\ndef taskJson(t: Task): Json =\n  Json.Obj([(\"title\", Json.Str(t.title)), (\"prio\", Json.Str(prioName(t.prio)))])\n\ndef boxText(tasks: List[Task]): String =\n  Json.stringify(Json.Obj([(\"items\", Json.Arr(List.map(tasks, t => taskJson(t))))])) match {\n    case Result.Ok(s) => s\n    case Result.Err(_) => \"{\\\"items\\\":[]}\"\n  }\n\ndef decodeBox(j: Json): Result[String, TaskBox] =\n  Json.decode(j)\n\ndef parseTasks(raw: String): List[Task] =\n  if (raw == \"\") []: List[Task] else Json.parse(raw) match {\n  case Result.Ok(j) => decodedTasks(decodeBox(j))\n  case Result.Err(_) => []: List[Task]\n}\n\ndef decodedTasks(r: Result[String, TaskBox]): List[Task] =\n  r match {\n    case Result.Ok(b) => b.items\n    case Result.Err(_) => []: List[Task]\n  }\n\ndef prioLabel(p: Priority): String =\n  s\"Priority: ${prioName(p)}\"\n\ndef countSummary(tasks: List[Task]): String =\n  s\"${Str.fromInt(List.len(tasks))} saved\"\n\ndef loadLabel(tasks: List[Task]): String =\n  countSummary(tasks)\n\ndef saveTasks(tasks: List[Task], items: Signal[List[Task]], out: Signal[String]): IO[Unit] =\n  for {\n    _ = Signal.set(items, tasks)\n    _ <- Store.set(\"enum.tasks\", boxText(tasks)).handleErrorWith(_ => IO.pure(()))\n  } yield Signal.set(out, loadLabel(tasks))\n\ndef addTask(draft: Signal[String], items: Signal[List[Task]], out: Signal[String]): IO[Unit] =\n  for {\n    title = Str.trim(Signal.get(draft))\n    next = if (title == \"\") Signal.get(items) else List.append(Signal.get(items), Task(title = title, prio = Priority.High))\n    _ = Signal.set(draft, \"\")\n  } yield saveTasks(next, items, out)\n\ndef taskRow(t: Task): View =\n  View.listTile(t.title, View.text(prioLabel(t.prio)))\n\n@main def main: IO[Unit] =\n  for {\n    saved <- Store.get(\"enum.tasks\").handleErrorWith(_ => IO.pure(\"\"))\n    tasks = parseTasks(saved)\n    draft = Signal.make(\"\")\n    items = Signal.make(tasks)\n    out = Signal.make(loadLabel(tasks))\n    _ <- Ui.run(_ => View.padding(24, View.column([View.textField(draft, \"Task\"), View.button(\"Add\", _ => addTask(draft, items, out)), View.each(items, taskRow), View.bindText(out)])))\n  } yield ()\n"
+
+def enumJsonBlock(): String =
+  Str.concat("Enum domain and Json.decode facts: model closed statuses or categories as a top-level enum (for example enum Priority: newline-indented case Low, case Medium, case High). Map enum to string with ONE pure match helper prioName(p) returning \"Low\", \"Medium\", \"High\", and construct enum values with Priority.High (never String values compared loosely). Persist a wrapper record holding List of records with Json.Obj and Json.stringify, and decode on load via a helper def decodeBox(j: Json): Result[String, TaskBox] = Json.decode(j) (Json.decode in that exact return position decodes enum fields from case-name strings and returns Result.Err on unknown enum strings). Always pass that Result into a second helper matching case Result.Ok(b) and case Result.Err(_) so corrupt Store data loads a safe fallback list instead of crashing. Handle .handleErrorWith(_ => IO.pure(\"\")) on Store.get at startup. Checked enum and Json.decode reference:\n", enumJsonExample())
+
+def complexBlocksFor(hintText: String): String =
+  for {
+    low = Str.toLower(hintText)
+    tb = if (Str.contains(low, "tab") || Str.contains(low, "dashboard") || Str.contains(low, "multi-page") || Str.contains(low, "pages")) tabsBlock() else ""
+    sb = if (Str.contains(low, "shared") || Str.contains(low, "share data") || Str.contains(low, "other tools") || Str.contains(low, "json") || Str.contains(low, "record") || Str.contains(low, "structured")) Str.concat(sharedJsonBlock(), Str.concat(" ", jsonUpdateBlock())) else ""
+    hb = if (Str.contains(low, "http") || Str.contains(low, "api") || Str.contains(low, "weather") || Str.contains(low, "fetch") || Str.contains(low, "url") || Str.contains(low, "hacker news") || Str.contains(low, "open-meteo") || Str.contains(low, "jsonplaceholder")) httpBlock() else ""
+    mb = if (Str.contains(low, "frequency") || Str.contains(low, "word count") || Str.contains(low, "top words") || Str.contains(low, "histogram") || Str.contains(low, "most common") || Str.contains(low, "keyword count")) mapFreqBlock() else ""
+    fb = if (Str.contains(low, "csv") || Str.contains(low, "fs.read") || Str.contains(low, "fs.write") || Str.contains(low, "import file") || Str.contains(low, "export file") || Str.contains(low, "import csv") || Str.contains(low, "export")) csvFsBlock() else ""
+    ob = if (Str.contains(low, "modal") || Str.contains(low, "dialog") || Str.contains(low, "overlay") || Str.contains(low, "popup")) overlayBlock() else ""
+    ib = if (Str.contains(low, "image") || Str.contains(low, "picture") || Str.contains(low, "photo") || Str.contains(low, "avatar") || Str.contains(low, "png")) imageBlock() else ""
+    postb = if (Str.contains(low, "http post") || Str.contains(low, "post to") || Str.contains(low, "json post") || Str.contains(low, "submit post") || Str.contains(low, "post a new") || Str.contains(low, "create post")) httpPostBlock() else ""
+    enb = if (Str.contains(low, "enum") || Str.contains(low, "priority") || Str.contains(low, "priorities")) enumJsonBlock() else ""
+    chb = if (Str.contains(low, "chip") || Str.contains(low, "radio") || Str.contains(low, "category") || Str.contains(low, "categories") || Str.contains(low, "collapsible") || Str.contains(low, "expandable")) chipBlock() else ""
+  } yield List.join(List.filter([tb, sb, hb, mb, fb, ob, ib, postb, enb, chb], part => part != ""), " ")
+
+def newToolRules(hintText: String): String =
+  Str.concat("""
+You write a new single-file Scuzz UI tool for the user job. summary is a short tool name of 2 to 6 words, like Reading list or Unit converter. source is the complete Scuzz file with @main def main: IO[Unit] and Ui.run. Keep source under 110 non-blank lines. Put small top-level helper functions and one view helper per tab or panel above main.""", Str.concat(" ", kitNotesFor(hintText)))
+
+def reviseDataRule(hintText: String): String =
+  if (Str.contains(hintText, "Store") || Str.contains(hintText, "Json")) " Revision data safety: keep existing Store keys and keep loading previously saved items. When adding a field to a persisted JSON record, read it with a default such as Json.getStr(j, \"tag\", \"general\") or Json.getFloat(j, \"field\", 0.0) so records saved before this revision still load without crashing or disappearing. Never drop or reset existing Store data on startup." else ""
+
+def toolRules(hintText: String): String =
+  Str.concat(Str.replace(Str.replace(Repair.editRules(), "summary is one short sentence.", "summary is a short tool name of 2 to 6 words."), "keep source below 60 lines.", "keep source below 120 lines."), Str.concat(" ", Str.concat(kitNotesFor(hintText), reviseDataRule(hintText))))
+
+def toolEditFromInput(input: Json): IO[Repair.Edit] =
+  editFromInput(input) match {
+    case Result.Ok(value) => IO.pure(value)
+    case Result.Err(error) => IO.fail(error)
+  }
+
+def editTool(key: Secret, requestText: String, base: String, revise: Bool): IO[Repair.Edit] =
+  if (Str.byteLen(base) > 50000 || Str.byteLen(requestText) > 12000) IO.fail("tool request exceeds the model context limit") else for {
+  rules = if (revise) toolRules(Str.concat(requestText, base)) else newToolRules(requestText)
+  user = if (revise) Repair.editUser(requestText, base) else requestText
+  input <- postTool(key, rules, user, 12288, "Submit the tool name and complete Scuzz source.", Repair.toolSchema())
+  edit <- toolEditFromInput(input)
+  _ <- Fs.write("build/os/generation/last-source.scuzz", edit.source)
+} yield Repair.Edit(summary = edit.summary, source = Repair.finish(edit.source))
+
+def fixTool(key: Secret, requestText: String, summary: String, src: String, failure: String): IO[Repair.Edit] =
+  if (Str.byteLen(src) > 50000 || Str.byteLen(requestText) > 12000) IO.fail("tool request exceeds the model context limit") else for {
+  rules = Str.concat(Str.replace(toolRules(Str.concat(requestText, src)), "The working file is valid Scuzz. ", ""), """
+The previous source failed Scuzz check or its Headless run. Fix every reported error. Keep the behavior the user asked for. summary is a short tool name of 2 to 6 words. Return the full corrected file.""")
+  user = Str.concat(requestText, Str.concat("""
+
+Current source:
+""", Str.concat(src, Str.concat("""
+
+Gate failure:
+""", Str.take(failure, 3000)))))
+  input <- postTool(key, rules, user, 12288, "Submit the corrected Scuzz source.", Repair.toolSchema())
+  edit <- toolEditFromInput(input)
+  _ <- Fs.write("build/os/generation/last-source.scuzz", edit.source)
+} yield Repair.Edit(summary = if (summary == "") edit.summary else summary, source = Repair.finish(edit.source))
+
+def liveChatProof(): IO[Unit] =
+  chatReply(secret(), [("you", "Reply with the exact token SCUZZ_KIMI_OK and nothing else.")], "Saved workspace tools: none yet.").flatMap(text => if (Str.contains(text, "SCUZZ_KIMI_OK")) IO.println("kimi chat proof ok") else IO.fail(Str.concat("unexpected Kimi chat reply: ", Str.take(text, 200))))
 

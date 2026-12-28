@@ -1,0 +1,2 @@
+[fuzz]
+events = ["type 2 A habit tracker", "tap iconleading:Create tool", "tap button:Accept", "tap outlined:Reset data", "tap danger:Confirm tool reset"]

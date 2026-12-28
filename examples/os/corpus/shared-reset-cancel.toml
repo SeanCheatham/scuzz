@@ -1,0 +1,2 @@
+[fuzz]
+events = ["tap outlined:Reset shared data", "tap outlined:Keep shared data", "tap outlined:Reset shared data", "tap danger:Confirm shared reset"]

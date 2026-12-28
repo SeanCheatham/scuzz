@@ -2570,8 +2570,11 @@ const char *sz_ui_session_title(const SzUiSession *session) {
 }
 
 const char *sz_ui_default_title(void) {
+  const char *env_title = getenv("SCUZZ_UI_TITLE");
   if (g_pending_title && g_pending_title[0])
     return g_pending_title;
+  if (env_title && env_title[0])
+    return env_title;
   return "Scuzz Lang";
 }
 

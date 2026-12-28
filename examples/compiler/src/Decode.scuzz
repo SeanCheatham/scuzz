@@ -104,7 +104,7 @@ def decodeTarget(arg: Expr, ty: String, dec: DecodeCtx): Expr =
   if (isStringMapTy(ty)) bindStringMap(arg, dec) else if (isRecordMapTy(ty, dec)) bindRecordMap(arg, recordMapName(ty), dec) else if (isStringSetTy(ty)) bindStringSet(arg, dec) else bindDecode(arg, recordName(ty), dec)
 
 def topReason(ty: String, dec: DecodeCtx): String =
-  if (isStringMapTy(ty) || isStringSetTy(ty)) "" else if (isRecordMapTy(ty, dec)) fieldProblems(recordFields(recordMapName(ty), dec.enums), "", dec, 32, recordMapName(ty) :: []) else if (isRecordTy(ty, dec)) fieldProblems(recordFields(recordName(ty), dec.enums), "", dec, 32, recordName(ty) :: []) else "Json.decode needs a record result"
+  if (isStringMapTy(ty) || isStringSetTy(ty)) "" else if (isRecordMapTy(ty, dec)) fieldProblems(recordFields(recordMapName(ty), dec.enums), "", dec, 32, recordMapName(ty) :: []) else if (isRecordTy(ty, dec)) fieldProblems(recordFields(recordName(ty), dec.enums), "", dec, 32, recordName(ty) :: []) else "Json.decode needs a record result (write Json.decode in a function returning Result[String, Record], for example def decodeItem(j: Json): Result[String, Item] = Json.decode(j))"
 
 def isStringMapTy(ty: String): Bool =
   isStringMap(Type.parse(ty))

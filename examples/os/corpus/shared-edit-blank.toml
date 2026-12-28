@@ -1,0 +1,2 @@
+[fuzz]
+events = ["tap outlined:Save shared key", "tap outlined:Load shared key"]

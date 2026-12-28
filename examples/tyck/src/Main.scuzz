@@ -1,3 +1,4 @@
+import Lexer.Tok
 import Parse.Fun
 import Parse.En
 import Parse.EnCase
@@ -174,7 +175,7 @@ def srcResDraw(): String =
 """
 
 def wantResDraw(): String =
-  "[{\"severity\":\"error\",\"message\":\"type error: <- needs IO, got Resource[Int]\",\"file\":\"Main.scuzz\",\"line\":3,\"column\":10,\"end_line\":3,\"end_column\":23}]"
+  "[{\"severity\":\"error\",\"message\":\"type error: <- needs IO, got Resource[Int] (bind pure values with name = expr instead of <-)\",\"file\":\"Main.scuzz\",\"line\":3,\"column\":10,\"end_line\":3,\"end_column\":23}]"
 
 def srcResLam(): String =
   "@main def main: IO[Unit] =\n  for {\n    r = Resource.make(IO.pure(1), n => n + 1)\n    _ <- IO.println(\"x\")\n  } yield ()\n"
@@ -341,8 +342,34 @@ def integerLiteralFormatOne(source: String): Bool =
     formatted = Parse.pretty(Parse.parse(Lexer.lex(source)))
   } yield formatted == Parse.pretty(Parse.parse(Lexer.lex(formatted))) && Check.check(formatted) == "[]"
 
+def stringEscapeRoundTrip(): Bool =
+  for {
+    cr = Hex.decode("0d")
+    expected = Str.concat(cr, Str.concat("""
+""", "\t"))
+    source = "def s(): String = \"\\r\\n\\t\"\n"
+    formatted = Parse.pretty(Parse.parse(Lexer.lex(source)))
+  } yield Lexer._escStr("\\r", 1) == cr && Parse.quote(cr) == "\"\\r\"" && !Str.contains(formatted, cr) && strTokenValue(Lexer.lex(source)) == expected && strTokenValue(Lexer.lex(formatted)) == expected && formatted == Parse.pretty(Parse.parse(Lexer.lex(formatted))) && Check.check(formatted) == "[]"
+
+private def strTokenValue(xs: List[Lexer.SpTok]): String =
+  if (List.isEmpty(xs)) "" else for {
+  t = List.at(xs, 0).tok
+} yield t match {
+  case Tok.Str(s) => s
+  case _ => strTokenValue(List.tail(xs))
+}
+
+def zeroArgCallSyntaxOk(): Bool =
+  Str.contains(Check.check("""def f(): Int = 1
+def g(x: Int): Int = x
+def h(): Int = g(f)
+"""), "zero-argument function needs parentheses") && Check.check("""def f(): Int = 1
+def g(x: Int): Int = x
+def h(): Int = g(f())
+""") == "[]"
+
 def tyckCore(): Bool =
-  sourceOffsets() && funLookup() && integerLiteralFormat() && tyckDiff(srcOk(), wantOk()) && tyckDiff(srcUnbound(), wantUnbound()) && tyckDiff(srcArith(), wantArith()) && tyckDiff(srcArity(), wantArity()) && tyckDiff(srcRet(), wantRet()) && tyckDiff(srcPrint(), wantPrint()) && tyckDiff(srcUnk(), wantUnk()) && tyckDiff(srcCmp(), wantCmp()) && tyckDiff(srcMainTy(), wantMainTy()) && tyckDiff(srcArg(), wantArg()) && tyckDiff(srcWatch(), wantWatch()) && tyckDiff(srcDup(), wantDup()) && tyckFiles()
+  zeroArgCallSyntaxOk() && MatchLib.nestedFieldMatchOk() && MatchLib.copyInLoopOk() && MatchLib.untypedLambdaCopyFieldOk() && MatchLib.kitMethodNativeOk() && stringEscapeRoundTrip() && sourceOffsets() && funLookup() && integerLiteralFormat() && tyckDiff(srcOk(), wantOk()) && tyckDiff(srcUnbound(), wantUnbound()) && tyckDiff(srcArith(), wantArith()) && tyckDiff(srcArity(), wantArity()) && tyckDiff(srcRet(), wantRet()) && tyckDiff(srcPrint(), wantPrint()) && tyckDiff(srcUnk(), wantUnk()) && tyckDiff(srcCmp(), wantCmp()) && tyckDiff(srcMainTy(), wantMainTy()) && tyckDiff(srcArg(), wantArg()) && tyckDiff(srcWatch(), wantWatch()) && tyckDiff(srcDup(), wantDup()) && tyckFiles()
 
 def tyckFlow(): Bool =
   tyckDiff(srcUnBool(), wantUnBool()) && tyckDiff(srcIfMis(), wantIfMis()) && tyckDiff(srcMapHandle(), wantMapHandle()) && tyckDiff(srcJoinMis(), wantJoinMis()) && tyckDiff(srcNope(), wantNope()) && tyckDiff(srcStrUnk(), wantStrUnk()) && tyckDiff(srcStrConcatTy(), wantStrConcatTy()) && tyckDiff(srcSysExit(), wantSysExit()) && unaryNumTypes()
@@ -353,8 +380,23 @@ def tyckRes(): Bool =
 def rejects(src: String, msg: String): Bool =
   Str.contains(Check.check(src), msg)
 
+def diagnosticHintTypes(): Bool =
+  rejects("wipLimitText = \"WIP limit reached\"\n@main def main: IO[Unit] = IO.pure(())", "top-level value needs def") && rejects("def colOf(xs: List[Json]): String = Json.getStr(List.head(xs), \"col\", \"\")", "Option.Some(v)") && rejects("def colOf(xs: List[Json]): String = Json.getStr(List.head(xs), \"col\", \"\")", "List.getOrElse(xs, i, fallback)") && rejects("def appAll(xs: List[String], ys: List[String]): List[String] = List.append(xs, ys)", "List.concat(xs, ys)") && rejects("def appAll(xs: List[String], ys: List[String]): List[String] = List.append(xs, ys)", "List.cons(x, xs)") && Check.check("def okAppend(xs: List[String], y: String): List[String] = List.append(xs, y)") == "[]" && rejects("def resetVolume(volume: Signal[Int]): IO[Unit] = Signal.set(volume, 0)", "IO.pure(...)") && rejects("def load(): IO[Unit] = IO.pure(IO.pure(()))", "body returns a nested IO") && rejects("def resetAll(a: Signal[Int]): IO[Unit] = for { _ = Signal.set(a, 0) } yield ()", "IO.pure(...)") && rejects("def f(xs: List[String]): List[String] = List.filter(xs, (b, i) => b != \"a\")", "List.map and List.filter pass one item") && Check.check("def sum(xs: List[Int]): Int = List.foldLeft(xs, 0, (acc, n) => acc + n)") == "[]" && rejects("def appView(items: Signal[List[Int]]): View = View.text(\"x\")\ndef call(): View = for { items = [1]: List[Int] } yield appView(items)", "wrap the plain value in Signal.make") && rejects("""def show(n: Int): Int = n
+def call(s: Signal[Int]): Int = show(s)""", "read its value with Signal.get") && rejects("""def run(io: IO[Unit]): IO[Unit] = io
+def call(): IO[Unit] = run(())""", "wrap the pure Unit value in IO.pure") && rejects("def appView(items: Signal[List[Int]]): View = View.text(\"x\")\ndef call(): View = for { items = [1]: List[Int] } yield appView(items)", "wrap the plain value in Signal.make") && rejects("""def show(n: Int): Int = n
+def call(s: Signal[Int]): Int = show(s)""", "read its value with Signal.get") && rejects("""def run(io: IO[Unit]): IO[Unit] = io
+def call(): IO[Unit] = run(())""", "wrap the pure Unit value in IO.pure") && rejects("def bad(j: Json): Int = Json.decode(j) match { case Result.Ok(x) => 1 case Result.Err(_) => 0 }", "write Json.decode in a function returning") && rejects("def twice(x: Int): Int = x && rejects(\"def f(): Int = for { x <- 5 } yield x\", \"bind pure values with name = expr\") && rejects(\"def len(xs: List[Int]): Int = List.len(xs)\\ndef call(): Int = for { x = IO.pure([1]) } yield len(x)\", \"bind it with name <- expr\")\n\ndef twice(x: Int): Int = x + 1", "duplicate top-level function twice") && rejects("""private def once(): Int = 1
+
+private def once(): Int = 2""", "duplicate top-level function once") && Check.check("def twice(x: Int): Int = x") == "[]"
+
 def tyckFail(): Bool =
-  tyckDiff(srcFailOk(), wantFailOk()) && rejects(srcFailMis(), "@main body must be IO[Unit]") && tyckOra() && ioTypeArgs()
+  tyckDiff(srcFailOk(), wantFailOk()) && rejects(srcFailMis(), "@main body must be IO[Unit]") && tyckOra() && diagnosticHintTypes() && ioTypeArgs() && stringPlusTypes() && kitMethodAcceptedTypes()
+
+def kitMethodAcceptedTypes(): Bool =
+  Check.check("def f(xs: List[Int]): List[Int] = xs.map(n => n + 1)") == "[]" && Check.check("def g(s: String): String = Str.trim(s)") == "[]" && Check.check("def g(s: String): String = s.trim()") == "[]" && Check.check("def okIo(x: IO[Int]): IO[String] = x.map(n => Str.fromInt(n))") == "[]"
+
+def stringPlusTypes(): Bool =
+  rejects("def join(a: String, b: String): String = a + b", "strings do not support +; use Str.concat(a, b) or string interpolation") && rejects("def mix(a: Int, b: String): String = a + b", "arithmetic needs Int or Float, got Int and String") && Check.check("def ok(a: String, b: String): String = Str.concat(a, b)") == "[]"
 
 def tyckOra(): Bool =
   rejects("oracle hidden(): Int = 1", "oracle hidden must return Bool") && Check.check("oracle hidden(): Bool = true") == "[]" && rejects("private oracle hidden(): Bool = true", "unexpected token")
@@ -2203,7 +2245,7 @@ def dumpFunKitHead(): String =
   if (Type.headName(Type.parse("List[Int] => String")) != "List[Int] => String") "headNameFun" else if (Type.headName(Type.parse("List[Int]")) != "List") "headNameList" else if (Check.check(srcFunListTailOk()) != "[]") Str.concat("funListTailOk ", Check.check(srcFunListTailOk())) else if (!rejects(srcFunListTailMis(), "unknown function .tail")) Str.concat("funListTailMis ", Check.check(srcFunListTailMis())) else if (Check.check(srcFunIoForeverOk()) != "[]") Str.concat("funIoForeverOk ", Check.check(srcFunIoForeverOk())) else if (!rejects(srcFunIoForeverMis(), "unknown function .forever")) Str.concat("funIoForeverMis ", Check.check(srcFunIoForeverMis())) else if (Check.check(srcViewEachOk()) != "[]") Str.concat("viewEachOk ", Check.check(srcViewEachOk())) else if (!rejects(srcFunViewEachMis(), "View.each arg type mismatch")) Str.concat("funViewEachMis ", Check.check(srcFunViewEachMis())) else if (Check.check(srcFunSubstId()) != "[]") Str.concat("funKitHeadEq ", Check.check(srcFunSubstId())) else "funKitHead-other"
 
 def dumpTyckCore(): String =
-  if (!sourceOffsets()) dumpSourceOffsets() else if (!funLookup()) "funLookup" else "tyckCore"
+  if (!zeroArgCallSyntaxOk()) "zeroArgCallSyntaxOk" else if (!MatchLib.nestedFieldMatchOk()) "nestedFieldMatchOk" else if (!MatchLib.copyInLoopOk()) "copyInLoopOk" else if (!MatchLib.untypedLambdaCopyFieldOk()) "untypedLambdaCopyFieldOk" else if (!MatchLib.kitMethodNativeOk()) "kitMethodNativeOk" else if (!stringEscapeRoundTrip()) "stringEscapeRoundTrip" else if (!sourceOffsets()) dumpSourceOffsets() else if (!funLookup()) "funLookup" else "tyckCore"
 
 def dumpSourceOffsets(): String =
   if (!numericTokenRanges()) "numericTokenRanges" else if (!scanMarkers()) "scanMarkers" else "sourceOffsets"

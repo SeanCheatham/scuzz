@@ -70,16 +70,209 @@ oracle kimiUsesEnvironmentCredential(): Bool =
 oracle kimiSettingsCredentialFirst(): Bool =
   Kimi.credentialText(" settings-key ", "environment-key") == "settings-key"
 
+oracle kimiParsesToolUse(): Bool =
+  Kimi.toolInputFrom("{\"stop_reason\":\"tool_use\",\"content\":[{\"type\":\"thinking\",\"thinking\":\"x\"},{\"type\":\"tool_use\",\"name\":\"tool\",\"input\":{\"summary\":\"Counter\",\"source\":\"src\"}}]}") match {
+    case Result.Ok(j) => Json.getStr(j, "summary", "") == "Counter" && Json.getStr(j, "source", "") == "src"
+    case Result.Err(_) => false
+  }
+
+oracle kimiParsesTextToolPayload(): Bool =
+  Kimi.payloadInputFrom("{\"stop_reason\":\"end_turn\",\"content\":[{\"type\":\"text\",\"text\":\"{\\\"summary\\\":\\\"Counter\\\",\\\"source\\\":\\\"src\\\"}\"}]}") match {
+    case Result.Ok(j) => Json.getStr(j, "summary", "") == "Counter"
+    case Result.Err(_) => false
+  }
+
+private def rejectsToolInput(raw: String): Bool =
+  Kimi.toolInputFrom(raw) match {
+    case Result.Ok(_) => false
+    case Result.Err(_) => true
+  }
+
+oracle kimiRejectsMissingToolUse(): Bool =
+  rejectsToolInput("{\"stop_reason\":\"max_tokens\",\"content\":[{\"type\":\"tool_use\",\"input\":{\"summary\":\"x\",\"source\":\"y\"}}]}") && rejectsToolInput("{\"stop_reason\":\"end_turn\",\"content\":[{\"type\":\"text\",\"text\":\"hi\"}]}") && rejectsToolInput("not json")
+
+oracle kimiToolEditInputChecked(): Bool =
+  Kimi.editFromInput(Json.Obj([("summary", Json.Str(" Counter ")), ("source", Json.Str("src"))])) match {
+    case Result.Ok(edit) => edit.summary == "Counter" && edit.source == "src"
+    case Result.Err(_) => false
+  }
+
+private def rejectsEditInput(summary: String, source: String): Bool =
+  Kimi.editFromInput(Json.Obj([("summary", Json.Str(summary)), ("source", Json.Str(source))])) match {
+    case Result.Ok(_) => false
+    case Result.Err(_) => true
+  }
+
+oracle kimiRejectsBadToolEditInput(): Bool =
+  rejectsEditInput("", "src") && rejectsEditInput("   ", "src") && rejectsEditInput("ok", "") && rejectsEditInput(Str.repeat("a", 241), "src")
+
+oracle kimiUnfencesJson(): Bool =
+  Kimi.unfence("```json\n{\"summary\":\"List\"}\n```") == "{\"summary\":\"List\"}" && Kimi.unfence("{\"summary\":\"List\"}") == "{\"summary\":\"List\"}" && Kimi.unfence("""```scuzz
+def x(): Int = 1
+```""") == "def x(): Int = 1"
+
+oracle kimiParsesFencedToolPayload(): Bool =
+  Kimi.payloadInputFrom("{\"stop_reason\":\"end_turn\",\"content\":[{\"type\":\"text\",\"text\":\"```json\\n{\\\"summary\\\":\\\"List\\\",\\\"source\\\":\\\"src\\\"}\\n```\"}]}") match {
+    case Result.Ok(j) => Json.getStr(j, "summary", "") == "List"
+    case Result.Err(_) => false
+  }
+
+oracle kimiParsesTaggedToolPayload(): Bool =
+  Kimi.cleanModelText("<result>\n```json\n{\"summary\":\"List\"}\n```\n</result>") == "{\"summary\":\"List\"}" && Kimi.payloadInputFrom("{\"stop_reason\":\"end_turn\",\"content\":[{\"type\":\"text\",\"text\":\"<result>\\n{\\\"summary\\\":\\\"Score\\\",\\\"source\\\":\\\"src\\\"}\\n</result>\"}]}") match {
+  case Result.Ok(j) => Json.getStr(j, "summary", "") == "Score"
+  case Result.Err(_) => false
+}
+
+private def textPayloadReply(inner: String): String =
+  for {
+    block = Json.Obj([("type", Json.Str("text")), ("text", Json.Str(inner))])
+    body = Json.Obj([("stop_reason", Json.Str("end_turn")), ("content", Json.Arr([block]))])
+    encoded = Json.stringify(body)
+  } yield encoded match {
+  case Result.Ok(text) => text
+  case Result.Err(_) => ""
+}
+
+private def invokeEditOk(j: Json): Bool =
+  Kimi.editFromInput(j) match {
+    case Result.Ok(edit) => edit.summary == "Reading list" && edit.source == """def ok(n: Int): Bool = n < 10
+next line"""
+    case Result.Err(_) => false
+  }
+
+oracle kimiParsesInvokeToolPayload(): Bool =
+  Kimi.payloadInputFrom(textPayloadReply("<result>\n<invoke name=\"tool\">\n<parameter name=\"summary\">Reading list</parameter>\n<parameter name=\"source\">def ok(n: Int): Bool = n &lt; 10\nnext line</parameter>\n</invoke>\n</result>")) match {
+    case Result.Err(_) => false
+    case Result.Ok(j) => invokeEditOk(j)
+  }
+
+oracle kimiParsesTypedInvokeParams(): Bool =
+  Kimi.payloadInputFrom(textPayloadReply("<function_calls>\n<invoke name=\"tool\">\n<parameter name=\"summary\" type=\"string\">Km converter</parameter>\n<parameter name=\"source\" type=\"string\">def f(x: Int): Int = x + 1</parameter>\n</invoke>\n</function_calls>")) match {
+    case Result.Err(_) => false
+    case Result.Ok(j) => Kimi.editFromInput(j) match {
+  case Result.Ok(edit) => edit.summary == "Km converter" && edit.source == "def f(x: Int): Int = x + 1"
+  case Result.Err(_) => false
+}
+  }
+
+private def rawSourcePayloadOk(j: Json): Bool =
+  Kimi.editFromInput(j) match {
+    case Result.Ok(edit) => Tool.sourceOk(edit.source)
+    case Result.Err(_) => false
+  }
+
+oracle kimiParsesFencedSourcePayload(): Bool =
+  Kimi.payloadInputFrom(textPayloadReply(Str.concat("""```scuzz
+""", Str.concat(Tool.fixtureSource("Notes"), "```")))) match {
+    case Result.Ok(j) => rawSourcePayloadOk(j)
+    case Result.Err(_) => false
+  }
+
+oracle kimiParsesProseFencedScuzz(): Bool =
+  for {
+    src = Tool.fixtureSource("Notes")
+    tagged = Kimi.payloadInputFrom(textPayloadReply(Str.concat("""Here is your tool:
+```scuzz
+""", Str.concat(src, """```
+Done."""))))
+    tagOk = tagged match {
+  case Result.Ok(j) => Kimi.editFromInput(j) match {
+  case Result.Ok(edit) => edit.source == Str.trim(src)
+  case Result.Err(_) => false
+}
+  case Result.Err(_) => false
+}
+    plain = Kimi.fencedBody(Str.concat("""Intro
+```
+""", Str.concat(src, """```
+trailing""")))
+    openOnly = Kimi.fencedBody("""Intro
+```scuzz
+no close""")
+  } yield tagOk && plain == Str.trim(src) && openOnly == ""
+
+oracle kimiParsesXmlToolTags(): Bool =
+  Kimi.payloadInputFrom(textPayloadReply("""<tool>
+  <summary>Counter</summary>
+  <source>def f(n: Int): Bool = n < 5</source>
+</tool>""")) match {
+    case Result.Err(_) => false
+    case Result.Ok(j) => Kimi.editFromInput(j) match {
+  case Result.Ok(edit) => edit.summary == "Counter" && edit.source == "def f(n: Int): Bool = n < 5"
+  case Result.Err(_) => false
+}
+  }
+
+oracle kimiParsesFunctionsToolWrapper(): Bool =
+  Kimi.payloadInputFrom(textPayloadReply("<functions.tool =0>{\"summary\":\"Counter\",\"source\":\"def f(): Int = 1\"}</functions.tool =0>")) match {
+    case Result.Err(_) => false
+    case Result.Ok(j) => Kimi.editFromInput(j) match {
+  case Result.Ok(edit) => edit.summary == "Counter" && edit.source == "def f(): Int = 1"
+  case Result.Err(_) => false
+}
+  }
+
+private def headJson(xs: List[Json]): Json =
+  List.head(xs) match {
+    case Option.Some(value) => value
+    case Option.None => Json.Null()
+  }
+
+oracle kimiToolBodyUsesThinkingAndTool(): Bool =
+  for {
+    body = Kimi.toolBody("sys", "user", 12288, "tool", "desc", Repair.toolSchema())
+    thinking = headJson(Json.get(body, "thinking"))
+    choice = headJson(Json.get(body, "tool_choice"))
+  } yield Json.getStr(body, "model", "") == "kimi-for-coding" && Json.getInt(body, "max_tokens", 0) == 12288 && List.len(Json.arr(headJson(Json.get(body, "tools")))) == 1 && Json.getStr(choice, "type", "") == "auto" && Json.getStr(thinking, "type", "") == "enabled" && Json.getInt(thinking, "budget_tokens", 0) == 4096
+
+oracle kimiReferenceExamplesCheck(): Bool =
+  Tool.sourceOk(Kimi.referenceApp()) && Repair.report(Kimi.parseExample()) == "[]" && Repair.report(Kimi.parseFloatExample()) == "[]" && Repair.report(Kimi.pureHandlerExample()) == "[]" && Repair.report(Kimi.searchFilterExample()) == "[]" && Repair.report(Kimi.todayDateExample()) == "[]" && Repair.report(Kimi.controlsExample()) == "[]" && Repair.report(Kimi.checkboxExample()) == "[]" && Repair.report(Kimi.floatStoreExample()) == "[]" && Str.contains(Kimi.floatStoreExample(), "calcHalf(saved)") && Str.contains(Kimi.listKitFacts(), "List.setAt") && Tool.sourceOk(Kimi.randomToolExample()) && Tool.sourceOk(Kimi.elapsedToolExample()) && Str.contains(Kimi.clockWatchBlock(), "Clock.monotonic()") && Tool.sourceOk(Kimi.dateShiftExample()) && Str.contains(Kimi.dateShiftBlock(), "Option.Some(ms)") && Tool.sourceOk(Kimi.checklistExample()) && Str.contains(Kimi.checklistBlock(), "toggleIn") && Tool.sourceOk(Kimi.replaceExample()) && Str.contains(Kimi.replaceBlock(), "Str.replace") && Tool.sourceOk(Kimi.expenseExample())
+
+oracle kimiDomainPromptSelection(): Bool =
+  for {
+    d = Kimi.newToolRules("a dice roller")
+    w = Kimi.newToolRules("a manual stopwatch")
+    c = Kimi.newToolRules("a simple counter")
+    all = Kimi.kitNotesFor("dice stopwatch date checklist replace checkbox slider")
+  } yield Str.contains(d, "Dice roll:") && !Str.contains(d, "Elapsed:") && Str.contains(w, "Clock.monotonic") && !Str.contains(w, "Dice roll:") && !Str.contains(c, "controlsView") && !Str.contains(c, "Dice roll:") && Str.contains(c, "loadItems") && Str.contains(c, "Float.format") && Str.byteLen(d) < Str.byteLen(all)
+
+oracle toolInitialRetryPromptTargetsCause(): Bool =
+  for {
+    cut = Tool.initialRetryPrompt("BASE", "edit model reached the output limit before returning source")
+    bad = Tool.initialRetryPrompt("BASE", "invalid json in tool reply")
+  } yield Str.contains(cut, "output token limit") && Str.contains(cut, "38") && Str.contains(cut, "BASE") && !Str.contains(bad, "output token limit") && Str.contains(bad, "tool payload") && Str.contains(bad, "BASE")
+
+def sourceViewShowsCode(t: Timeline): Verdict =
+  Verdict.onHit(t, "outlined:View source", pair => pair match {
+  case (before, after) => Timeline.signalInt(t, after, "showSource") == 1 && Timeline.signalStrHas(t, after, "sourceText", "@main def main") && Timeline.a11yHas(t, after, "outlined:Hide source")
+})
+
+def sourceHideClearsPreview(t: Timeline): Verdict =
+  Verdict.onHit(t, "outlined:Hide source", pair => pair match {
+  case (before, after) => Timeline.signalInt(t, after, "showSource") == 0 && Timeline.signalStrHas(t, after, "sourceText", "") && !Timeline.a11yHas(t, after, "outlined:Hide source")
+})
+
+def sourceHiddenHasNoText(t: Timeline): Verdict =
+  Verdict.every(t, i => Timeline.signalInt(t, i, "showSource") != 0 || Timeline.signalStrHas(t, i, "sourceText", ""))
+
 def workspaceKeepsChatAndTools(t: Timeline): Verdict =
   Verdict.every(t, i => Timeline.signalInt(t, i, "page") != 0 || Timeline.a11yHas(t, i, "text:Tools") && Timeline.a11yHas(t, i, "iconleading:Create tool") && Timeline.a11yHas(t, i, "textfield:Message") && Timeline.a11yHas(t, i, "iconleading:Send"))
 
 def toolCandidatePassesGate(t: Timeline): Verdict =
   Verdict.onHit(t, "iconleading:Create tool", pair => pair match {
-  case (before, after) => if (Timeline.signalStrHas(t, before, "draft", "invalid tool")) Timeline.signalInt(t, after, "stage") == 0 && Timeline.signalStrHas(t, after, "acceptedSource", "") && Timeline.a11yHas(t, after, "text:the generated source did not pass scuzz check") && !Timeline.a11yHas(t, after, "outlined:Open") else Timeline.signalInt(t, after, "stage") == 2 && !Timeline.signalStrHas(t, after, "summary", "") && Timeline.signalStrHas(t, after, "draft", "") && Timeline.a11yHas(t, after, "button:Accept") && Timeline.a11yHas(t, after, "outlined:Open")
+  case (before, after) => if (Timeline.signalStrHas(t, before, "draft", "")) Timeline.signalInt(t, after, "stage") == Timeline.signalInt(t, before, "stage") && Timeline.a11yHas(t, after, "text:Describe the tool before creating it.") else if (Timeline.signalStrHas(t, before, "draft", "invalid tool")) Timeline.signalInt(t, after, "stage") == 0 && Timeline.signalStrHas(t, after, "draft", "invalid tool") && Timeline.signalStrHas(t, after, "acceptedSource", "") && Timeline.a11yHas(t, after, "text:the generated source did not pass scuzz check") && !Timeline.a11yHas(t, after, "outlined:Open") else Timeline.signalInt(t, after, "stage") == 2 && !Timeline.signalStrHas(t, after, "summary", "") && Timeline.signalStrHas(t, after, "draft", "") && Timeline.a11yHas(t, after, "button:Accept") && Timeline.a11yHas(t, after, "outlined:Open")
+})
+
+def newChatClearsTurns(t: Timeline): Verdict =
+  Verdict.onHit(t, "outlined:New chat", pair => pair match {
+  case (before, after) => Timeline.signalInt(t, after, "count") == 0 && Timeline.signalListLen(t, after, "turns") == 0 && Timeline.signalInt(t, after, "count") < Timeline.signalInt(t, before, "count") && Timeline.a11yHas(t, after, "text:Send a message.") && !Timeline.a11yHas(t, after, "outlined:New chat")
 })
 
 def toolOpenIsGated(t: Timeline): Verdict =
   Verdict.every(t, i => !Timeline.a11yHas(t, i, "outlined:Open") || Timeline.signalInt(t, i, "stage") == 2 || Timeline.signalInt(t, i, "stage") == 3)
+
+def cancelOnlyWhenBusy(t: Timeline): Verdict =
+  Verdict.every(t, i => !Timeline.a11yHas(t, i, "outlined:Cancel") || Timeline.signalInt(t, i, "stage") == 1)
 
 def toolAcceptKeepsSource(t: Timeline): Verdict =
   Verdict.onHit(t, "button:Accept", pair => pair match {
@@ -91,6 +284,46 @@ def toolRejectClearsCandidate(t: Timeline): Verdict =
   case (before, after) => Timeline.signalStrHas(t, after, "candidateId", "") && (if (Timeline.signalInt(t, before, "savedCount") == 0) Timeline.signalInt(t, after, "stage") == 0 && Timeline.signalStrHas(t, after, "acceptedSource", "") && !Timeline.a11yHas(t, after, "outlined:Open") else Timeline.signalInt(t, after, "stage") == 3 && Timeline.signalInt(t, after, "savedCount") == Timeline.signalInt(t, before, "savedCount"))
 })
 
+def toolDeleteRemovesSaved(t: Timeline): Verdict =
+  Verdict.onHit(t, "danger:Confirm delete tool", pair => pair match {
+  case (before, after) => Timeline.signalInt(t, after, "toolDeleteConfirm") == 0 && Timeline.signalInt(t, after, "savedCount") == Timeline.signalInt(t, before, "savedCount") - 1 && (if (Timeline.signalInt(t, after, "savedCount") == 0) Timeline.signalInt(t, after, "stage") == 0 && Timeline.signalStrHas(t, after, "acceptedSource", "") else Timeline.signalInt(t, after, "stage") == 3 && !Timeline.signalStrHas(t, after, "acceptedSource", ""))
+})
+
+def toolDeleteButtonOpensConfirm(t: Timeline): Verdict =
+  Verdict.onHit(t, "outlined:Delete tool", pair => pair match {
+  case (before, after) => Timeline.signalInt(t, before, "toolDeleteConfirm") == 0 && Timeline.signalInt(t, after, "toolDeleteConfirm") == 1 && Timeline.signalInt(t, after, "savedCount") == Timeline.signalInt(t, before, "savedCount") && Timeline.signalInt(t, after, "stage") == Timeline.signalInt(t, before, "stage") && Timeline.a11yHas(t, after, "danger:Confirm delete tool")
+})
+
+def toolDeleteCancelClosesModal(t: Timeline): Verdict =
+  Verdict.onHit(t, "outlined:Keep saved tool", pair => pair match {
+  case (before, after) => Timeline.signalInt(t, before, "toolDeleteConfirm") == 1 && Timeline.signalInt(t, after, "toolDeleteConfirm") == 0 && Timeline.signalInt(t, after, "savedCount") == Timeline.signalInt(t, before, "savedCount") && !Timeline.a11yHas(t, after, "danger:Confirm delete tool")
+})
+
+def toolDataResetKeepsTool(t: Timeline): Verdict =
+  Verdict.onHit(t, "danger:Confirm tool reset", pair => pair match {
+  case (before, after) => Timeline.signalInt(t, after, "toolResetConfirm") == 0 && Timeline.signalInt(t, after, "stage") == 3 && Timeline.signalInt(t, after, "savedCount") == Timeline.signalInt(t, before, "savedCount") && !Timeline.signalStrHas(t, after, "selectedId", "") && Timeline.signalStrHas(t, after, "diagnostic", "Reset tool Store data.") && Timeline.signalListLen(t, after, "privateLines") == 0
+})
+
+def toolResetButtonOpensConfirm(t: Timeline): Verdict =
+  Verdict.onHit(t, "outlined:Reset data", pair => pair match {
+  case (before, after) => Timeline.signalInt(t, before, "toolResetConfirm") == 0 && Timeline.signalInt(t, after, "toolResetConfirm") == 1 && Timeline.signalInt(t, after, "savedCount") == Timeline.signalInt(t, before, "savedCount") && Timeline.signalInt(t, after, "stage") == Timeline.signalInt(t, before, "stage") && Timeline.a11yHas(t, after, "danger:Confirm tool reset")
+})
+
+def toolResetCancelClosesModal(t: Timeline): Verdict =
+  Verdict.onHit(t, "outlined:Keep tool data", pair => pair match {
+  case (before, after) => Timeline.signalInt(t, before, "toolResetConfirm") == 1 && Timeline.signalInt(t, after, "toolResetConfirm") == 0 && Timeline.signalInt(t, after, "savedCount") == Timeline.signalInt(t, before, "savedCount") && !Timeline.a11yHas(t, after, "danger:Confirm tool reset")
+})
+
+def toolUndoRestoresPrevious(t: Timeline): Verdict =
+  Verdict.onHit(t, "outlined:Undo revision", pair => pair match {
+  case (before, after) => if (!Timeline.signalStrHas(t, before, "acceptedSource", Tool.fixtureSource("A repaired weekly view"))) true else Timeline.signalInt(t, before, "undoAvailable") == 1 && Timeline.signalListLen(t, before, "undoStack") == 1 && Timeline.signalListLen(t, after, "undoStack") == 0 && Timeline.signalInt(t, after, "stage") == 3 && Timeline.signalInt(t, after, "undoAvailable") == 0 && Timeline.signalInt(t, after, "savedCount") == Timeline.signalInt(t, before, "savedCount") && Timeline.signalStrHas(t, after, "acceptedSource", Tool.fixtureSource("A habit tracker")) && Timeline.signalStrHas(t, after, "diagnostic", "Undid last accepted revision.")
+})
+
+def toolUndoTwoSteps(t: Timeline): Verdict =
+  Verdict.onHit(t, "outlined:Undo revision", pair => pair match {
+  case (before, after) => if (Timeline.signalInt(t, after, "undoAvailable") == 1) Timeline.signalListLen(t, before, "undoStack") == 2 && Timeline.signalListLen(t, after, "undoStack") == 1 && Timeline.signalStrHas(t, before, "acceptedSource", Tool.fixtureSource("A reading list")) && Timeline.signalStrHas(t, after, "acceptedSource", Tool.fixtureSource("A repaired weekly view")) && Timeline.signalInt(t, after, "stage") == 3 && Timeline.signalInt(t, after, "savedCount") == Timeline.signalInt(t, before, "savedCount") && Timeline.signalStrHas(t, after, "diagnostic", "Undid last revision. More undo steps remain.") else Timeline.signalListLen(t, before, "undoStack") == 1 && Timeline.signalListLen(t, after, "undoStack") == 0 && Timeline.signalStrHas(t, before, "acceptedSource", Tool.fixtureSource("A repaired weekly view")) && Timeline.signalStrHas(t, after, "acceptedSource", Tool.fixtureSource("A habit tracker")) && Timeline.signalInt(t, after, "undoAvailable") == 0 && Timeline.signalInt(t, after, "savedCount") == Timeline.signalInt(t, before, "savedCount")
+})
+
 def toolOpens(t: Timeline): Verdict =
   Verdict.onHit(t, "outlined:Open", pair => pair match {
   case (before, after) => Timeline.signalInt(t, after, "stage") == 4 && Timeline.a11yHas(t, after, "outlined:Close") && !Timeline.a11yHas(t, after, "outlined:Open")
@@ -98,24 +331,164 @@ def toolOpens(t: Timeline): Verdict =
 
 def toolCloses(t: Timeline): Verdict =
   Verdict.onHit(t, "outlined:Close", pair => pair match {
-  case (before, after) => Timeline.signalInt(t, after, "stage") == 3 && Timeline.a11yHas(t, after, "outlined:Open") && !Timeline.a11yHas(t, after, "outlined:Close")
+  case (before, after) => if (Timeline.lastHitHas(t, after, "outlined:Close ")) Timeline.signalInt(t, after, "page") == 2 && (if (Timeline.signalListLen(t, after, "openWindows") == 0) Timeline.signalInt(t, after, "stage") != 4 else Timeline.signalInt(t, after, "stage") == 4) else Timeline.signalInt(t, after, "stage") != 4 && Timeline.signalListLen(t, after, "openWindows") == 0 && Timeline.a11yHas(t, after, "outlined:Open") && !Timeline.a11yHas(t, after, "outlined:Close")
 })
 
 def toolRevisionFailurePreservesAccepted(t: Timeline): Verdict =
   Verdict.onHit(t, "outlined:Revise tool", pair => pair match {
-  case (before, after) => if (Timeline.signalStrHas(t, before, "draft", "invalid revision")) Timeline.signalInt(t, after, "stage") == 3 && Timeline.signalStrHas(t, after, "acceptedSource", Tool.fixtureSource("A repaired weekly view")) && Timeline.a11yHas(t, after, "text:the generated source did not pass scuzz check") && Timeline.a11yHas(t, after, "outlined:Open") else Timeline.signalInt(t, after, "stage") == 2 && Timeline.signalStrHas(t, after, "candidateSource", Tool.fixtureSource("A repaired weekly view"))
+  case (before, after) => if (Timeline.signalStrHas(t, before, "draft", "")) Timeline.signalInt(t, after, "stage") == Timeline.signalInt(t, before, "stage") && Timeline.a11yHas(t, after, "text:Describe the tool before creating it.") else if (Timeline.signalStrHas(t, before, "draft", "invalid revision")) Timeline.signalInt(t, after, "stage") == 3 && Timeline.signalStrHas(t, after, "draft", "invalid revision") && Timeline.signalStrHas(t, after, "acceptedSource", Tool.fixtureSource("A repaired weekly view")) && Timeline.a11yHas(t, after, "text:the generated source did not pass scuzz check") && Timeline.a11yHas(t, after, "outlined:Open") else if (Timeline.signalStrHas(t, before, "draft", "invalid A habit tracker tweak")) Timeline.signalStrHas(t, after, "draft", "invalid A habit tracker tweak") && Timeline.signalInt(t, after, "stage") == 3 && Timeline.signalInt(t, after, "savedCount") == 2 && Timeline.signalStrHas(t, after, "selectedId", "canned") && !Timeline.signalStrHas(t, after, "selectedId", "canned-2") && Timeline.signalStrHas(t, after, "acceptedSource", Tool.fixtureSource("A habit tracker")) else Timeline.signalInt(t, after, "stage") == 2 && !Timeline.signalStrHas(t, after, "candidateSource", "")
 })
 
 def toolFailureBlocksOpen(t: Timeline): Verdict =
   Verdict.every(t, i => !Timeline.a11yHas(t, i, "text:the generated source did not pass scuzz check") || Timeline.signalInt(t, i, "savedCount") != 0 || Timeline.signalInt(t, i, "stage") == 0 && !Timeline.a11yHas(t, i, "outlined:Open"))
 
 def twoToolsStaySaved(t: Timeline): Verdict =
-  Verdict.every(t, i => Timeline.signalInt(t, i, "savedCount") != 2 || Timeline.signalListLen(t, i, "saved") == 2 && Timeline.a11yHas(t, i, "outlined:A habit tracker") && Timeline.a11yHas(t, i, "outlined:A reading list"))
+  Verdict.every(t, i => Timeline.signalInt(t, i, "savedCount") != 2 || Timeline.signalListLen(t, i, "saved") == 2 && (Timeline.signalInt(t, i, "page") != 0 || Timeline.a11yHas(t, i, "outlined:A habit tracker") && Timeline.a11yHas(t, i, "outlined:A reading list")))
 
 def toolSelectRestoresChoice(t: Timeline): Verdict =
   Verdict.onHit(t, "outlined:A habit tracker", pair => pair match {
   case (before, after) => Timeline.signalInt(t, after, "savedCount") < 2 || Timeline.signalStrHas(t, after, "selectedId", "canned") && Timeline.signalStrHas(t, after, "acceptedSource", Tool.fixtureSource("A habit tracker"))
 })
+
+oracle toolChatDigestBoundsContext(): Bool =
+  for {
+    xs = [("you", "m-one"), ("you", "m-two"), ("you", "m-three"), ("you", "m-four"), ("you", "m-five"), ("you", "m-six"), ("you", "m-seven"), ("you", "m-eight"), ("you", "m-nine")]
+    d = Tool.chatDigest(xs)
+  } yield !Str.contains(d, "m-one") && Str.contains(d, "m-two") && Str.contains(d, "m-nine") && Str.len(Tool.chatDigest(digestPairs())) <= 1500
+
+private def digestPairs(): List[(String, String)] =
+  List.map(List.range(1, 30), n => ("you", Str.repeat("x", 400)))
+
+oracle toolRequestConversationFallback(): Bool =
+  Tool.toolRequestFor("", "you: notes", 1, false) != "" && Tool.toolRequestFor("", "you: notes", 0, false) == "" && Tool.toolRequestFor("", "", 1, false) == "" && Tool.toolRequestFor("Counter", "ctx", 1, false) == "Counter" && Str.startsWith(Tool.toolRequestFor("", "you: notes", 1, true), "Revise")
+
+oracle toolJobAddsContext(): Bool =
+  Tool.toolJob("make it", "") == "make it" && Str.contains(Tool.toolJob("make it", "you: a counter"), "you: a counter") && Str.contains(Tool.toolJob("make it", "you: a counter"), "Tool job from the user:")
+
+oracle toolSmokeScriptAndStateCheck(): Bool =
+  for {
+    init = "{\"fields\":[{\"i\":0,\"label\":\"Name\",\"value\":\"\"}],\"taps\":[{\"i\":0,\"label\":\"Add\"},{\"i\":1,\"label\":\"Clear\"}],\"a11y\":[{\"role\":\"text\",\"label\":\"Name\"}]}"
+    btnOnly = "{\"fields\":[],\"taps\":[{\"i\":2,\"label\":\"+1\"}],\"a11y\":[{\"role\":\"text\",\"label\":\"0\"}]}"
+    eventsOf = (raw: String) => Json.parse(Tool.smokeScript(raw)) match {
+  case Result.Ok(j) => Json.arr(headJson(Json.get(j, "events")))
+  case Result.Err(_) => []: List[Json]
+}
+    afterGood = "{\"fields\":[{\"i\":0,\"label\":\"Name\",\"value\":\"12\"}],\"a11y\":[{\"role\":\"text\",\"label\":\"2\"}]}"
+    afterBadValue = "{\"fields\":[{\"i\":0,\"label\":\"Name\",\"value\":\"2\"}],\"a11y\":[{\"role\":\"text\",\"label\":\"2\"}]}"
+    afterRemovedField = "{\"fields\":[],\"a11y\":[{\"role\":\"text\",\"label\":\"Done\"}]}"
+    afterBlank = "{\"fields\":[],\"a11y\":[]}"
+  } yield List.len(eventsOf(init)) == 8 && List.len(eventsOf(btnOnly)) == 3 && Tool.smokeStateOk(init, afterGood) && !Tool.smokeStateOk(init, afterBadValue) && Tool.smokeStateOk(init, afterRemovedField) && !Tool.smokeStateOk(init, afterBlank)
+
+oracle localPromptRulesCompact(): Bool =
+  for {
+    diceR = Tool.localToolRules(false, "a dice roller")
+    watchR = Tool.localToolRules(true, "a stopwatch timer")
+    dateR = Tool.localToolRules(false, "add days to a calendar date")
+    plainR = Tool.localToolRules(false, "a simple counter")
+    slidR = Tool.localToolRules(false, "a volume slider")
+    cbR = Tool.localToolRules(true, "add a checkbox to tool")
+    klR = Tool.localToolRules(false, "a checklist of tasks")
+    repR = Tool.localToolRules(false, "find and replace in text")
+    revR = Tool.localFixRules(true, "revise it")
+  } yield Str.byteLen(Tool.localKitFacts()) < 2100 && Str.contains(plainR, "List.setAt") && !Str.contains(plainR, "controlsView") && Str.contains(slidR, "controlsView") && Str.contains(cbR, "saveFlags") && Str.contains(klR, "toggleIn") && !Str.contains(klR, "saveFlags") && Str.contains(repR, "Str.replace(text, find") && !Str.contains(plainR, "Str.replace(text, find") && Str.contains(Tool.localToolRules(false, "an expense budget"), "sumAmounts") && !Str.contains(plainR, "sumAmounts") && Str.contains(watchR, "Result persistence rule") && Str.contains(diceR, "Random.nextInt(6)") && !Str.contains(diceR, "Clock.monotonic()") && Str.contains(watchR, "Clock.monotonic()") && !Str.contains(watchR, "Random.nextInt(6)") && Str.contains(dateR, "Clock.parse") && Str.contains(dateR, "Option.Some(ms)") && !Str.contains(plainR, "Random.nextInt(6)") && !Str.contains(plainR, "Clock.parse") && Str.contains(Tool.localKitFacts(), "never (x, i) =>") && Str.contains(Tool.localKitFacts(), "List.foldLeft") && Str.contains(Tool.localKitFacts(), "Icon.trash()") && Str.contains(Tool.localKitFacts(), "Signal[Int]") && !Str.contains(plainR, "summary is one short sentence.") && Str.contains(revR, "Headless gate") && Str.contains(Tool.localFixUser("req", "src", "err"), "Gate failure:") && Str.contains(Tool.localNewUser("req", "src"), "Starter file") && Json.getInt(Tool.localEditBody("m", "r", "u", 3), "seed", 0) == 3 && Json.getInt(Tool.localEditBody("m", "r", "u", 3), "max_tokens", 0) == 1536
+
+oracle providerStoreRoundTrip(): Bool =
+  Main.providerIndex(Main.providerStored(1)) == 1 && Main.providerIndex(Main.providerStored(0)) == 0 && Main.providerIndex("bad") == 0 && Main.providerStored(1) == "1"
+
+oracle toolWithoutSavedRemovesOne(): Bool =
+  List.len(Tool.withoutSaved([Tool.Saved("a", "d1", "A", "s", "Local"), Tool.Saved("b", "d2", "B", "s", "Local")], "a")) == 1 && List.len(Tool.withoutSaved([Tool.Saved("a", "d1", "A", "s", "Local")], "missing")) == 1
+
+oracle toolOpenExecRunsBinaryDirectly(): Bool =
+  Str.indexOf(Tool.openExecCmd("/h", "/t", "/ws/shared-store.json", "My Tool"), "exec ") < Str.indexOf(Tool.openExecCmd("/h", "/t", "/ws/shared-store.json", "My Tool"), "env -u") && Str.contains(Tool.openExecCmd("/h", "/t", "/ws/shared-store.json", "My Tool"), "./build/tool") && Str.contains(Tool.openExecCmd("/h", "/t", "/ws/shared-store.json", "My Tool"), "SCUZZ_UI_RUNTIME=desktop") && Str.contains(Tool.openExecCmd("/h", "/t", "/ws/shared-store.json", "My Tool"), "SCUZZ_OS_SHARED_STORE=") && !Str.contains(Tool.openExecCmd("/h", "/t", "/ws/shared-store.json", "My Tool"), "scuzz run") && Tool.idOk("canned") && !Tool.idOk("../bad") && Str.contains(Tool.openExecCmd("/h", "/t", "/ws/shared-store.json", "My Tool"), "SCUZZ_UI_TITLE=") && Tool.toolWindowTitle("  ") == "Scuzz tool" && Tool.toolWindowTitle("  Notes  ") == "Notes"
+
+oracle toolCancelledStageMatchesState(): Bool =
+  Tool.cancelledStage("") == 0 && Tool.cancelledStage("src") == 3
+
+private def turn0Matches(xs: List[Main.Turn], role: String, text: String): Bool =
+  List.head(xs) match {
+    case Option.Some(t) => t.role == role && t.text == text
+    case Option.None => false
+  }
+
+oracle chatErrorTurnHasNoToolHistory(): Bool =
+  for {
+    ts = [Main.Turn("you", "hi"), Main.Turn("error", "The local model did not reply"), Main.Turn("scuzz", "ok")]
+    h = Main.history(ts)
+    back = Main.parseSavedTurns("{\"turns\":[{\"role\":\"error\",\"text\":\"boom\"}]}")
+  } yield List.len(h) == 2 && List.at(h, 1)._2 == "ok" && List.len(back) == 1 && List.at(back, 0).role == "error" && Generate.stripThinkText("<think>plan</think> A date tool.") == "A date tool." && Generate.stripThinkText("""plan
+</think> Answer""") == "Answer" && Generate.stripThinkText("plain reply") == "plain reply" && Generate.stripThinkText("<think>unfinished") == ""
+
+oracle chatTurnsRoundTrip(): Bool =
+  for {
+    xs = Main.parseSavedTurns(Main.turnsToJsonText([Main.Turn("you", "Hello \"Kimi\"\nline2"), Main.Turn("scuzz", "Reply")]))
+  } yield List.len(xs) == 2 && turn0Matches(xs, "you", "Hello \"Kimi\"\nline2") && List.at(xs, 1).text == "Reply"
+
+oracle chatTurnsCapAndFilter(): Bool =
+  for {
+    big = List.map(List.range(1, 41), n => Main.Turn("you", Str.repeat("x", 3500)))
+    capped = Main.parseSavedTurns(Main.turnsToJsonText(big))
+  } yield List.len(capped) == 30 && List.forall(capped, t => Str.len(t.text) <= 3000) && List.len(Main.parseSavedTurns("{\"turns\":[{\"role\":\"system\",\"text\":\"drop\"},{\"role\":\"you\",\"text\":\"keep\"}]}")) == 1 && List.isEmpty(Main.parseSavedTurns("not json"))
+
+oracle toolFriendlyErrorFormatsJsonDiag(): Bool =
+  Tool.friendlyError("prefix\n[{\"line\":12,\"message\":\"type error: x\",\"severity\":\"error\"}]") == "Line 12: type error: x" && Tool.friendlyError("plain failure") == "plain failure" && Str.len(Tool.friendlyError(Str.repeat("a", 2000))) <= 800
+
+oracle toolCatalogRecordsGenerator(): Bool =
+  for {
+    parsed = Tool.parseCatalog(Tool.catalogJson([Tool.Saved("proof-a", "d1", "A", "s", "Local"), Tool.Saved("proof-b", "d2", "B", "s", "Kimi")]))
+    legacy = Tool.parseCatalog("{\"tools\":[{\"id\":\"x\",\"summary\":\"X\"}]}")
+  } yield List.len(parsed) == 2 && List.at(parsed, 1)._3 == "Kimi" && List.len(legacy) == 1 && List.at(legacy, 0)._3 == "Local" && Tool.generatorLabel(1) == "Kimi" && Tool.generatorLabel(0) == "Local" && Tool.countSweepPasses(["a pass ms=1", "b fail ms=2"]) == 1
+
+oracle toolCounterBaseChecks(): Bool =
+  Tool.sourceOk(Tool.counterBase())
+
+oracle toolRevisionAddsMarker(): Bool =
+  Tool.revisionAddsMarker("a textField textField", "a textField", "textField") && !Tool.revisionAddsMarker("a textField", "a textField", "textField")
+
+oracle toolDumpButtonAndLabels(): Bool =
+  for {
+    raw = "{\"taps\":[{\"i\":3,\"label\":\"+1\"},{\"i\":5,\"label\":\"Reset\"}],\"a11y\":[{\"role\":\"text\",\"label\":\"Count: 2\"}]}"
+  } yield Tool.findButtonIndex(raw, "Reset") == 5 && Tool.findButtonIndex(raw, "missing") == 0 - 1 && Tool.hasNumericLabel(Tool.dumpLabels(raw), "2") && !Tool.hasNumericLabel(Tool.dumpLabels(raw), "3") && Tool.counterPlusOk(raw) && !Tool.counterResetOk(raw)
+
+oracle toolReviseTargetUniqueSummary(): Bool =
+  for {
+    xs = [Tool.Saved("1", "d1", "Reading list", "s1", "Kimi"), Tool.Saved("2", "d2", "Counter", "s2", "Local")]
+    one = Tool.reviseTarget(xs, "Please update READING LIST items")
+    amb = Tool.reviseTarget([Tool.Saved("a", "da", "List", "s", "Local"), Tool.Saved("b", "db", "List", "s", "Local")], "List sort")
+    none = Tool.reviseTarget(xs, "make something new")
+  } yield List.len(one) == 1 && List.at(one, 0).id == "1" && List.isEmpty(amb) && List.isEmpty(none)
+
+oracle toolDraftFromReplyTrimsAndCaps(): Bool =
+  Main.toolDraftText("  Counter tool  ") == "Counter tool" && Str.len(Main.toolDraftText(Str.repeat("a", 2500))) == 2000
+
+oracle toolDataResetPathInsideTool(): Bool =
+  !Tool.idOk("../x") && Tool.idOk("reset-fixture") && Fs.join(Fs.join(Tool.toolDir("a"), ".scuzz"), "store.json") == ".scuzz/os/tools/a/.scuzz/store.json"
+
+oracle toolUndoStackPushCap(): Bool =
+  for {
+    s1 = Tool.UndoSnap("t1", "Sum", "src", "Kimi", "", 0)
+    built = List.foldLeft(List.range(1, 9), []: List[Tool.UndoSnap], __tup => __tup match {
+  case (acc, n) => Tool.pushUndoStack(acc, s1.copy(source = s"step-${Str.fromInt(n)}"))
+})
+  } yield List.len(built) == 5 && List.at(built, 0).source == "step-8" && List.at(built, 4).source == "step-4" && Tool.undoAvailableFor(built, "t1") == 1 && Tool.undoAvailableFor(built, "other") == 0 && Tool.undoAvailableFor([]: List[Tool.UndoSnap], "t1") == 0
+
+oracle toolUndoStackJsonLen(): Bool =
+  for {
+    s1 = Tool.UndoSnap("t1", "Sum", "src", "Kimi", "{\"a\":\"b\"}", 1)
+    built = List.foldLeft(List.range(1, 9), []: List[Tool.UndoSnap], __tup => __tup match {
+  case (acc, n) => Tool.pushUndoStack(acc, s1.copy(source = s"step-${Str.fromInt(n)}"))
+})
+    js = Tool.undoStackToJson(built)
+    back = Tool.parseUndoStack(js)
+  } yield Str.contains(js, "\"items\"") && List.len(back) == 5
+
+oracle toolUndoStackJsonFields(): Bool =
+  for {
+    s1 = Tool.UndoSnap("t1", "Sum", "src", "Kimi", "{\"a\":\"b\"}", 1)
+    back = Tool.parseUndoStack(Tool.undoStackToJson([s1]))
+  } yield List.len(back) == 1 && List.at(back, 0).id == "t1" && List.at(back, 0).summary == "Sum" && List.at(back, 0).source == "src" && List.at(back, 0).gen == "Kimi" && List.at(back, 0).store == "{\"a\":\"b\"}" && List.at(back, 0).hadStore == 1
+
+oracle toolUndoStackBadInput(): Bool =
+  List.isEmpty(Tool.parseUndoStack("not json")) && List.isEmpty(Tool.parseUndoStack("{\"items\":[{\"id\":\"../x\"}]}")) && List.at(Tool.undoSavedList([Tool.Saved("a", "da", "A", "oldA", "Local")], Tool.UndoSnap("a", "A2", "newA", "Local", "", 0)), 0).source == "newA"
 
 oracle toolStarterChecks(): Bool =
   Tool.sourceOk(Tool.starter())
@@ -142,8 +515,248 @@ oracle toolQuotesProcessPaths(): Bool =
   Tool.quote("a'b") == "'a'\"'\"'b'"
 
 oracle toolClearsParentChannels(): Bool =
-  List.forall(["SCUZZ_UI_DEBUG_DUMP", "SCUZZ_UI_RECORD", "SCUZZ_UI_INJECT", "SCUZZ_UI_SCRIPT", "SCUZZ_UI_SERVE", "SCUZZ_FUZZ_DUMP"], name => Str.contains(Tool.childEnv(), Str.concat("-u ", name)))
+  List.forall(["SCUZZ_UI_DEBUG_DUMP", "SCUZZ_UI_RECORD", "SCUZZ_UI_INJECT", "SCUZZ_UI_SCRIPT", "SCUZZ_UI_SERVE", "SCUZZ_FUZZ_DUMP", "SCUZZ_OS_KIMI_PROOF", "SCUZZ_UI_TITLE"], name => Str.contains(Tool.childEnv(), Str.concat("-u ", name)))
 
 oracle toolCatalogKeepsTwoIds(): Bool =
-  Tool.idOk("proof-a") && Tool.idOk("canned-2") && !Tool.idOk("../x") && Str.contains(Tool.catalogJson([Tool.Saved("proof-a", ".scuzz/os/tools/proof-a", "A habit tracker", "src"), Tool.Saved("proof-b", ".scuzz/os/tools/proof-b", "A reading list", "src")]), "proof-b")
+  Tool.idOk("proof-a") && Tool.idOk("canned-2") && !Tool.idOk("../x") && Str.contains(Tool.catalogJson([Tool.Saved("proof-a", ".scuzz/os/tools/proof-a", "A habit tracker", "src", "Local"), Tool.Saved("proof-b", ".scuzz/os/tools/proof-b", "A reading list", "src", "Kimi")]), "proof-b")
+
+oracle smokeTapIndicesSkipTabHeaders(): Bool =
+  for {
+    taps = [Json.Obj([("i", Json.Int(0)), ("label", Json.Str("Counter"))]), Json.Obj([("i", Json.Int(1)), ("label", Json.Str("Stats"))]), Json.Obj([("i", Json.Int(2)), ("label", Json.Str("+1"))]), Json.Obj([("i", Json.Int(3)), ("label", Json.Str("Reset"))])]
+    got = Tool.smokeTapIndices(taps, ["Counter", "Stats"])
+    fallback = Tool.smokeTapIndices(List.take(taps, 2), ["Counter", "Stats"])
+  } yield got == [2, 3] && fallback == [0, 1]
+
+oracle toolPreviewAndCatalogDigest(): Bool =
+  Tool.previewItems(Bytes.fromStr("")) == [] && Tool.catalogDigest([]: List[Tool.Saved]) == "Saved workspace tools: none yet." && Str.contains(Tool.catalogDigest([Tool.Saved("a", "d", "Budget", "s", "Kimi")]), "Budget")
+
+oracle kimiComplexBlocksSelectAndCheck(): Bool =
+  for {
+    tb = Kimi.complexBlocksFor("A tabbed dashboard with two pages")
+    sb = Kimi.complexBlocksFor("Shared notes as json records")
+    hb = Kimi.complexBlocksFor("Fetch weather from an http api")
+    plain = Kimi.complexBlocksFor("A simple counter button")
+    sys = Kimi.chatSystemPrompt("Saved workspace tools: Budget")
+  } yield Str.contains(tb, "View.tabs(") && Str.contains(sb, "Store.getShared") && Str.contains(sb, "Json.stringify") && Str.contains(hb, "Net.httpGet") && Str.contains(hb, "IO.timeout") && plain == "" && Str.contains(sys, "Saved workspace tools: Budget") && Tool.sourceOk(Kimi.tabsExample()) && Tool.sourceOk(Kimi.sharedJsonExample()) && Tool.sourceOk(Kimi.httpExample())
+
+oracle sharedDigestAndKeysSummarize(): Bool =
+  for {
+    raw = "{\"notes.items\":\"[{\\\"title\\\":\\\"Milk\\\"}]\",\"count\":\"3\"}"
+    d = Tool.sharedDigestFromJson(raw)
+    k = Tool.sharedChatDigest(raw)
+    lines = Tool.parseSharedLines(raw)
+  } yield Str.contains(d, "notes.items = [{\"title\":\"Milk\"}]") && Str.contains(d, "count = 3") && Str.contains(k, "notes.items = ") && Str.contains(k, "count = 3") && lines == ["notes.items: [{\"title\":\"Milk\"}]", "count: 3"] && Tool.sharedDigestFromJson("{}") == "" && Tool.sharedDigestFromJson("bad") == "" && Tool.sharedChatDigest("[]") == "" && Tool.parseSharedLines("bad") == []
+
+oracle sharedJobAndPathChoice(): Bool =
+  Tool.toolJobWithShared("BASE", "") == "BASE" && Str.contains(Tool.toolJobWithShared("BASE", "INFO"), "INFO") && Str.contains(Tool.toolJobWithShared("BASE", "INFO"), "BASE") && Tool.sharedStorePathChoice(" /tmp/x.json ", "/def") == "/tmp/x.json" && Tool.sharedStorePathChoice("", "/def") == "/def"
+
+oracle candidatePreviewDecodesValidPng(): Bool =
+  for {
+    png = Bytes.fromStr(Hex.decode("89504e470d0a1a0a0000000d494844520000000200000002080600000072b60d240000001449444154789c63f8cfc0f01f081b1820e0ff7f0032e4057c296d13bb0000000049454e44ae426082"))
+  } yield List.len(Tool.previewItems(png)) == 1 && List.len(Tool.previewItems(Bytes.fromStr("not png"))) == 0
+
+oracle kimiMapAndCsvBlocksCheck(): Bool =
+  Str.contains(Kimi.complexBlocksFor("Show word frequency histogram"), "Map.getOrElse") && Str.contains(Kimi.complexBlocksFor("Import a CSV file and export summary"), "Fs.read") && !Str.contains(Kimi.complexBlocksFor("plain button"), "Map.getOrElse") && Tool.sourceOk(Kimi.mapFreqExample()) && Tool.sourceOk(Kimi.csvFsExample())
+
+oracle kimiOverlayAndImageBlocksCheck(): Bool =
+  Str.contains(Kimi.complexBlocksFor("Add a modal dialog for editing"), "View.overlay(") && Str.contains(Kimi.complexBlocksFor("Load a photo image from url"), "Net.httpGetBytes") && Tool.sourceOk(Kimi.overlayExample()) && Tool.sourceOk(Kimi.imageExample())
+
+oracle kimiReviseDataSafetyRule(): Bool =
+  Str.contains(Kimi.reviseDataRule("add tag to Json Store records"), "Json.getStr(j, \"tag\"") && Str.contains(Kimi.reviseDataRule("add tag to Json Store records"), "Revision data safety") && Kimi.reviseDataRule("change button color") == ""
+
+def launcherOpensPage(t: Timeline): Verdict =
+  Verdict.onHit(t, "outlined:Apps", pair => pair match {
+  case (before, after) => Timeline.signalInt(t, after, "page") == 2 && Timeline.a11yHas(t, after, "text:Applications")
+})
+
+def launcherEmptyMatchesCount(t: Timeline): Verdict =
+  Verdict.every(t, i => Timeline.signalInt(t, i, "page") != 2 || (if (Timeline.signalListLen(t, i, "saved") == 0) Timeline.a11yHas(t, i, "text:No saved apps yet") else !Timeline.a11yHas(t, i, "text:No saved apps yet")))
+
+def launcherSelectReturns(t: Timeline): Verdict =
+  Verdict.onHit(t, "outlined:Select A reading list", pair => pair match {
+  case (before, after) => Timeline.signalInt(t, after, "page") == 0 && Timeline.signalStrHas(t, after, "summary", "A reading list")
+})
+
+def launcherOpenShowsClose(t: Timeline): Verdict =
+  Verdict.onHit(t, "button:Open A habit tracker", pair => pair match {
+  case (before, after) => Timeline.signalInt(t, after, "stage") == 4 && Timeline.signalInt(t, after, "page") == 2 && Timeline.a11yHas(t, after, "outlined:Close A habit tracker") && !Timeline.a11yHas(t, after, "button:Open A habit tracker") && Timeline.signalListLen(t, after, "openWindows") >= 1
+})
+
+def launcherCloseAHabitWindowTracksStage(t: Timeline): Verdict =
+  Verdict.onHit(t, "outlined:Close A habit tracker", pair => pair match {
+  case (before, after) => if (Timeline.signalListLen(t, after, "openWindows") == 0) Timeline.signalInt(t, after, "stage") != 4 && Timeline.signalListLen(t, before, "openWindows") >= 1 else Timeline.signalInt(t, after, "stage") == 4 && Timeline.signalListLen(t, before, "openWindows") >= 2
+})
+
+def launcherCloseAReadingWindowTracksStage(t: Timeline): Verdict =
+  Verdict.onHit(t, "outlined:Close A reading list", pair => pair match {
+  case (before, after) => if (Timeline.signalListLen(t, after, "openWindows") == 0) Timeline.signalInt(t, after, "stage") != 4 && Timeline.signalListLen(t, before, "openWindows") >= 1 else Timeline.signalInt(t, after, "stage") == 4
+})
+
+def openWindowStageInvariant(t: Timeline): Verdict =
+  Verdict.every(t, i => if (Timeline.signalInt(t, i, "stage") == 4) Timeline.signalListLen(t, i, "openWindows") > 0 else Timeline.signalListLen(t, i, "openWindows") == 0)
+
+def launcherSelectWhileOpenKeepsWindows(t: Timeline): Verdict =
+  Verdict.onHit(t, "outlined:Select A habit tracker", pair => pair match {
+  case (before, after) => Timeline.signalInt(t, after, "page") == 0 && Timeline.signalStrHas(t, after, "summary", "A habit tracker") && Timeline.signalListLen(t, after, "openWindows") == Timeline.signalListLen(t, before, "openWindows")
+})
+
+oracle openWindowRegistryHelpers(): Bool =
+  for {
+    empty = []: List[(String, Int)]
+    one = Tool.addOpenDir(empty, "d1", 11)
+    dup = Tool.addOpenDir(one, "d1", 22)
+    two = Tool.addOpenDir(one, "d2", 33)
+    left = Tool.removeOpenDir(two, "d1")
+  } yield !Tool.hasOpenDir(empty, "d1") && Tool.hasOpenDir(one, "d1") && List.len(dup) == 1 && List.len(two) == 2 && Tool.pidForDir(two, "d1") == 11 && Tool.pidForDir(two, "d2") == 33 && Tool.pidForDir(two, "missing") == -1 && List.len(left) == 1 && Tool.hasOpenDir(left, "d2") && !Tool.hasOpenDir(left, "d1") && Tool.launchAlreadyOpenDiag("Notes") == "Already open: Notes"
+
+oracle launcherLabelsAndMeta(): Bool =
+  Tool.savedCountText(0) == "0 saved apps" && Tool.savedCountText(1) == "1 saved app" && Tool.savedCountText(3) == "3 saved apps" && Tool.launcherMeta(Tool.Saved("a", "d", "s", "src", "Kimi")) == "Generated by Kimi"
+
+def launcherCountTextOnTwo(t: Timeline): Verdict =
+  Verdict.every(t, i => Timeline.signalInt(t, i, "page") != 2 || Timeline.signalInt(t, i, "savedCount") != 2 || Timeline.a11yHas(t, i, "text:2 saved apps"))
+
+oracle kimiHttpPostBlockChecks(): Bool =
+  Str.contains(Kimi.complexBlocksFor("Submit a form with http post"), "Net.httpPost") && !Str.contains(Kimi.complexBlocksFor("simple counter"), "Net.httpPost") && Tool.sourceOk(Kimi.postExample()) && Str.contains(Kimi.kitNotesFor("json note"), "Json.stringify so quotes")
+
+oracle bubbleDraftTextCapsAndTrims(): Bool =
+  Main.toolDraftText("  Build a timer  ") == "Build a timer" && Str.len(Main.toolDraftText(Str.repeat("x", 2500))) == 2000
+
+oracle localSharedRulesAndDigest(): Bool =
+  Str.contains(Tool.localSharedRule("shared counter"), "Store.setShared") && Str.contains(Tool.localSharedRule("shared counter"), "Store.appendShared") && Str.contains(Tool.localKitFacts(), "defaults to 64px preferred height") && Str.contains(Tool.localToolRules(false, "shared counter tool"), "Store.getShared") && !Str.contains(Tool.localToolRules(false, "simple counter"), "Store.getShared") && Str.contains(Tool.localSharedDigest("{\"a.b\":\"42\"}"), "a.b = 42") && Tool.localSharedDigest("{}") == "" && Str.len(Tool.localSharedDigest("bad")) == 0
+
+oracle kimiEnumBlockChecks(): Bool =
+  Str.contains(Kimi.complexBlocksFor("Tasks with priority levels"), "enum Priority:") && !Str.contains(Kimi.complexBlocksFor("plain counter"), "enum Priority:") && Tool.sourceOk(Kimi.enumJsonExample())
+
+oracle repairPreservesHeaderColons(): Bool =
+  Repair.report("""record Marker()
+
+trait Score:
+  def score(n: Int): Int
+impl Score for Marker:
+  def score(n: Int): Int = n + 2
+
+def score(m: Marker): Int = m.score(1)
+""") == "[]" && Repair.report("""trait Show[A]:
+  def render(x: A): String
+
+record Pair(x: Int)
+
+impl Show[Int] for Pair:
+  def render(x: Int): String = Str.fromInt(x)
+""") == "[]" && Repair.report("""enum Box[T]:
+  case Empty
+  case Full(v: T)
+
+def get(b: Box[Int]): Int =
+  b match {
+    case Box.Empty => 0
+    case Box.Full(n) => n
+  }
+""") == "[]"
+
+oracle sharedExportHelpersAndListBoundsRule(): Bool =
+  Tool.sharedExportPath("/ws") == "/ws/shared-store-export.json" && Str.contains(Tool.sharedExportText("/a/b.json", true), "/a/b.json") && !Str.contains(Tool.sharedExportText("/a/b.json", false), "/a/b.json") && Str.contains(Tool.sharedExportText("/x", false), "failed") && Str.contains(Kimi.listKitFacts(), "PANICS") && Str.contains(Kimi.listKitFacts(), "List.getOrElse")
+
+oracle sharedImportHelpers(): Bool =
+  List.len(Tool.sharedImportPairs("{\"a\":\"x\",\"n\":3}")) == 2 && List.len(Tool.sharedImportPairs("[1,2]")) == 0 && List.len(Tool.sharedImportPairs("{\"\":\"empty\"}")) == 0 && Tool.sharedImportText("/ws/shared-store-export.json", 2, true) == "Imported 2 shared keys from /ws/shared-store-export.json" && Tool.sharedImportText("/ws/x.json", 0, false) == "Shared data import failed from /ws/x.json" && Tool.sharedImportMissingText("/ws/x.json") == "No shared export file to import at /ws/x.json"
+
+oracle storeListSharedPromptFact(): Bool =
+  Str.contains(Kimi.sharedJsonBlock(), "Store.listShared()") && Str.contains(Kimi.sharedJsonBlock(), "sorted by key") && Str.contains(Kimi.sharedJsonBlock(), "Store.appendShared(key, taskItemText(t))") && Str.contains(Kimi.kitNotesCore(), "defaults to 64px preferred height")
+
+oracle chipBlockCheckedAndSelected(): Bool =
+  Tool.sourceOk(Kimi.chipExample()) && Str.contains(Kimi.chipBlock(), "valueInt") && Str.contains(Kimi.complexBlocksFor("Add category choice chips and radio"), "View.choiceChip(") && Str.contains(Kimi.complexBlocksFor("Make details collapsible"), "View.expansionTile(") && !Str.contains(Kimi.complexBlocksFor("plain counter"), "View.choiceChip(") && Str.contains(Kimi.kitNotesCore(), "View.onSubmit(")
+
+oracle jsonFieldPreservingBlockChecked(): Bool =
+  Repair.report(Kimi.jsonUpdateExample()) == "[]" && Str.contains(Kimi.jsonUpdateBlock(), "Json.set(obj, field, jsonVal)") && Str.contains(Kimi.complexBlocksFor("shared record"), "Json.set(obj, field, jsonVal)")
+
+oracle privateToolDigestSkipsSecrets(): Bool =
+  Tool.privateStoreKeyOk("note") && !Tool.privateStoreKeyOk("api_token") && !Tool.privateStoreKeyOk("UserPassword") && !Tool.privateStoreKeyOk("secret.code") && Str.contains(Tool.savedPrivateLine("Notes", "{\"a\":\"1\",\"token\":\"hide-me\",\"b\":\"two\"}"), "a = 1") && Str.contains(Tool.savedPrivateLine("Notes", "{\"a\":\"1\",\"token\":\"hide-me\",\"b\":\"two\"}"), "b = two") && !Str.contains(Tool.savedPrivateLine("Notes", "{\"a\":\"1\",\"token\":\"hide-me\"}"), "hide-me") && Tool.savedPrivateLine("Empty", "{}") == "" && Tool.joinPrivateDigestLines([]: List[String]) == "" && Str.contains(Tool.joinPrivateDigestLines(["A: x = 1", "B: y = 2"]), "B: y = 2") && Str.contains(Kimi.chatSystemPrompt("x"), "private tool Store")
+
+oracle previewCachePathsStableBySource(): Bool =
+  Str.endsWith(Tool.previewCachePath("abc"), ".png") && Tool.previewCachePath("abc") == Tool.previewCachePath("abc") && Tool.previewCachePath("abc") != Tool.previewCachePath("abd")
+
+def sharedResetModalOpens(t: Timeline): Verdict =
+  Verdict.onHit(t, "outlined:Reset shared data", pair => pair match {
+  case (before, after) => Timeline.signalInt(t, before, "sharedConfirm") == 0 && Timeline.signalInt(t, after, "sharedConfirm") == 1 && Timeline.a11yHas(t, after, "danger:Confirm shared reset")
+})
+
+def sharedResetCancelClosesModal(t: Timeline): Verdict =
+  Verdict.onHit(t, "outlined:Keep shared data", pair => pair match {
+  case (before, after) => Timeline.signalInt(t, before, "sharedConfirm") == 1 && Timeline.signalInt(t, after, "sharedConfirm") == 0 && !Timeline.a11yHas(t, after, "danger:Confirm shared reset")
+})
+
+def sharedResetConfirmClosesAndClears(t: Timeline): Verdict =
+  Verdict.onHit(t, "danger:Confirm shared reset", pair => pair match {
+  case (before, after) => Timeline.signalInt(t, before, "sharedConfirm") == 1 && Timeline.signalInt(t, after, "sharedConfirm") == 0 && !Timeline.a11yHas(t, after, "danger:Confirm shared reset")
+})
+
+def sharedRestoreModalOpens(t: Timeline): Verdict =
+  Verdict.onHit(t, "outlined:Restore shared backup", pair => pair match {
+  case (before, after) => Timeline.signalInt(t, before, "sharedRestoreConfirm") == 0 && Timeline.signalInt(t, after, "sharedRestoreConfirm") == 1 && Timeline.a11yHas(t, after, "danger:Confirm shared restore")
+})
+
+def sharedRestoreCancelClosesModal(t: Timeline): Verdict =
+  Verdict.onHit(t, "outlined:Keep current shared data", pair => pair match {
+  case (before, after) => Timeline.signalInt(t, before, "sharedRestoreConfirm") == 1 && Timeline.signalInt(t, after, "sharedRestoreConfirm") == 0 && !Timeline.a11yHas(t, after, "danger:Confirm shared restore")
+})
+
+def sharedRestoreConfirmClosesModal(t: Timeline): Verdict =
+  Verdict.onHit(t, "danger:Confirm shared restore", pair => pair match {
+  case (before, after) => Timeline.signalInt(t, before, "sharedRestoreConfirm") == 1 && Timeline.signalInt(t, after, "sharedRestoreConfirm") == 0 && !Timeline.a11yHas(t, after, "danger:Confirm shared restore")
+})
+
+oracle localSuiteGateRequiresAllThree(): Bool =
+  Tool.localSuiteOk(["local-suite a pass ms=1", "local-suite b pass ms=2", "local-suite c pass ms=3"]) && !Tool.localSuiteOk(["local-suite a pass ms=1", "local-suite b pass ms=2", "local-suite c fail ms=3"]) && !Tool.localSuiteOk(["local-suite a pass ms=1", "local-suite b pass ms=2", "local-suite c pass ms=3", "local-suite d pass ms=4"]) && !Tool.localSuiteOk([])
+
+oracle kimiArchiveTagAndStemHelpers(): Bool =
+  Tool.kimiArchiveTag("job a") == Tool.kimiArchiveTag("job a") && Tool.kimiArchiveTag("job a") != Tool.kimiArchiveTag("job b") && Str.len(Tool.kimiArchiveTag("job a")) == 8 && Str.endsWith(Tool.kimiArchiveStem("gate", Tool.kimiArchiveTag("job a"), 1), Str.concat("-", Str.fromInt(1))) && Str.contains(Tool.kimiArchiveStem("gate", Tool.kimiArchiveTag("job a"), 2), "kimi-gate-")
+
+oracle sharedBackupAndRestoreHelpers(): Bool =
+  Tool.sharedBackupWorthSaving("{\"a\":\"1\"}") && !Tool.sharedBackupWorthSaving("{}") && !Tool.sharedBackupWorthSaving("not json") && !Tool.sharedBackupWorthSaving("") && Tool.sharedRestoreDiag(1) == "Restored shared data from backup." && Tool.sharedRestoreDiag(2) == "No shared backup file to restore." && Tool.sharedRestoreDiag(3) == "Restored shared data in simulation." && Tool.sharedRestoreDiag(0) == "Shared restore failed."
+
+oracle appQueryMatchFilterHelper(): Bool =
+  Main.appQueryMatch("Budget", "") && Main.appQueryMatch("Budget", "  bud ") && Main.appQueryMatch("Budget", "ET") && !Main.appQueryMatch("Budget", "home")
+
+oracle bubbleBuildDraftRespectsBusyStage(): Bool =
+  Main.bubbleBuildDraft("keep draft", "new proposal", 1) == "keep draft" && Main.bubbleBuildDraft("old", "  new proposal  ", 0) == "new proposal" && Main.bubbleBuildDraft("keep draft", "new proposal", 3) == "new proposal" && Str.len(Main.bubbleBuildDraft("", Str.repeat("a", 2500), 2)) == 2000
+
+def sharedKeyBlankSaveKeepsState(t: Timeline): Verdict =
+  Verdict.onHit(t, "outlined:Save shared key", pair => pair match {
+  case (before, after) => if (Timeline.signalStrHas(t, before, "sharedEditKey", "")) Timeline.signalInt(t, after, "stage") == Timeline.signalInt(t, before, "stage") && Timeline.signalStrHas(t, after, "diagnostic", Tool.sharedSaveDiag("", false)) else Timeline.signalInt(t, after, "stage") == Timeline.signalInt(t, before, "stage")
+})
+
+def sharedKeyBlankLoadKeepsState(t: Timeline): Verdict =
+  Verdict.onHit(t, "outlined:Load shared key", pair => pair match {
+  case (before, after) => if (Timeline.signalStrHas(t, before, "sharedEditKey", "")) Timeline.signalInt(t, after, "stage") == Timeline.signalInt(t, before, "stage") && Timeline.signalStrHas(t, after, "diagnostic", Tool.sharedLoadDiag("", false)) else Timeline.signalInt(t, after, "stage") == Timeline.signalInt(t, before, "stage")
+})
+
+oracle sharedKeyEditHelpers(): Bool =
+  for {
+    blankHit = Tool.sharedLookupValues("{\"a.b\":\"\", \"c\": 5}", "a.b")
+    numHit = Tool.sharedLookupValues("{\"a.b\":\"\", \"c\": 5}", "c")
+    miss = Tool.sharedLookupValues("{\"a.b\":\"\"}", "missing")
+  } yield Tool.sharedEditKeyOk("team.size") && !Tool.sharedEditKeyOk("   ") && Tool.sharedSaveDiag(" team.size ", true) == "Saved shared key team.size." && Tool.sharedSaveDiag("  ", false) == "Enter a shared key name before saving." && Tool.sharedSaveDiag("a.b", false) == "Shared key save failed." && Tool.sharedLoadDiag("a.b", true) == "Loaded shared key a.b." && Tool.sharedLoadDiag("a.b", false) == "Shared key not found: a.b" && Tool.sharedLoadDiag("", false) == "Enter a shared key name to load." && List.len(blankHit) == 1 && List.getOrElse(blankHit, 0, "x") == "" && List.len(numHit) == 1 && List.getOrElse(numHit, 0, "x") == "5" && List.isEmpty(miss)
+
+oracle toolCliPathChoiceAvoidsPathFallbackInCheckout(): Bool =
+  Tool.cliPathChoice(" /opt/cli ", "/x/bin/scuzz", "/x/checkout/cli") == "/opt/cli" && Tool.cliPathChoice("", "/x/bin/scuzz", "/x/checkout/cli") == "/x/bin/scuzz" && Tool.cliPathChoice("", "", "/x/checkout/cli") == "/x/checkout/cli" && Tool.cliPathChoice("  ", "", "") == "scuzz"
+
+oracle jsonBoolGetterTypes(): Bool =
+  Json.parse("{\"active\":true,\"off\":false,\"n\":3}") match {
+    case Result.Ok(j) => Json.getBool(j, "active", false) && !Json.getBool(j, "off", true) && Json.getInt(j, "active", 7) == 7 && Json.getInt(j, "n", 0) == 3
+    case Result.Err(_) => false
+  }
+
+oracle cx5SeedAndTagHelpers(): Bool =
+  for {
+    menu = Tool.sharedDigestFromJson(Complex.cx5MenuSeed(2.5))
+  } yield Str.contains(menu, "cafe.menu") && Str.contains(menu, "Espresso") && Str.contains(menu, "price") && Str.contains(Complex.cx5MenuSeed(3.25), "7.00") == false && Complex.cx5FlowCountsOk(Complex.cx5WipSeed(), 1, 2, 0) && !Complex.cx5FlowCountsOk(Complex.cx5WipSeed(), 2, 1, 0) && !Complex.cx5FlowCountsOk("not json", 1, 2, 0) && !Complex.cx5FlowCountsOk("{}", 0, 0, 0)
+
+oracle sharedOverCapNotesAndCardFooter(): Bool =
+  Str.contains(Tool.sharedDigestFromJson("{\"k01\":\"v1\",\"k02\":\"v2\",\"k03\":\"v3\",\"k04\":\"v4\",\"k05\":\"v5\",\"k06\":\"v6\",\"k07\":\"v7\",\"k08\":\"v8\",\"k09\":\"v9\",\"k10\":\"v10\",\"k11\":\"v11\",\"k12\":\"v12\",\"k13\":\"v13\",\"k14\":\"v14\",\"k15\":\"v15\",\"k16\":\"v16\",\"k17\":\"v17\",\"k18\":\"v18\",\"k19\":\"v19\",\"k20\":\"v20\",\"k21\":\"v21\",\"k22\":\"v22\",\"k23\":\"v23\",\"k24\":\"v24\",\"k25\":\"v25\"}"), "showing first 12 of 25 shared keys") && Str.contains(Tool.sharedChatDigest("{\"k01\":\"v1\",\"k02\":\"v2\",\"k03\":\"v3\",\"k04\":\"v4\",\"k05\":\"v5\",\"k06\":\"v6\",\"k07\":\"v7\",\"k08\":\"v8\",\"k09\":\"v9\",\"k10\":\"v10\",\"k11\":\"v11\",\"k12\":\"v12\",\"k13\":\"v13\",\"k14\":\"v14\",\"k15\":\"v15\",\"k16\":\"v16\",\"k17\":\"v17\",\"k18\":\"v18\",\"k19\":\"v19\",\"k20\":\"v20\",\"k21\":\"v21\",\"k22\":\"v22\",\"k23\":\"v23\",\"k24\":\"v24\",\"k25\":\"v25\"}"), "showing first 8 of 25 shared keys") && Str.contains(Tool.localSharedDigest("{\"k01\":\"v1\",\"k02\":\"v2\",\"k03\":\"v3\",\"k04\":\"v4\",\"k05\":\"v5\",\"k06\":\"v6\",\"k07\":\"v7\",\"k08\":\"v8\",\"k09\":\"v9\",\"k10\":\"v10\",\"k11\":\"v11\",\"k12\":\"v12\",\"k13\":\"v13\",\"k14\":\"v14\",\"k15\":\"v15\",\"k16\":\"v16\",\"k17\":\"v17\",\"k18\":\"v18\",\"k19\":\"v19\",\"k20\":\"v20\",\"k21\":\"v21\",\"k22\":\"v22\",\"k23\":\"v23\",\"k24\":\"v24\",\"k25\":\"v25\"}"), "showing first 6 of 25 shared keys") && List.len(Tool.sharedCardLines("{\"k01\":\"v1\",\"k02\":\"v2\",\"k03\":\"v3\",\"k04\":\"v4\",\"k05\":\"v5\",\"k06\":\"v6\",\"k07\":\"v7\",\"k08\":\"v8\",\"k09\":\"v9\",\"k10\":\"v10\",\"k11\":\"v11\",\"k12\":\"v12\",\"k13\":\"v13\",\"k14\":\"v14\",\"k15\":\"v15\",\"k16\":\"v16\",\"k17\":\"v17\",\"k18\":\"v18\",\"k19\":\"v19\",\"k20\":\"v20\",\"k21\":\"v21\",\"k22\":\"v22\",\"k23\":\"v23\",\"k24\":\"v24\",\"k25\":\"v25\"}")) == 21 && Str.contains(List.getOrElse(Tool.sharedCardLines("{\"k01\":\"v1\",\"k02\":\"v2\",\"k03\":\"v3\",\"k04\":\"v4\",\"k05\":\"v5\",\"k06\":\"v6\",\"k07\":\"v7\",\"k08\":\"v8\",\"k09\":\"v9\",\"k10\":\"v10\",\"k11\":\"v11\",\"k12\":\"v12\",\"k13\":\"v13\",\"k14\":\"v14\",\"k15\":\"v15\",\"k16\":\"v16\",\"k17\":\"v17\",\"k18\":\"v18\",\"k19\":\"v19\",\"k20\":\"v20\",\"k21\":\"v21\",\"k22\":\"v22\",\"k23\":\"v23\",\"k24\":\"v24\",\"k25\":\"v25\"}"), 20, ""), "5 more shared keys") && Tool.sharedCardLines("{}") == [] && !Str.contains(Tool.sharedDigestFromJson("{\"a\":\"1\"}"), "showing first 12")
+
+oracle repairCloseInsertFixesKimiParenMiss(): Bool =
+  Str.contains("def calcMiles(raw: String): String =\n  Float.parse(Str.trim(raw)) match {\n    case Result.Ok(km) => s\"${Float.format(km * 0.621371, 2)} miles\"\n    case Result.Err(_) => \"Enter a number\"\n  }\n\ndef runConvert(draft: Signal[String], result: Signal[String]): IO[Unit] =\n  for {\n    raw = Str.trim(Signal.get(draft))\n    _ <- Store.set(\"km-input\", raw)\n  } yield Signal.set(result, calcMiles(raw))\n\ndef converterView(draft: Signal[String], result: Signal[String]): View =\n  View.padding(24, View.gap(12, View.column([\n    View.heading(2, View.text(\"Km to Miles\")),\n    View.card(View.padding(12, View.gap(8, View.column([\n      View.textField(draft, \"Kilometers\"),\n      View.button(\"Convert\", _ => runConvert(draft, result)),\n      View.bindText(result)\n    ])))\n  ])))\n\n@main def main: IO[Unit] =\n  for {\n    saved <- Store.get(\"km-input\")\n    draft = Signal.make(saved)\n    result = Signal.make(if (saved == \"\") \"\" else calcMiles(saved))\n    _ <- Ui.run(_ => converterView(draft, result))\n  } yield ()\n", "calcMiles") && Tool.sourceOk(Repair.finish("def calcMiles(raw: String): String =\n  Float.parse(Str.trim(raw)) match {\n    case Result.Ok(km) => s\"${Float.format(km * 0.621371, 2)} miles\"\n    case Result.Err(_) => \"Enter a number\"\n  }\n\ndef runConvert(draft: Signal[String], result: Signal[String]): IO[Unit] =\n  for {\n    raw = Str.trim(Signal.get(draft))\n    _ <- Store.set(\"km-input\", raw)\n  } yield Signal.set(result, calcMiles(raw))\n\ndef converterView(draft: Signal[String], result: Signal[String]): View =\n  View.padding(24, View.gap(12, View.column([\n    View.heading(2, View.text(\"Km to Miles\")),\n    View.card(View.padding(12, View.gap(8, View.column([\n      View.textField(draft, \"Kilometers\"),\n      View.button(\"Convert\", _ => runConvert(draft, result)),\n      View.bindText(result)\n    ])))\n  ])))\n\n@main def main: IO[Unit] =\n  for {\n    saved <- Store.get(\"km-input\")\n    draft = Signal.make(saved)\n    result = Signal.make(if (saved == \"\") \"\" else calcMiles(saved))\n    _ <- Ui.run(_ => converterView(draft, result))\n  } yield ()\n"))
+
+oracle cx4SeedAndListLenHelpers(): Bool =
+  Complex.cx4ListLenInStore(Complex.cx4SharedSeed()) == 1 && Complex.cx4ListLenInStore("{}") == 0 - 1
 

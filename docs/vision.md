@@ -17,9 +17,10 @@ Agents write the language.
 The OS generates tools and experiences in Scuzz for a human user.
 The user and the OS create each tool together.
 The first OS interface is a chat window.
+The OS also has an Apps launcher page for launching and selecting saved tools without using chat. It tracks open windows per tool directory, prevents duplicate windows for the same directory, and closes one or all windows on request.
 The interface can change.
 A local model is the default generator.
-Chat Settings can select Kimi with a session API key.
+Chat Settings can select Kimi for chat and tool generation with a session API key.
 An empty Settings key uses `KIMI_API_KEY` from the process environment.
 Install the OS on a machine that can run that model.
 A detected host command can run headlessly only when its provider's terms permit that use.
@@ -31,7 +32,7 @@ CI checks that package, runs it on Headless, proves tool restore, and replays it
 Chat and tools share one workspace.
 The pinned local model is the default provider.
 The session does not download model weights by itself.
-The chat session creates single-file UI tools with the pinned local model.
+The chat session creates single-file UI tools with the pinned local model or with selected Kimi.
 Scuzz checks and runs each candidate on Headless before Open becomes available.
 The user can open, accept, reject, or revise a tool.
 A live session restores every accepted tool and its Store data.
@@ -123,9 +124,14 @@ Chat and tools share one workspace.
 The pinned local model is the default provider.
 The session does not download model weights by itself.
 The chat session creates checked single-file UI tools.
-A finite Headless run gates Open.
-The user can open, accept, reject, or revise a tool.
-A live session restores every accepted tool and its Store data.
+Scuzz formats and checks each candidate and runs a state-checked Headless smoke gate before Open.
+The user can open, accept, reject, revise, delete, or reset data for a tool, and undo the latest accepted revision.
+A passing candidate shows its Headless snapshot image inside the Tools pane.
+Tools can share workspace data across processes through `Store.getShared`, `Store.setShared`, and `Store.deleteShared` while private `Store` keys stay per-tool.
+The Tools pane Shared workspace data card lets the user load and save one shared key by name without an external script. The OS backs up non-empty shared data before card save, import, or reset writes, and a confirmed Restore shared backup action replaces the whole shared object from that backup.
+Kimi can generate multi-tab, JSON-record, shared-Store, and button-triggered HTTP GET tools from keyword-selected verified references.
+Multi-app shared workspace flows are proven: independent generated tools write distinct shared JSON keys and a later tool discovers both from shared context to render combined summaries, and several tool windows can run side by side under one OS session.
+A live session restores every accepted tool and its Store data, recent chat turns, and selected provider.
 Host-command detection stays later.
 The peer network stays later.
 The first generation session is a local chat on a machine that can run a local model.
@@ -135,7 +141,7 @@ A local model generates it.
 Hold host-command detection.
 Keep the local model as the default.
 Do not add an unencrypted sync path, a hosted relay, a provider SDK, or a Scuzz-operated remote model service for this arc.
-The direct Kimi chat provider uses the Settings key or `KIMI_API_KEY`.
+The direct Kimi provider uses the Settings key or `KIMI_API_KEY` for chat and tool generation.
 
 ## Execution boundary
 

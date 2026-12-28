@@ -557,6 +557,13 @@ SzView *sz_lang_view_background(int64_t argb, SzView *child) {
   return view;
 }
 
+SzView *sz_lang_view_border(int64_t n, int64_t argb, SzView *child) {
+  SzView *view = sz_view_border((int)n, (uint32_t)argb, child);
+  sz_view_set_graph_n(view, "View.border", 0, 3, sz_view_graph_i64(n),
+                      sz_view_graph_i64(argb), sz_view_graph_view(child));
+  return view;
+}
+
 SzView *sz_lang_view_aspect_ratio(int64_t rw, int64_t rh, SzView *child) {
   SzView *view = sz_view_aspect_ratio((int)rw, (int)rh, child);
   sz_view_set_graph_n(view, "View.aspectRatio", 0, 3, sz_view_graph_i64(rw),

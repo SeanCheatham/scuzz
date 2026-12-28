@@ -1,0 +1,2 @@
+[fuzz]
+events = ["tap iconleading:Create tool"]

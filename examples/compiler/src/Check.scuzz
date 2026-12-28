@@ -412,7 +412,10 @@ def offerElemTy(handle: Ty): Ty =
   if (Type.appName(handle) == "Queue" || Type.appName(handle) == "Deferred") Type.elem(handle) else Type.tParam("A")
 
 def argMismatch(callee: String, w: String, got: String, span: (String, Int)): Out =
-  bad(argMismatchMsg(argMismatchWant(callee, w), got), span)
+  bad(argMismatchHint(callee, w, got, argMismatchMsg(argMismatchWant(callee, w), got)), span)
+
+def argMismatchHint(callee: String, w: String, got: String, base: String): String =
+  if (callee == "List.append" && isListTy(got)) Str.concat(base, " (List.append(xs, x) takes ONE element x as second arg, not a list: use List.concat(xs, ys) to join two lists or List.cons(x, xs) to prepend one element)") else if (Str.startsWith(got, "Option[") && !Str.startsWith(w, "Option[")) Str.concat(base, " (got an Option value: match on Option.Some(v) and Option.None, or use List.getOrElse(xs, i, fallback) for safe index reads)") else if (Str.startsWith(w, "Signal[") && !Str.startsWith(got, "Signal[")) Str.concat(base, " (pass the Signal itself or wrap the plain value in Signal.make(...); do not pass Signal.get(...) here)") else if (Str.startsWith(got, "Signal[") && !Str.startsWith(w, "Signal[") && Str.len(w) > 1) Str.concat(base, " (got a Signal: read its value with Signal.get(...) or pass the Signal to a Signal parameter)") else if (Str.startsWith(w, "IO[") && got == "Unit") Str.concat(base, " (wrap the pure Unit value in IO.pure(()))") else if (Str.startsWith(got, "IO[")) Str.concat(base, " (got an IO value: bind it with name <- expr in a for block to run it and read its payload)") else base
 
 def argMismatchWant(callee: String, w: String): String =
   if (callee == "IO.println") "expected String, got " else Str.concat(callee, Str.concat(" arg type mismatch: expected ", Str.concat(w, ", got ")))
@@ -518,7 +521,7 @@ def jsonDecodeBad(args: List[Expr], span: (String, Int)): Out =
 def jsonDecodeMsg(arg: Expr, span: (String, Int)): Out =
   arg match {
     case Expr.EStr(msg, _) => bad(msg, span)
-    case _ => bad("Json.decode needs a record result", span)
+    case _ => bad("Json.decode needs a record result (write Json.decode in a function returning Result[String, Record], for example def decodeItem(j: Json): Result[String, Item] = Json.decode(j))", span)
   }
 
 def resolveKit(f: String, args: List[Expr], env: List[(String, Ty)], funs: Ftab, ens: List[En], span: (String, Int)): Out =
@@ -1061,13 +1064,13 @@ def inferBinJoin(op: String, lo: Out, ro: Out, span: (String, Int), ens: List[En
   inferBin4(op, lo, ro, span, ens, andBinds(lo, ro))
 
 def inferBin4(op: String, lo: Out, ro: Out, span: (String, Int), ens: List[En], base: Out): Out =
-  if (hasErr(base)) base else if (isArith(op)) inferArith(lo, ro, span, ens, base) else if (isEq(op)) inferEq(lo, ro, span, ens, base) else if (isOrd(op)) inferOrd(lo, ro, span, ens, base) else if (isLogic(op)) inferLogic(lo, ro, span, ens, base) else if (isBit(op)) inferBit(tyStr(lo), tyStr(ro), span, base) else if (op == "::") ret(base, Str.concat("List[", Str.concat(tyStr(lo), "]"))) else ret(base, tyStr(lo))
+  if (hasErr(base)) base else if (isArith(op)) inferArith(op, lo, ro, span, ens, base) else if (isEq(op)) inferEq(lo, ro, span, ens, base) else if (isOrd(op)) inferOrd(lo, ro, span, ens, base) else if (isLogic(op)) inferLogic(lo, ro, span, ens, base) else if (isBit(op)) inferBit(tyStr(lo), tyStr(ro), span, base) else if (op == "::") ret(base, Str.concat("List[", Str.concat(tyStr(lo), "]"))) else ret(base, tyStr(lo))
 
 def numConcrete(lo: Out, ro: Out): Ty =
   if (Type.isFloat(lo.ty) || Type.isFloat(ro.ty)) Type.tFloat() else Type.tInt()
 
-def inferArith(lo: Out, ro: Out, span: (String, Int), ens: List[En], base: Out): Out =
-  if (numTy(tyStr(lo), ens) && numTy(tyStr(ro), ens)) ret(bindOrigin(bindOrigin(base, lo.origin, lo.ty, numConcrete(lo, ro), ens, span), ro.origin, ro.ty, numConcrete(lo, ro), ens, span), Type.show(numConcrete(lo, ro))) else bad(Str.concat("arithmetic needs Int or Float, got ", Str.concat(tyStr(lo), Str.concat(" and ", tyStr(ro)))), span)
+def inferArith(op: String, lo: Out, ro: Out, span: (String, Int), ens: List[En], base: Out): Out =
+  if (numTy(tyStr(lo), ens) && numTy(tyStr(ro), ens)) ret(bindOrigin(bindOrigin(base, lo.origin, lo.ty, numConcrete(lo, ro), ens, span), ro.origin, ro.ty, numConcrete(lo, ro), ens, span), Type.show(numConcrete(lo, ro))) else if (op == "+" && tyStr(lo) == "String" && tyStr(ro) == "String") bad("strings do not support +; use Str.concat(a, b) or string interpolation", span) else bad(Str.concat("arithmetic needs Int or Float, got ", Str.concat(tyStr(lo), Str.concat(" and ", tyStr(ro)))), span)
 
 def numTy(t: String, ens: List[En]): Bool =
   t == "Int" || t == "Float" || isLooseEn(t, ens)
@@ -1915,7 +1918,7 @@ def bindingNamesErr(bindings: List[(String, Ty)]): String =
   if (List.isEmpty(bindings)) "" else if (List.exists(List.tail(bindings), binding => binding._1 == List.at(bindings, 0)._1)) Str.concat("binding pattern repeats name ", List.at(bindings, 0)._1) else bindingNamesErr(List.tail(bindings))
 
 def inferForBind2(checkErased: Bool, allBinds: List[Bind], d: Bool, name: String, v: Expr, vo: Out, rest: List[Bind], body: Expr, env: List[(String, Ty)], funs: Ftab, ens: List[En], errTy: String, span: (String, Int)): Out =
-  if (hasErr(vo)) vo else if (d && !isIo(tyStr(vo))) bad(Str.concat("<- needs IO, got ", tyStr(vo)), span) else inferForBindOwner(ownerPatErr(name, if (d) ioPayload(tyStr(vo)) else tyStr(vo), ens), checkErased, allBinds, d, name, v, vo, rest, body, env, funs, ens, errTy, span)
+  if (hasErr(vo)) vo else if (d && !isIo(tyStr(vo))) bad(Str.concat("<- needs IO, got ", Str.concat(tyStr(vo), " (bind pure values with name = expr instead of <-)")), span) else inferForBindOwner(ownerPatErr(name, if (d) ioPayload(tyStr(vo)) else tyStr(vo), ens), checkErased, allBinds, d, name, v, vo, rest, body, env, funs, ens, errTy, span)
 
 def inferForBindOwner(err: String, checkErased: Bool, allBinds: List[Bind], d: Bool, name: String, v: Expr, vo: Out, rest: List[Bind], body: Expr, env: List[(String, Ty)], funs: Ftab, ens: List[En], errTy: String, span: (String, Int)): Out =
   if (err != "") bad(err, span) else inferForBindResult(resultBindErr(name, if (d) ioPayload(tyStr(vo)) else tyStr(vo), !isVerifyContext(env, funs), rest, body, ens), checkErased, allBinds, d, name, v, vo, rest, body, env, funs, ens, errTy, span)
@@ -2266,7 +2269,7 @@ def isProcessOrNetCall(f: String): Bool =
   f == "Sys.args" || f == "Sys.getenv" || f == "Sys.read" || f == "Sys.readLine" || f == "Sys.childRead" || f == "Sys.exec" || Str.startsWith(f, "Net.http") || f == "Net.tcpRead" || f == "Net.udpRecv"
 
 def isExternalInputCall(f: String): Bool =
-  f == "Fs.read" || f == "Fs.readBytes" || f == "Store.get" || isProcessOrNetCall(f)
+  f == "Fs.read" || f == "Fs.readBytes" || f == "Store.get" || f == "Store.getShared" || f == "Store.listShared" || isProcessOrNetCall(f)
 
 def isProcessOrNetExpr(e: Expr): Bool =
   e match {
@@ -3174,7 +3177,7 @@ def inferFieldVar(en: String, name: String, env: List[(String, Ty)], funs: Ftab,
   inferFieldHit(ftabGetMod(funs.tab, en, name), en, name, env, funs, ens, span)
 
 def inferFieldHit(hit: List[Fun], en: String, name: String, env: List[(String, Ty)], funs: Ftab, ens: List[En], span: (String, Int)): Out =
-  if (List.isEmpty(hit)) fieldOf(inferVar(en, env, funs, ens, span), name, ens, span) else okTy(funTyOf(List.at(hit, 0)))
+  if (List.isEmpty(hit)) fieldOf(inferVar(en, env, funs, ens, span), name, ens, span) else inferFunValue(List.at(hit, 0), Str.concat(en, Str.concat(".", name)), span)
 
 def fieldOf(o: Out, name: String, ens: List[En], span: (String, Int)): Out =
   if (hasErr(o)) o else fieldOf2(tyStr(o), name, ens, span)
@@ -3442,7 +3445,7 @@ def ownerTuplePatErr(pat: String, ty: String, ens: List[En]): String =
   if (pat == "()") if (ty == "Unit") "" else "unit pattern needs Unit" else ownerTuplePartsErr(Str.slice(pat, 1, Str.len(pat) - 1), ty, ens)
 
 def ownerTuplePartsErr(pat: String, ty: String, ens: List[En]): String =
-  if (!hasComma(pat)) ownerPatErr(pat, ty, ens) else if (!Type.isTupStr(ty)) "tuple pattern needs a tuple" else if (List.len(splitComma(pat)) != List.len(Type.tupPartsStr(ty))) Str.concat("tuple pattern arity does not match ", ty) else ownerTupleErr(splitComma(pat), Type.tupPartsStr(ty), ens)
+  if (!hasComma(pat)) ownerPatErr(pat, ty, ens) else if (!Type.isTupStr(ty)) "tuple pattern needs a tuple: (a, b) => matches one tuple argument like List.foldLeft (acc, item), while List.map and List.filter pass one item (use x => expr)" else if (List.len(splitComma(pat)) != List.len(Type.tupPartsStr(ty))) Str.concat("tuple pattern arity does not match ", ty) else ownerTupleErr(splitComma(pat), Type.tupPartsStr(ty), ens)
 
 def ownerTupleErr(pats: List[String], tys: List[String], ens: List[En]): String =
   if (List.isEmpty(pats)) "" else ownerTupleNext(ownerPatErr(List.at(pats, 0), if (List.isEmpty(tys)) "A" else List.at(tys, 0), ens), List.tail(pats), if (List.isEmpty(tys)) tys else List.tail(tys), ens)
@@ -4024,10 +4027,21 @@ def inferVar2(s: String, t: Ty, env: List[(String, Ty)], funs: Ftab, ens: List[E
   if (s == "") bad("unexpected token", span) else if (Type.show(t) == "") inferVarFun(s, findFunPrefer(funs, s, env), env, funs, ens, span) else varOut(t, s, ens)
 
 def inferVarFun(s: String, hit: List[Fun], env: List[(String, Ty)], funs: Ftab, ens: List[En], span: (String, Int)): Out =
-  if (List.isEmpty(hit)) inferVarCase(s, env, funs, ens, span) else okTy(funTyOf(List.at(hit, 0)))
+  if (List.isEmpty(hit)) inferVarCase(s, env, funs, ens, span) else inferFunValue(List.at(hit, 0), s, span)
+
+def inferFunValue(f: Fun, label: String, span: (String, Int)): Out =
+  f match {
+    case Fun(_, _, _, _, ps, _, _, _, _) => if (List.isEmpty(ps)) bad(zeroArgCallMessage(label), span) else okTy(funTyOf(f))
+  }
+
+def zeroArgCallMessage(label: String): String =
+  Str.concat("zero-argument function needs parentheses; call ", Str.concat(label, "()"))
+
+def unboundVarMsg(s: String): String =
+  if (s == "let") "unbound variable let: Scuzz has no let keyword; bind pure values with name = expr" else Str.concat("unbound variable ", s)
 
 def inferVarCase(s: String, env: List[(String, Ty)], funs: Ftab, ens: List[En], span: (String, Int)): Out =
-  if (enOfCase(ens, s) == "") bad(Str.concat("unbound variable ", s), span) else inferBareCtor(enOfCase(ens, s), s, env, funs, ens, span)
+  if (enOfCase(ens, s) == "") bad(unboundVarMsg(s), span) else inferBareCtor(enOfCase(ens, s), s, env, funs, ens, span)
 
 def funTyOf(d: Fun): Ty =
   d match {
@@ -4408,8 +4422,13 @@ def checkEnCasesAfter(o: Out, rest: List[EnCase], ens: List[En], ts: List[String
 def checkDefWrap(name: String, ret: String, body: Expr, o: Out, span: (String, Int), ens: List[En], ts: List[String]): Out =
   if (hasErr(o)) bad(Str.concat("in ", Str.concat(name, Str.concat(": ", o.err))), o.span) else checkDefGot(name, ret, body, o, span, ens, ts)
 
+def bodyMismatchMsg(name: String, gotTy: String, ret: String): String =
+  for {
+    base = Str.concat("def ", Str.concat(name, Str.concat(" body ", Str.concat(gotTy, Str.concat(" does not match declared ", ret)))))
+  } yield if (gotTy == "Unit" && ret == "IO[Unit]") Str.concat(base, " (wrap pure Signal.set or pure value in IO.pure(...))") else if (Str.startsWith(gotTy, "IO[IO[") && Str.startsWith(ret, "IO[")) Str.concat(base, " (body returns a nested IO; do not wrap an IO value in IO.pure, return the inner IO directly from for ... yield or with flatMap)") else base
+
 def checkDefGot(name: String, ret: String, body: Expr, o: Out, span: (String, Int), ens: List[En], ts: List[String]): Out =
-  if (hasErr(o)) o else if (tyEqParams(tyStr(o), ret, ens, ts)) bindOrigin(o, o.origin, o.ty, Type.parse(ret), ens, span) else bad(Str.concat("def ", Str.concat(name, Str.concat(" body ", Str.concat(tyStr(o), Str.concat(" does not match declared ", ret))))), spanPick(Parse.spanOf(body), span))
+  if (hasErr(o)) o else if (tyEqParams(tyStr(o), ret, ens, ts)) bindOrigin(o, o.origin, o.ty, Type.parse(ret), ens, span) else bad(bodyMismatchMsg(name, tyStr(o), ret), spanPick(Parse.spanOf(body), span))
 
 def tyEqParams(a: String, b: String, ens: List[En], ts: List[String]): Bool =
   eqPinned(a, b, List.concat(ts, enNames(ens)))
@@ -4431,7 +4450,29 @@ def checkResolvedProg(p: Prog, stems: List[String]): Out =
   checkProgArities(checkTypeArities(p, stems), p, stems)
 
 def checkProgArities(o: Out, p: Prog, stems: List[String]): Out =
-  if (hasErr(o)) o else checkProgAliases(checkAliases(p.aliases, Parse.builtins(p.enums), aliasNames(p.aliases)), p, stems)
+  if (hasErr(o)) o else checkProgNoDupFun(p, stems)
+
+def checkProgNoDupFun(p: Prog, stems: List[String]): Out =
+  List.head(firstDupTopFun(p.defs, []: List[(String, String)])) match {
+    case Option.Some(d) => dupTopFunBad(d)
+    case Option.None => checkProgAliases(checkAliases(p.aliases, Parse.builtins(p.enums), aliasNames(p.aliases)), p, stems)
+  }
+
+def dupTopFunBad(d: Fun): Out =
+  d match {
+    case Fun(_, _, name, _, _, _, _, mod, off) => bad(Str.concat("duplicate top-level function ", Str.concat(name, " in one module; Scuzz has no same-module overloading — rename one def")), (mod, off))
+  }
+
+def hasTopFunKey(xs: List[(String, String)], m: String, n: String): Bool =
+  if (List.isEmpty(xs)) false else List.at(xs, 0)._1 == m && List.at(xs, 0)._2 == n || hasTopFunKey(List.tail(xs), m, n)
+
+def firstDupTopFun(ds: List[Fun], seen: List[(String, String)]): List[Fun] =
+  if (List.isEmpty(ds)) []: List[Fun] else firstDupTopGo(List.at(ds, 0), List.tail(ds), seen)
+
+def firstDupTopGo(d: Fun, rest: List[Fun], seen: List[(String, String)]): List[Fun] =
+  d match {
+    case Fun(_, _, name, _, _, _, _, mod, _) => if (hasTopFunKey(seen, mod, name)) [d] else firstDupTopFun(rest, (mod, name) :: seen)
+  }
 
 def checkTypeArities(p: Prog, stems: List[String]): Out =
   checkArityAliasesNext(checkArityAliases(p.aliases, p.enums, p.aliases), p, stems)

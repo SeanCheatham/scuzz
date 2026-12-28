@@ -23,6 +23,40 @@ def scored(): String =
 def labeled(): String =
   lines(["@main def main: IO[Unit] =", "  for {", "    _ <- Ui.run(_ => View.column([View.caption(\"Total\"), View.text(\"Habits\")]))", "  } yield ()"])
 
+def validSizeSrc(): String =
+  lines(["record Row(size: Int, head: String)", "", "def labelOf(r: Row): String =", "  r.head", "", "@main def main: IO[Unit] =", "  for {", "    row = Row(size = 3, head = \"three\")", "    _ <- Ui.run(_ => View.column([View.text(labelOf(row)), View.text(Str.fromInt(row.size))]))", "  } yield ()"])
+
+def brokenSizeSrc(): String =
+  lines(["record Row(size: Int, head: String)", "", "def labelOf(r: Row): String =", "  r.head", "", "@main def main: IO[Unit] =", "  for {", "    row = Row(size = 3, head = missingName)", "    _ <- Ui.run(_ => View.column([View.text(labelOf(row)), View.text(Str.fromInt(row.size))]))", "  } yield ()"])
+
+def extraCloseFixedSrc(): String =
+  "def label(x: Int): String =\n  Str.concat(\"n=\", Str.fromInt(x))\n"
+
+def extraCloseBrokenSrc(): String =
+  "def label(x: Int): String =\n  Str.concat(\"n=\", Str.fromInt(x)))\n"
+
+def commaFixBroken(): String =
+  "def pairText(): List[String] =\n  [\"a\" \"b\"]\n"
+
+def commaFixExpected(): String =
+  "def pairText(): List[String] =\n  [\"a\", \"b\"]\n"
+
+def arrowFixBroken(): String =
+  """def idList(xs: List[Int]): List[Int] =
+  List.map(xs, x x)
+"""
+
+def arrowFixExpected(): String =
+  """def idList(xs: List[Int]): List[Int] =
+  List.map(xs, x => x)
+"""
+
+def unclosedParenFixture(): String =
+  "def label(x: Int): String =\n  Str.concat(\"n=\", Str.concat(Str.fromInt(x), Str.concat(\"!\", \"end\"))\n"
+
+def unclosedParenFixed(): String =
+  "def label(x: Int): String =\n  Str.concat(\"n=\", Str.concat(Str.fromInt(x), Str.concat(\"!\", \"end\")))\n"
+
 def aliased(): String =
   lines(["def clean(items: List[String], draft: String): List[String] =", "  for {", "    val trimmed = draft.trim().toLowerCase()", "    var next = items.filter(item => item != trimmed).append(trimmed);", "    // keep the newest item", "    _ = List.length(next)", "    _ = String.length(trimmed)", "    _ = next.reverse().head()", "  } yield if (next.isEmpty()) items else next", "", "@main def main: IO[Unit] =", "  for {", "    items = Signal.make([]: List[String])", "    _ <- Ui.run(_ => View.hstack([View.label(\"Items\"), View.vstack([View.text(Str.fromInt(List.size(Signal.get(items))))])]))", "  } yield ()"])
 
@@ -118,6 +152,16 @@ def proof(): IO[Unit] =
     _ <- show("fold ", folded())
     _ <- showEdit()
     _ <- must(Str.contains(Repair.finish(labeled()), "View.caption"), Repair.finish(labeled()))
+    _ <- must(Repair.report(validSizeSrc()) == "[]", "validSizeSrc baseline")
+    _ <- must(Repair.finish(validSizeSrc()) == validSizeSrc(), "finish changed already-valid source")
+    _ <- must(Repair.finish(brokenSizeSrc()) == brokenSizeSrc(), "finish mangled raw source with one type error")
+    _ <- must(Str.contains(Repair.report(brokenSizeSrc()), "missingName"), Repair.report(brokenSizeSrc()))
+    _ <- must(Parse.hasParseError(Parse.parseFile("Main", unclosedParenFixture())), "broken paren fixture must fail parse")
+    _ <- must(Repair.finish(unclosedParenFixture()) == Parse.pretty(Parse.parseFile("Main", unclosedParenFixed())) && Repair.report(unclosedParenFixture()) == "[]", "finish inserted missing close paren cleanly")
+    _ <- must(Parse.hasParseError(Parse.parseFile("Main", commaFixBroken())) && Parse.hasParseError(Parse.parseFile("Main", arrowFixBroken())), "comma and arrow broken fixtures fail parse")
+    _ <- must(Repair.finish(commaFixBroken()) == Parse.pretty(Parse.parseFile("Main", commaFixExpected())) && Repair.finish(arrowFixBroken()) == Parse.pretty(Parse.parseFile("Main", arrowFixExpected())) && Repair.report(commaFixBroken()) == "[]" && Repair.report(arrowFixBroken()) == "[]", "comma or arrow fix mismatch")
+    _ <- must(Parse.hasParseError(Parse.parseFile("Main", extraCloseBrokenSrc())) && Repair.finish(extraCloseBrokenSrc()) == Parse.pretty(Parse.parseFile("Main", extraCloseFixedSrc())) && Repair.report(extraCloseBrokenSrc()) == "[]", "extra close paren removed at parser offset")
+    _ <- must(Repair.report(unclosedParenFixed()) == "[]", "fixed paren fixture passes check")
     _ <- must(Str.contains(Repair.editRules(), "View.each(signal, x => view)"), "edit rules omit View.each")
     _ <- must(Str.contains(Repair.prompt("diagnostic", "line"), "x != target"), "repair rules omit removal by value")
     _ <- agent()

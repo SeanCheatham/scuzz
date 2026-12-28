@@ -35,3 +35,28 @@ def nonStoreDrivesPreserveFiles(t: Timeline): Verdict =
   case (a, b) => !(Timeline.driveHas(t, b, "composePayloads") || Timeline.driveHas(t, b, "runConcurrency") || Timeline.driveHas(t, b, "netPingRecover") || Timeline.driveHas(t, b, "netMiss")) || Timeline.fileSame(t, a, b, "store/note.txt") && Timeline.fileSame(t, a, b, "store/backup.txt")
 })
 
+def sharedStoreIsolatedFromPrivate(t: Timeline): Verdict =
+  Verdict.stepEvery(t, pair => pair match {
+  case (a, b) => !Timeline.driveHas(t, b, "sharedVsPrivateWrite") || fsFaulted(t, b) || Timeline.fileTextIs(t, b, "store/shared-readback.txt", "pub") && Timeline.fileTextIs(t, b, "store/shared-priv-readback.txt", "priv")
+})
+
+def sharedStoreClearKey(t: Timeline): Verdict =
+  Verdict.stepEvery(t, pair => pair match {
+  case (a, b) => !Timeline.driveHas(t, b, "sharedClearKey") || fsFaulted(t, b) || Timeline.fileTextIs(t, b, "store/shared-readback.txt", "cleared:")
+})
+
+def sharedStoreAppendItems(t: Timeline): Verdict =
+  Verdict.stepEvery(t, pair => pair match {
+  case (a, b) => !Timeline.driveHas(t, b, "sharedAppendItems") || fsFaulted(t, b) || Timeline.fileTextIs(t, b, "store/shared-append.txt", "[\"seed\",\"two\",{\"n\":3}]")
+})
+
+def sharedStoreReplaceWhole(t: Timeline): Verdict =
+  Verdict.stepEvery(t, pair => pair match {
+  case (a, b) => !Timeline.driveHas(t, b, "sharedReplaceWhole") || fsFaulted(t, b) || Timeline.fileTextIs(t, b, "store/shared-replace.txt", "kept||new.only=kept|num=7|rej=1")
+})
+
+def sharedStoreListKeys(t: Timeline): Verdict =
+  Verdict.stepEvery(t, pair => pair match {
+  case (a, b) => !Timeline.driveHas(t, b, "sharedListKeys") || fsFaulted(t, b) || Timeline.fileTextIs(t, b, "store/shared-list.txt", "a.alpha=A1|b.beta=B2")
+})
+

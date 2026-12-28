@@ -523,7 +523,7 @@ def parseNewMsg(p: (String, Int), args: List[String], name: String, path: String
   }
 
 def isExecOp(s: String): Bool =
-  s == "reduceMotion" || s == "lifecycle" || s == "tap" || s == "xy" || s == "text" || s == "type" || s == "key" || s == "scroll" || s == "pump" || s == "backspace" || s == "snapshot" || s == "dump" || s == "reload" || s == "quit"
+  s == "reduceMotion" || s == "lifecycle" || s == "tap" || s == "xy" || s == "text" || s == "type" || s == "key" || s == "scroll" || s == "pump" || s == "backspace" || s == "snapshot" || s == "dump" || s == "reload" || s == "quit" || s == "accessibility" || s == "resize" || s == "textAt" || s == "typeAt"
 
 def parseExec(args: List[String], i: Int, json: Bool, path: String, outDir: String, ops: List[String]): Cmd =
   if (i >= List.len(args)) execDone(json, path, outDir, List.reverse(ops)) else parseExecTok(args, i, json, path, outDir, ops, arg(args, i))
@@ -569,7 +569,61 @@ def execEv(acc: String, ev: String, rest: List[String]): (Bool, String) =
   execOpsGo(rest, if (acc == "") ev else Str.concat(acc, Str.concat(",", ev)))
 
 def execOpAt(op: String, rest: List[String], acc: String): (Bool, String) =
-  if (op == "reduceMotion") execReducedMotion(rest, acc) else if (op == "lifecycle") execLifecycle(rest, acc) else if (op == "tap") execTap(rest, acc) else if (op == "xy") execXy(rest, acc) else if (op == "text") execStr1(op, "value", rest, acc) else if (op == "type") execStr1(op, "value", rest, acc) else if (op == "key") execStr1(op, "key", rest, acc) else if (op == "scroll") execNum1(op, "dy", rest, acc) else if (op == "pump") execNum1(op, "k", rest, acc) else if (op == "backspace") execNum1(op, "count", rest, acc) else if (op == "snapshot") execStr1(op, "path", rest, acc) else if (op == "dump") execEv(acc, "{\"op\":\"dump\"}", rest) else if (op == "reload") execEv(acc, "{\"op\":\"reload\"}", rest) else if (op == "quit") execEv(acc, "{\"op\":\"quit\"}", rest) else (false, Str.concat("scuzz exec: unknown op '", Str.concat(op, "'")))
+  if (op == "reduceMotion") execReducedMotion(rest, acc) else if (op == "lifecycle") execLifecycle(rest, acc) else if (op == "tap") execTap(rest, acc) else if (op == "xy") execXy(rest, acc) else if (op == "text") execStr1(op, "value", rest, acc) else if (op == "type") execStr1(op, "value", rest, acc) else if (op == "key") execStr1(op, "key", rest, acc) else if (op == "scroll") execNum1(op, "dy", rest, acc) else if (op == "pump") execNum1(op, "k", rest, acc) else if (op == "backspace") execNum1(op, "count", rest, acc) else if (op == "snapshot") execStr1(op, "path", rest, acc) else if (op == "dump") execEv(acc, "{\"op\":\"dump\"}", rest) else if (op == "reload") execEv(acc, "{\"op\":\"reload\"}", rest) else if (op == "quit") execEv(acc, "{\"op\":\"quit\"}", rest) else if (op == "accessibility") execAccessibility(rest, acc) else if (op == "resize") execResize(rest, acc) else if (op == "textAt" || op == "typeAt") execFieldAt(op, rest, acc) else (false, Str.concat("scuzz exec: unknown op '", Str.concat(op, "'")))
+
+def execFieldAt(op: String, rest: List[String], acc: String): (Bool, String) =
+  if (List.len(rest) < 2) execArgErr(op) else for {
+  idx = List.getOrElse(rest, 0, "")
+  value = List.getOrElse(rest, 1, "")
+  more = List.tail(List.tail(rest))
+  ev = if (isDigits(idx)) execFieldEv(if (op == "textAt") "text" else "type", idx, value) else ""
+} yield if (ev == "") execArgErr(op) else execEv(acc, ev, more)
+
+private def execFieldEv(op: String, idx: String, value: String): String =
+  for {
+    p1 = "{\"op\":\""
+    p2 = "\",\"i\":"
+    p3 = ",\"value\":"
+  } yield Str.concat(p1, Str.concat(op, Str.concat(p2, Str.concat(idx, Str.concat(p3, Str.concat(Check.jsonStr(value), "}"))))))
+
+def isWindowDim(s: String): Bool =
+  isDigits(s) && Str.len(s) >= 1 && Str.len(s) <= 9 && Str.charAt(s, 0) != 48
+
+def resizeScaleSplit(afterTwo: List[String]): (String, List[String]) =
+  List.head(afterTwo) match {
+    case Option.Some(s) => if (isWindowDim(s)) (Str.concat(",\"scale\":", s), List.tail(afterTwo)) else ("", afterTwo)
+    case Option.None => ("", afterTwo)
+  }
+
+def execResize(rest: List[String], acc: String): (Bool, String) =
+  if (List.len(rest) < 2) execArgErr("resize") else for {
+  w = List.getOrElse(rest, 0, "")
+  h = List.getOrElse(rest, 1, "")
+  sp = resizeScaleSplit(List.tail(List.tail(rest)))
+  ev = if (isWindowDim(w) && isWindowDim(h)) Str.concat("{\"op\":\"resize\",\"width\":", Str.concat(w, Str.concat(",\"height\":", Str.concat(h, Str.concat(sp._1, "}"))))) else ""
+} yield if (ev == "") execArgErr("resize") else execEv(acc, ev, sp._2)
+
+def isA11yExecAction(s: String): Bool =
+  s == "focus" || s == "clearFocus" || s == "activate" || s == "setText"
+
+def isA11yIndex(s: String): Bool =
+  s == "-1" || isDigits(s)
+
+def execA11yEvent(iStr: String, action: String, text: String): String =
+  if (!isA11yIndex(iStr) || !isA11yExecAction(action)) "" else if (action == "setText") Str.concat("{\"op\":\"accessibility\",\"i\":", Str.concat(iStr, Str.concat(",\"action\":\"setText\",\"text\":", Str.concat(Check.jsonStr(text), "}")))) else Str.concat("{\"op\":\"accessibility\",\"i\":", Str.concat(iStr, Str.concat(",\"action\":\"", Str.concat(action, "\"}"))))
+
+private def execA11yTwo(iStr: String, action: String, acc: String, more: List[String]): (Bool, String) =
+  for {
+    ev = execA11yEvent(iStr, action, "")
+  } yield if (ev == "") execArgErr("accessibility") else execEv(acc, ev, more)
+
+private def execA11ySetText(iStr: String, text: String, acc: String, more: List[String]): (Bool, String) =
+  for {
+    ev = execA11yEvent(iStr, "setText", text)
+  } yield if (ev == "") execArgErr("accessibility") else execEv(acc, ev, more)
+
+def execAccessibility(rest: List[String], acc: String): (Bool, String) =
+  if (List.getOrElse(rest, 1, "") == "setText") if (List.len(rest) >= 3) execA11ySetText(List.getOrElse(rest, 0, ""), List.getOrElse(rest, 2, ""), acc, List.tail(List.tail(List.tail(rest)))) else execArgErr("accessibility") else if (List.len(rest) >= 2) execA11yTwo(List.getOrElse(rest, 0, ""), List.getOrElse(rest, 1, ""), acc, List.tail(List.tail(rest))) else execArgErr("accessibility")
 
 def execReducedMotion(rest: List[String], acc: String): (Bool, String) =
   if (List.isEmpty(rest) || List.at(rest, 0) != "true" && List.at(rest, 0) != "false") execArgErr("reduceMotion") else execEv(acc, Str.concat("{\"op\":\"reduceMotion\",\"value\":", Str.concat(List.at(rest, 0), "}")), List.tail(rest))
@@ -748,10 +802,13 @@ def dispatchExec(path: String, outDir: String, ops: List[String]): IO[Unit] =
 def dispatchExecMan(path: String, out: String, ops: List[String], m: Man): IO[Unit] =
   Drive.manNeed(m).flatMap(_ => if (!m.hasUi) IO.println(Str.concat("scuzz exec: ", Str.concat(path, " has no [ui] table"))).flatMap(_ => IO.fail("exec")) else dispatchExecWrite(out, ops))
 
+def execInjectDoc(body: String, nonce: String): String =
+  Str.concat("{\"v\":1,\"kind\":\"inject\",\"nonce\":", Str.concat(Check.jsonStr(nonce), Str.concat(",\"events\":[", Str.concat(body, """]}
+"""))))
+
 def dispatchExecWrite(out: String, ops: List[String]): IO[Unit] =
   execOps(ops) match {
-    case (ok, body) => if (!ok) IO.println(body).flatMap(_ => IO.fail("exec")) else Fs.mkdirs(out).flatMap(_ => Fs.write(Drive.joinSlash(out, "inject.json"), Str.concat("{\"v\":1,\"kind\":\"inject\",\"events\":[", Str.concat(body, """]}
-"""))).flatMap(_ => IO.println(Str.concat("scuzz exec: wrote ", Drive.joinSlash(out, "inject.json")))))
+    case (ok, body) => if (!ok) IO.println(body).flatMap(_ => IO.fail("exec")) else Uuid.v4().flatMap(nonce => Fs.mkdirs(out).flatMap(_ => Fs.write(Drive.joinSlash(out, "inject.json"), execInjectDoc(body, nonce))).flatMap(_ => IO.println(Str.concat("scuzz exec: wrote ", Drive.joinSlash(out, "inject.json")))))
   }
 
 def dispatchWatch(path: String, outDir: String): IO[Unit] =

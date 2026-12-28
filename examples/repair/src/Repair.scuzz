@@ -122,7 +122,43 @@ def joinTy(a: String, b: String): String =
   if (a == "") b else if (b == "" || a == b) a else "?"
 
 def finish(src: String): String =
-  finishParsed(elaborate(src), Parse.parseFile("Main", elaborate(src)))
+  if (Check.check(src) == "[]") src else finishAfterCloseInsert(src, firstCleanSource(closeFixCandidates(src)))
+
+def closeFixCandidates(src: String): List[String] =
+  List.take(notesFixList(src, List.take(Parse.parseErrorNotes(src), 3)), 12)
+
+def closeFixOne(src: String, n: Parse.ErrAt): String =
+  if (n.hint == ")" || n.hint == "]" || n.hint == "}") insertAtOff(src, n.off, n.hint) else ""
+
+def removeCloseAtOff(src: String, off: Int): String =
+  if (off < 0 || off >= Str.len(src)) "" else if (Str.slice(src, off, off + 1) == ")" || Str.slice(src, off, off + 1) == "]" || Str.slice(src, off, off + 1) == "}") Str.concat(Str.slice(src, 0, off), Str.slice(src, off + 1, Str.len(src))) else ""
+
+def noteFixCands(src: String, n: Parse.ErrAt): List[String] =
+  List.concat(if (closeFixOne(src, n) != "") [closeFixOne(src, n)] else [], [insertAtOff(src, n.off, ","), insertAtOff(src, n.off, "=>"), removeCloseAtOff(src, n.off)])
+
+def notesFixList(src: String, notes: List[Parse.ErrAt]): List[String] =
+  List.head(notes) match {
+    case Option.None => []
+    case Option.Some(n) => List.concat(noteFixCands(src, n), notesFixList(src, List.tail(notes)))
+  }
+
+def insertAtOff(src: String, off: Int, text: String): String =
+  if (off < 0 || off > Str.len(src)) "" else Str.concat(Str.slice(src, 0, off), Str.concat(text, Str.slice(src, off, Str.len(src))))
+
+def firstCleanSource(cands: List[String]): String =
+  List.head(cands) match {
+    case Option.None => ""
+    case Option.Some(s) => if (s != "" && Check.check(s) == "[]") s else firstCleanSource(List.tail(cands))
+  }
+
+def finishAfterCloseInsert(src: String, cand: String): String =
+  if (cand != "") finishParsed(cand, Parse.parseFile("Main", cand)) else finishElaborated(src, elaborate(src))
+
+def finishElaborated(raw: String, elab: String): String =
+  finishElabText(raw, finishParsed(elab, Parse.parseFile("Main", elab)))
+
+def finishElabText(raw: String, text: String): String =
+  if (Check.check(text) == "[]") text else raw
 
 def finishParsed(src: String, p: Parse.Prog): String =
   if (Parse.hasParseError(p)) src else Parse.pretty(p)
@@ -235,14 +271,27 @@ def fixColon2(ts: List[Tok], acc: List[Tok]): List[Tok] =
 def fixColon3(rest: List[Tok], acc: List[Tok], t: Tok): List[Tok] =
   if (t.k == "i") fixColonId(splitWs(rest), rest, acc, t) else fixColon2(rest, t :: acc)
 
+def prevHeaderKw(acc: List[Tok]): Bool =
+  List.head(dropLeadWs(acc)) match {
+    case Option.Some(t) => isId(t, "enum") || isId(t, "trait")
+    case Option.None => false
+  }
+
 def fixColonId(sp: (List[Tok], List[Tok]), rest: List[Tok], acc: List[Tok], id: Tok): List[Tok] =
   sp match {
-    case (ws, more) => if (!List.isEmpty(more) && isSym(List.at(more, 0), ":")) fixColonDecide(splitWs(List.tail(more)), ws, acc, id) else fixColon2(rest, id :: acc)
+    case (ws, more) => if (!prevHeaderKw(acc) && !List.isEmpty(more) && isSym(List.at(more, 0), ":")) fixColonDecide(splitWs(List.tail(more)), ws, acc, id) else fixColon2(rest, id :: acc)
   }
+
+def wsHasNl(ws: List[Tok]): Bool =
+  if (List.isEmpty(ws)) false else if (Str.contains(List.at(ws, 0).s, """
+""")) true else wsHasNl(List.tail(ws))
+
+def fixColonKeep(after: List[Tok], ws: List[Tok], acc: List[Tok], id: Tok, afterWs: List[Tok]): List[Tok] =
+  fixColon2(after, pushAll(Tok("y", ":") :: pushAll(acc, id :: ws), afterWs))
 
 def fixColonDecide(sp: (List[Tok], List[Tok]), ws: List[Tok], acc: List[Tok], id: Tok): List[Tok] =
   sp match {
-    case (afterWs, after) => if (isValue(after)) fixColon2(after, Tok("y", "=") :: Tok("w", " ") :: id :: acc) else fixColon2(after, pushAll(Tok("y", ":") :: pushAll(acc, id :: ws), afterWs))
+    case (afterWs, after) => if (wsHasNl(afterWs) || !List.isEmpty(after) && isId(List.at(after, 0), "case")) fixColonKeep(after, ws, acc, id, afterWs) else if (isValue(after)) fixColon2(after, Tok("y", "=") :: Tok("w", " ") :: id :: acc) else fixColonKeep(after, ws, acc, id, afterWs)
   }
 
 def isValue(ts: List[Tok]): Bool =
@@ -837,7 +886,7 @@ def editBody(model: String, request: String, src: String): Json =
 
 def editRules(): String =
   """You edit a working Scuzz file. Return one JSON object with summary and source immediately. summary is one short sentence. source is the full edited file. Do not explain or deliberate. The working file is valid Scuzz. Reuse its exact idioms and keep source below 60 lines.
-No val, var, null, methods, semicolons, or the keyword then. name = value inside for. name <- effect for IO. End with yield. if (condition) value else other. Declare record Name(field: Type) at column 0. Construct with Name(field = expr). Match with value match { case Result.Ok(x) => expr case Result.Err(_) => expr }. Str.concat joins strings. Str.fromInt converts an Int. List.map, List.filter, List.len, and List.foldLeft are prefix calls. List.filter(xs, x => condition) keeps matching items. View.each(signal, x => view) takes one item. View.row lays out children. Signal.map reads only its own signal. Store.get, Store.set, and Store.delete keep tool data. Validate Store.get with if or match.
+No val, var, null, methods, semicolons, or the keyword then. name = value inside for. name <- effect for IO. End with yield. if (condition) value else other. Declare record Name(field: Type) at column 0. Construct with Name(field = expr). Match with value match { case Result.Ok(x) => expr case Result.Err(_) => expr }. Str.concat(a, b) takes exactly 2 arguments. Str.fromInt converts an Int. List.map, List.filter, List.len, and List.foldLeft are prefix calls. List.filter(xs, x => condition) keeps matching items. View.each(signal, x => view) takes one item. View.row lays out children. Signal.map reads only its own signal. Store.get, Store.set, and Store.delete keep tool data. Validate Store.get with if or match. Call zero-argument functions with (). A for block with only = yields a pure value, not IO; write Signal-only IO[Unit] handlers as IO.pure(Signal.set(...)). Str.toInt(text, default) takes 2 arguments. View.text takes a String only; show a Signal[String] with View.bindText(signal), and an Int signal with View.bindText(Signal.map(count, n => Str.fromInt(n))).
 """
 
 def editUser(request: String, src: String): String =

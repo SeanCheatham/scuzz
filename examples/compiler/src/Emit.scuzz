@@ -327,6 +327,21 @@ def rewriteHole(e: Expr, n: String): Expr =
 def rewriteHoleList(xs: List[Expr], n: String): List[Expr] =
   if (List.isEmpty(xs)) xs else rewriteHole(List.at(xs, 0), n) :: rewriteHoleList(List.tail(xs), n)
 
+private def emitMethodGo(recv: Expr, name: String, args: List[Expr], prefix: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, fid: Int): Slot =
+  if (isFmName(name)) emitFmRt(fmRt(name), recv, args, prefix, strs, defs, ens, ps, loc, fid) else if (name == "apply") emitApplyRecv(recv, args, prefix, strs, defs, ens, ps, loc, fid) else emitMethodKitOrUser(recv, name, args, prefix, strs, defs, ens, ps, loc, fid)
+
+private def emitMethodKitOrUser(recv: Expr, name: String, args: List[Expr], prefix: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, fid: Int): Slot =
+  emitMethodKitTy(recv, name, args, prefix, strs, defs, ens, ps, loc, fid, exprRetTyEns(recv, defs, ens, ps, loc))
+
+private def emitMethodKitTy(recv: Expr, name: String, args: List[Expr], prefix: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, fid: Int, ty: String): Slot =
+  if (ty == "" || ty == "Any") emitMethodKitFallback(recv, name, args, prefix, strs, defs, ens, ps, loc, fid) else if (!List.isEmpty(findDefMod(defs, Type.headNameStr(ty), name))) emitMethodKitFallback(recv, name, args, prefix, strs, defs, ens, ps, loc, fid) else emitMethodKitQ(recv, name, args, prefix, strs, defs, ens, ps, loc, fid, Str.concat(Check.kitNs(Type.parse(ty)), Str.concat(".", name)))
+
+private def emitMethodKitQ(recv: Expr, name: String, args: List[Expr], prefix: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, fid: Int, q: String): Slot =
+  if (Check.isKit(q, defs) && !(q == "IO.map")) emitCall(q, recv :: args, prefix, strs, defs, ens, ps, loc, fid) else emitMethodKitFallback(recv, name, args, prefix, strs, defs, ens, ps, loc, fid)
+
+private def emitMethodKitFallback(recv: Expr, name: String, args: List[Expr], prefix: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, fid: Int): Slot =
+  if (name == "map") emitIoMap(recv, args, prefix, strs, defs, ens, ps, loc, fid) else emitCtorCall(recv, name, args, prefix, strs, defs, ens, ps, loc, fid)
+
 def emitExprGo(e: Expr, prefix: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, fid: Int): Slot =
   e match {
     case Expr.EInt(n, _) => Slot("", Str.fromInt(n), false)
@@ -338,7 +353,7 @@ def emitExprGo(e: Expr, prefix: String, strs: Strs, defs: Ftab, ens: List[En], p
     case Expr.EBin(op, l, r, _) => emitBin(op, l, r, prefix, strs, defs, ens, ps, loc)
     case Expr.EUn(op, inner, _) => emitUn(op, inner, prefix, strs, defs, ens, ps, loc)
     case Expr.ENamed(_, inner) => emitExprFid(inner, prefix, strs, defs, ens, ps, loc, fid)
-    case Expr.EMethod(recv, name, args, _) => if (isFmName(name)) emitFmRt(fmRt(name), recv, args, prefix, strs, defs, ens, ps, loc, fid) else if (name == "apply") emitApplyRecv(recv, args, prefix, strs, defs, ens, ps, loc, fid) else if (name == "map") emitIoMap(recv, args, prefix, strs, defs, ens, ps, loc, fid) else emitCtorCall(recv, name, args, prefix, strs, defs, ens, ps, loc, fid)
+    case Expr.EMethod(recv, name, args, _) => emitMethodGo(recv, name, args, prefix, strs, defs, ens, ps, loc, fid)
     case Expr.ELam(p, ty, body) => if (ty == "") emitLam(p, body, prefix, strs, defs, ens, ps, loc) else emitLamTyped(p, ty, body, prefix, strs, defs, ens, ps, loc)
     case Expr.EIf(c, t, el, off) => emitIfFid(c, t, el, off, prefix, strs, defs, ens, ps, loc, fid)
     case Expr.EField(recv, name, _) => emitField(recv, name, prefix, strs, defs, ens, ps, loc)
@@ -372,7 +387,21 @@ def llvmFloatExp(s: String, e: Int): String =
   if (e < 0) Str.concat(s, ".0") else Str.concat(Str.slice(s, 0, e), Str.concat(".0", Str.slice(s, e, Str.len(s))))
 
 def emitVar(s: String, prefix: String, ens: List[En], ps: List[Param], strs: Strs, defs: Ftab, loc: String): Slot =
-  if (s == ".closure.value" || hasParam(ps, s)) Slot("", Str.concat("%", s), s == ".closure.value" && paramTy(ps, s) == "") else emitFunOrCtor(s, prefix, ens, ps, strs, defs, loc, findDefPrefer(defs, s, modOfLoc(loc)))
+  if (s == ".closure.value" || hasParam(ps, s)) emitBoundVarSlot(s, ps) else emitFunOrCtor(s, prefix, ens, ps, strs, defs, loc, findDefPrefer(defs, s, modOfLoc(loc)))
+
+def emitBoundVarSlot(s: String, ps: List[Param]): Slot =
+  if (paramTy(ps, s) == "View" && !isMoveViewParam(ps, s)) Slot(retPtr(Str.concat("%", s)), Str.concat("%", s), true) else Slot("", Str.concat("%", s), s == ".closure.value" && paramTy(ps, s) == "")
+
+def isMoveViewParam(ps: List[Param], n: String): Bool =
+  List.exists(ps, p => p.name == n && p.w == "$viewmove")
+
+def tagMoveViewPs(ps: List[Param]): List[Param] =
+  List.map(ps, tagMoveViewP)
+
+def tagMoveViewP(p: Param): Param =
+  p match {
+    case Param(n, ty, w, d) => if (ty == "View" && w == "") Param(n, ty, "$viewmove", d) else p
+  }
 
 def emitFunOrCtor(s: String, prefix: String, ens: List[En], ps: List[Param], strs: Strs, defs: Ftab, loc: String, hit: List[Fun]): Slot =
   if (List.isEmpty(hit)) emitBareCtor(s, prefix, ens, defs.caseOwners) else emitFunRef(List.at(hit, 0), prefix, strs, defs, ens, ps, loc)
@@ -504,7 +533,7 @@ def emitInterpExpr(e: Expr, prefix: String, strs: Strs, defs: Ftab, ens: List[En
 
 def emitInterpExpr2(s: Slot, prefix: String, i64: Bool, ps: List[Param], fl: Bool, ty: String): Slot =
   s match {
-    case Slot(c, v, o) => if (ty == "Float" || fl) emitInterpFloat(s, prefix) else if (isI64Ty(ty) || i64 || hasSub(v, "_u")) emitInterpI64(if (!isUnboxVal(c, v) && thenIsPtr(c, v, o, ps)) unboxBin(s, ps, prefix) else s, prefix) else emitInterpPtr(s, prefix, ty)
+    case Slot(c, v, o) => if (ty == "Float" || fl) emitInterpFloat(s, prefix) else if (isI64Ty(ty) || i64 || ty != "String" && hasSub(v, "_u")) emitInterpI64(if (!isUnboxVal(c, v) && thenIsPtr(c, v, o, ps)) unboxBin(s, ps, prefix) else s, prefix) else emitInterpPtr(s, prefix, ty)
   }
 
 def emitInterpPtr(s: Slot, prefix: String, ty: String): Slot =
@@ -1315,10 +1344,10 @@ def emitMapKit3(pred: Bool, rt: String, ic: String, iv: String, io: Bool, bind: 
   emitMapKit4(rt, ic, iv, io, emitNethTy(rt, prefix, bind, body, strs, defs, ens, ps, loc, pred, elemTy), emitPackEnv(ps, Str.concat(prefix, "_e")), prefix, elemTy)
 
 def emitNethTy(rt: String, prefix: String, bind: String, body: Expr, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, pred: Bool, elemTy: String): String =
-  emitNethGoTy(prefix, bind, body, dropParam(ps, bind), strs, defs, ens, loc, pred, mapNethBindTy(rt, bind, body, dropParam(ps, bind), defs, elemTy))
+  emitNethGoTy(prefix, bind, body, dropParam(ps, bind), strs, defs, ens, loc, pred, mapNethBindTy(rt, bind, body, dropParam(ps, bind), defs, elemTy, ens))
 
-def mapNethBindTy(rt: String, bind: String, body: Expr, rest: List[Param], defs: Ftab, elemTy: String): String =
-  if (nethIdxPred(rt)) "Int" else if (rt == "sz_verdict_step_every" || rt == "sz_verdict_on_hit") "(Int, Int)" else if (rt == "sz_fuzz_driver") "List[String]" else if (rt == "sz_fuzz_verify") "Timeline" else if (rt == "sz_fuzz_verify_rel") "(Timeline, Timeline)" else if ((rt == "sz_list_reduce_left" || rt == "sz_list_reduce_right") && bind == "__tup" && elemTy != "") foldTupTy(elemTy, elemTy) else if (bind == "__tup" || bind == "__p" || bind == "_ph") nethBindTy(bind, body, rest, defs) else if (elemTy != "") elemTy else nethBindTy(bind, body, rest, defs)
+def mapNethBindTy(rt: String, bind: String, body: Expr, rest: List[Param], defs: Ftab, elemTy: String, ens: List[En]): String =
+  if (nethIdxPred(rt)) "Int" else if (rt == "sz_verdict_step_every" || rt == "sz_verdict_on_hit") "(Int, Int)" else if (rt == "sz_fuzz_driver") "List[String]" else if (rt == "sz_fuzz_verify") "Timeline" else if (rt == "sz_fuzz_verify_rel") "(Timeline, Timeline)" else if ((rt == "sz_list_reduce_left" || rt == "sz_list_reduce_right") && bind == "__tup" && elemTy != "") foldTupTy(elemTy, elemTy) else if (bind == "__tup" || bind == "__p" || bind == "_ph") nethBindTy(bind, body, rest, defs, ens) else if (elemTy != "") elemTy else nethBindTy(bind, body, rest, defs, ens)
 
 def nethIdxPred(rt: String): Bool =
   rt == "sz_verdict_every" || rt == "sz_verdict_any" || rt == "sz_timeline_exists"
@@ -1540,7 +1569,7 @@ def emitNeth(prefix: String, bind: String, body: Expr, strs: Strs, defs: Ftab, e
   emitNethGo(prefix, bind, body, dropParam(ps, bind), strs, defs, ens, loc, pred)
 
 def emitNethGo(prefix: String, bind: String, body: Expr, rest: List[Param], strs: Strs, defs: Ftab, ens: List[En], loc: String, pred: Bool): String =
-  emitNethGoTy(prefix, bind, body, rest, strs, defs, ens, loc, pred, nethBindTy(bind, body, rest, defs))
+  emitNethGoTy(prefix, bind, body, rest, strs, defs, ens, loc, pred, nethBindTy(bind, body, rest, defs, ens))
 
 def emitNethGoTy(prefix: String, bind: String, body: Expr, rest: List[Param], strs: Strs, defs: Ftab, ens: List[En], loc: String, pred: Bool, bty: String): String =
   nethWithConts(prefix, body, strs, defs, ens, nethPsTy(bind, bty, rest), loc, emitNeth2(prefix, join(emitUnpack(rest), emitNethBind2(bind, isI64Ty(bty))), emitExpr(body, Str.concat("n", prefix), strs, defs, ens, nethPsTy(bind, bty, rest), loc), loc, strs, pred, nethPsTy(bind, bty, rest), exprRetTyEns(body, defs, ens, nethPsTy(bind, bty, rest), loc) == "Float"))
@@ -1548,8 +1577,67 @@ def emitNethGoTy(prefix: String, bind: String, body: Expr, rest: List[Param], st
 def nethPsTy(bind: String, bty: String, rest: List[Param]): List[Param] =
   if (keepBind(bind)) Param(bind, bty, "", "") :: rest else rest
 
-def nethBindTy(bind: String, body: Expr, rest: List[Param], defs: Ftab): String =
-  if (bind == "__tup") nethTupTy(body, rest, defs) else if (bind == "_ph") phBindTy(body) else if (bind == "__p" || bind == "__ScuzzForValue") matchLamBindTy(body) else if (nameIntUse(body, bind)) "Int" else ""
+def nethBindTy(bind: String, body: Expr, rest: List[Param], defs: Ftab, ens: List[En]): String =
+  if (bind == "__tup") nethTupTy(body, rest, defs) else if (bind == "_ph") phBindTy(body) else if (bind == "__p" || bind == "__ScuzzForValue") matchLamBindTy(body) else if (fieldParamBindTy(body, bind, ens) != "") fieldParamBindTy(body, bind, ens) else if (nameIntUse(body, bind)) "Int" else ""
+
+private def fieldParamBindTy(body: Expr, bind: String, ens: List[En]): String =
+  fieldOwnerUnique(ens, fieldParamName(body, bind))
+
+private def fieldOwnerUnique(ens: List[En], fieldName: String): String =
+  if (fieldName == "") "" else fieldOwnerStep(ens, fieldName, 0, "")
+
+private def fieldOwnerStep(xs: List[En], fieldName: String, hits: Int, found: String): String =
+  if (List.isEmpty(xs)) if (hits == 1) found else "" else fieldOwnerNext(List.at(xs, 0), List.tail(xs), fieldName, hits, found)
+
+private def fieldOwnerNext(h: En, rest: List[En], fieldName: String, hits: Int, found: String): String =
+  h match {
+    case En(_, n, _, cs) => if (hasFieldName(cs, fieldName)) fieldOwnerStep(rest, fieldName, hits + 1, n) else fieldOwnerStep(rest, fieldName, hits, found)
+  }
+
+private def fieldParamName(e: Expr, bind: String): String =
+  e match {
+    case Expr.EField(r, fname, _) => if (nameIsVar(r, bind)) fname else fieldParamName(r, bind)
+    case Expr.ECall(_, args, _) => fieldParamNameList(args, bind)
+    case Expr.EMethod(r, _, args, _) => fieldParamName(r, bind) match {
+  case "" => fieldParamNameList(args, bind)
+  case f => f
+}
+    case Expr.EBin(_, l, r, _) => fieldParamName(l, bind) match {
+  case "" => fieldParamName(r, bind)
+  case f => f
+}
+    case Expr.EUn(_, inner, _) => fieldParamName(inner, bind)
+    case Expr.EIf(c, t, el, _) => fieldParamNameList([c, t, el], bind)
+    case Expr.ELam(p, _, inner) => if (p == bind) "" else fieldParamName(inner, bind)
+    case Expr.EMatch(scr, arms, _) => fieldParamName(scr, bind) match {
+  case "" => fieldParamArmNames(arms, bind)
+  case f => f
+}
+    case Expr.EFor(bs, b, _) => if (nameIntUseBinds(bs, bind)) "" else fieldParamName(b, bind)
+    case Expr.EList(xs) => fieldParamNameList(xs, bind)
+    case Expr.ETuple(xs) => fieldParamNameList(xs, bind)
+    case Expr.ENamed(_, inner) => fieldParamName(inner, bind)
+    case Expr.EAscribe(inner, _, _) => fieldParamName(inner, bind)
+    case Expr.EPrint(inner, _) => fieldParamName(inner, bind)
+    case _ => ""
+  }
+
+private def fieldParamNameList(xs: List[Expr], bind: String): String =
+  if (List.isEmpty(xs)) "" else fieldParamName(List.at(xs, 0), bind) match {
+  case "" => fieldParamNameList(List.tail(xs), bind)
+  case f => f
+}
+
+private def fieldParamArmNames(arms: List[Arm], bind: String): String =
+  if (List.isEmpty(arms)) "" else fieldParamArmOne(List.at(arms, 0), bind) match {
+  case "" => fieldParamArmNames(List.tail(arms), bind)
+  case f => f
+}
+
+private def fieldParamArmOne(a: Arm, bind: String): String =
+  a match {
+    case Arm(_, _, body) => fieldParamName(body, bind)
+  }
 
 def nameIntUse(e: Expr, n: String): Bool =
   e match {
@@ -1918,7 +2006,7 @@ def emitJsonNull(code: String, prefix: String): Slot =
   Slot(join(code, emitAdtNew(prefix, 0, "null")), pct(prefix, "adt"), true)
 
 def emitCall3b(f: String, code: String, vals: List[String], owns: List[Bool], prefix: String, defs: Ftab, args: List[Expr], ens: List[En], ps: List[Param], mod: String): Slot =
-  if (f == "Scenario.context") emitClock("sz_scenario_context", code, prefix) else if (isUiKit(f, defs)) emitUiKit(f, code, vals, viewArgOwns(vals, owns, ps), prefix) else if (f == "List.setAt") emitListSetAt(code, vals, owns, prefix, thirdNeedsBox(List.at(args, 2), owns, defs, ens, ps, mod), exprRetTyEns(List.at(args, 2), defs, ens, ps, mod) == "Float") else if (f == "Str.fromInt") emitFromInt(code, vals, prefix, ps, owns) else if (f == "Str.fromBool") emitFromBool(code, vals, prefix) else if (f == "Str.concat") emitConcat(code, vals, owns, prefix) else if (f == "Str.len") emitStrLen(code, vals, owns, prefix) else if (f == "Str.byteLen") emitByteLen(code, vals, owns, prefix) else if (f == "Str.charAt") emitCharAt(code, vals, owns, prefix) else if (f == "Str.slice") emitSlice(code, vals, owns, prefix) else if (f == "Str.byteSlice") emitByteSlice(code, vals, owns, prefix) else if (f == "Str.toInt") emitToInt(code, vals, owns, prefix) else if (f == "Str.repeat") emitRepeat(code, vals, owns, prefix) else if (f == "Str.startsWith") emitStarts(code, vals, owns, prefix) else if (f == "Str.eq") emitStrEq(code, vals, owns, prefix) else if (f == "List.len") emitListLen(code, vals, owns, prefix) else if (f == "List.concat") emitListCat(code, vals, owns, prefix) else if (f == "List.reverse") emitListRev(code, vals, owns, prefix) else if (f == "List.head") emitListHead(code, vals, owns, prefix) else if (f == "List.tail") emitListTail(code, vals, owns, prefix) else if (f == "List.isEmpty") emitListEmpty(code, vals, owns, prefix) else if (f == "List.cons") emitConsCall(code, vals, owns, prefix, args, ps, defs) else if (f == "List.at") emitAt(code, vals, owns, prefix, args, ps, defs, ens, mod) else if (f == "List.join") emitListJoin(code, vals, owns, prefix) else if (kitUnaryPtr(f) != "") emitKitUnaryPtr(kitUnaryPtr(f), code, vals, owns, prefix) else if (kitUnaryI64(f) != "") emitKitUnaryI64(kitUnaryI64(f), code, vals, owns, prefix) else if (kitPtrI64(f) != "") emitKitPtrI64(kitPtrI64(f), code, vals, owns, prefix) else if (f == "Map.get" || f == "Map.remove" || f == "Set.remove" || f == "List.append" || f == "List.intersperse") emitBoxedSecondPtr(f, code, vals, owns, prefix, secondNeedsBox(List.at(args, 1), owns, defs, ens, ps, mod), exprRetTyEns(List.at(args, 1), defs, ens, ps, mod) == "Float") else if (kitBinaryPtr(f) != "") emitKitBinaryPtr(kitBinaryPtr(f), code, vals, owns, prefix) else if (f == "Map.contains" || f == "Set.contains" || f == "List.contains" || f == "List.indexOf" || f == "List.lastIndexOf") emitBoxedSecondI64(f, code, vals, owns, prefix, secondNeedsBox(List.at(args, 1), owns, defs, ens, ps, mod), exprRetTyEns(List.at(args, 1), defs, ens, ps, mod) == "Float") else if (kitBinaryI64(f) != "") emitKitBinaryI64(kitBinaryI64(f), code, vals, owns, prefix) else if (f == "Stream.zipAll") emitZipAllKit("sz_stream_zip_all", code, vals, owns, prefix, thirdNeedsBox(List.at(args, 2), owns, defs, ens, ps, mod), fourthNeedsBox(List.at(args, 3), owns, defs, ens, ps, mod), exprRetTyEns(List.at(args, 2), defs, ens, ps, mod) == "Float", exprRetTyEns(List.at(args, 3), defs, ens, ps, mod) == "Float") else if (f == "List.zipAll") emitZipAllKit("sz_list_zip_all", code, vals, owns, prefix, thirdNeedsBox(List.at(args, 2), owns, defs, ens, ps, mod), fourthNeedsBox(List.at(args, 3), owns, defs, ens, ps, mod), exprRetTyEns(List.at(args, 2), defs, ens, ps, mod) == "Float", exprRetTyEns(List.at(args, 3), defs, ens, ps, mod) == "Float") else if (f == "Str.replace") emitStrReplace("sz_string_replace", code, vals, owns, prefix) else if (f == "Str.replaceMatch") emitStrReplace("sz_string_replace_match", code, vals, owns, prefix) else if (f == "Str.padLeft") emitStrPad("sz_string_pad_left", code, vals, owns, prefix) else if (f == "Str.padRight") emitStrPad("sz_string_pad_right", code, vals, owns, prefix) else if (f == "List.empty") emitListNil(code, prefix) else if (f == "Map.empty" || f == "Set.empty") emitMapEmpty(code, prefix) else if (f == "Map.set") emitMapSet(code, vals, owns, prefix, isI64Ty(exprRetTyEns(List.at(args, 2), defs, ens, ps, mod)), secondNeedsBox(List.at(args, 1), owns, defs, ens, ps, mod), exprRetTyEns(List.at(args, 1), defs, ens, ps, mod) == "Float", exprRetTyEns(List.at(args, 2), defs, ens, ps, mod) == "Float") else if (f == "Set.add") emitSetAdd(code, vals, owns, prefix, secondNeedsBox(List.at(args, 1), owns, defs, ens, ps, mod), exprRetTyEns(List.at(args, 1), defs, ens, ps, mod) == "Float") else if (f == "Map.getOrElse") emitMapGetOr(code, vals, owns, prefix, secondNeedsBox(List.at(args, 1), owns, defs, ens, ps, mod), isI64Ty(exprRetTyEns(List.at(args, 2), defs, ens, ps, mod)), thirdNeedsBox(List.at(args, 2), owns, defs, ens, ps, mod), exprRetTyEns(List.at(args, 1), defs, ens, ps, mod) == "Float", exprRetTyEns(List.at(args, 2), defs, ens, ps, mod) == "Float") else if (f == "Clock.iso8601") emitClockIso(code, vals, prefix, ps, owns) else if (f == "Clock.formatDate") emitClockDate(code, vals, prefix, ps, owns) else if (f == "Clock.year") emitClockI64("sz_clock_year", code, vals, prefix, ps, owns) else if (f == "Clock.month") emitClockI64("sz_clock_month", code, vals, prefix, ps, owns) else if (f == "Clock.day") emitClockI64("sz_clock_day", code, vals, prefix, ps, owns) else if (f == "Clock.dayOfWeek") emitClockI64("sz_clock_day_of_week", code, vals, prefix, ps, owns) else if (f == "Clock.addDays") emitClockAddDays(code, vals, prefix, ps, owns) else if (f == "Clock.zone") emitClockZone(code, vals, prefix, ps, owns) else if (f == "Clock.monotonic") emitClock("sz_clock_monotonic", code, prefix) else if (f == "Clock.realTime") emitClock("sz_clock_real_time", code, prefix) else if (f == "Uuid.v4") emitClock("sz_uuid_v4", code, prefix) else if (f == "Queue.unbounded") emitClock("sz_queue_unbounded", code, prefix) else if (f == "Deferred.empty") emitClock("sz_deferred_empty", code, prefix) else if (f == "Fs.mkdirs") emitFsMkdirs(code, vals, owns, prefix) else if (f == "Builder.empty") emitBldNew(code, prefix) else if (f == "Builder.append") emitBldApp(code, vals, owns, prefix) else if (f == "Builder.result") emitBldRes(code, vals, owns, prefix) else if (f == "Fs.read") emitFsRead(code, vals, owns, prefix) else if (f == "Store.get") emitFsReadRt("sz_store_get", code, vals, owns, prefix) else if (f == "Store.delete") emitFsReadRt("sz_store_delete", code, vals, owns, prefix) else if (f == "Fs.write") emitFsWrite(code, vals, owns, prefix) else if (f == "Store.set") emitFsWriteRt("sz_store_set", code, vals, owns, prefix) else if (f == "Fs.readBytes") emitFsRead(code, vals, owns, prefix) else if (f == "Fs.writeBytes") emitFsWrite(code, vals, owns, prefix) else if (f == "Fs.list") emitFsList(code, vals, owns, prefix) else if (f == "Fs.canonicalize") emitFsReadRt("sz_fs_canonicalize", code, vals, owns, prefix) else if (f == "Fs.exists") emitFsReadRt("sz_fs_exists", code, vals, owns, prefix) else if (f == "Fs.walk") emitFsReadRt("sz_fs_walk", code, vals, owns, prefix) else if (f == "Fs.delete") emitFsReadRt("sz_fs_delete", code, vals, owns, prefix) else if (f == "Fs.rename") emitFsWriteRt("sz_fs_rename", code, vals, owns, prefix) else if (f == "Net.httpGet" || f == "Net.httpGetBytes" || f == "Net.httpDelete" || f == "Net.httpHead") emitFsWriteRt(netHttpUnaryRt(f), code, vals, owns, prefix) else if (f == "Net.httpGetToFile") emitHttpBody("sz_net_http_get_to_file", code, vals, owns, prefix) else if (f == "Net.httpPost") emitHttpBody("sz_net_http_post", code, vals, owns, prefix) else if (f == "Net.httpPut") emitHttpBody("sz_net_http_put", code, vals, owns, prefix) else if (f == "Net.httpPatch") emitHttpBody("sz_net_http_patch", code, vals, owns, prefix) else if (f == "Net.tcpListen") emitSysI64("sz_net_tcp_listen", code, vals, prefix) else if (f == "Net.udpBind") emitSysI64("sz_net_udp_bind", code, vals, prefix) else if (f == "Net.tcpConnect") emitNetPtrI64("sz_net_tcp_connect", code, vals, owns, prefix) else if (f == "Net.tcpRead") emitNetPtrI64("sz_net_tcp_read", code, vals, owns, prefix) else if (f == "Net.udpRecv") emitNetPtrI64("sz_net_udp_recv", code, vals, owns, prefix) else if (f == "Net.tcpWrite") emitFsWriteRt("sz_net_tcp_write", code, vals, owns, prefix) else if (f == "Net.udpSend") emitNetUdpSend(code, vals, owns, prefix) else if (f == "Net.tcpAccept") emitFsReadRt("sz_net_tcp_accept", code, vals, owns, prefix) else if (f == "Net.tcpClose") emitFsReadRt("sz_net_tcp_close", code, vals, owns, prefix) else if (f == "Net.udpClose") emitFsReadRt("sz_net_udp_close", code, vals, owns, prefix) else if (f == "Random.nextInt") emitSysI64("sz_random_next_int", code, vals, prefix) else if (f == "Sys.getenv") emitFsReadRt("sz_sys_getenv", code, vals, owns, prefix) else if (f == "Sys.write") emitFsReadRt("sz_sys_write", code, vals, owns, prefix) else if (f == "Sys.exec") emitFsReadRt("sz_sys_exec", code, vals, owns, prefix) else if (f == "Sys.spawn") emitFsReadRt("sz_sys_spawn", code, vals, owns, prefix) else if (f == "Sys.kill") emitSysI64("sz_sys_kill", code, vals, prefix) else if (f == "Sys.alive") emitSysI64("sz_sys_alive", code, vals, prefix) else if (f == "Sys.childClose") emitSysI64("sz_sys_child_close", code, vals, prefix) else if (f == "Sys.childRead") emitSysI64I64("sz_sys_child_read", code, vals, prefix) else if (f == "Sys.childWrite") emitSysI64Ptr("sz_sys_child_write", code, vals, owns, prefix) else if (f == "Impurity.runKit") emitClock("sz_impurity_run_kit", code, prefix) else if (f == "Sys.args") emitSysArgs(code, prefix) else if (f == "Sys.read") emitSysI64("sz_sys_read", code, vals, prefix) else if (f == "Sys.readLine") emitClock("sz_sys_read_line", code, prefix) else if (f == "IO.pure") emitIoPure(code, vals, owns, prefix, ps, !List.isEmpty(args) && exprRetTyEns(List.at(args, 0), defs, ens, ps, mod) == "Float") else if (f == "List.range") emitListRange(code, vals, prefix) else if (f == "List.fill") emitListFill(code, vals, owns, prefix, secondNeedsBox(List.at(args, 1), owns, defs, ens, ps, mod), exprRetTyEns(List.at(args, 1), defs, ens, ps, mod) == "Float") else if (f == "List.getOrElse") emitListGetOr(code, vals, owns, prefix, isI64Ty(exprRetTyEns(List.at(args, 2), defs, ens, ps, mod)), thirdNeedsBox(List.at(args, 2), owns, defs, ens, ps, mod)) else if (f == "List.padTo") emitListPadTo(code, vals, owns, prefix, thirdNeedsBox(List.at(args, 2), owns, defs, ens, ps, mod), exprRetTyEns(List.at(args, 2), defs, ens, ps, mod) == "Float") else if (f == "List.max") emitListExtreme("sz_list_max", code, vals, owns, prefix, isI64Ty(exprRetTyEns(Expr.ECall("List.max", args, 0), defs, ens, ps, mod))) else if (f == "List.min") emitListExtreme("sz_list_min", code, vals, owns, prefix, isI64Ty(exprRetTyEns(Expr.ECall("List.min", args, 0), defs, ens, ps, mod))) else if (f == "List.toSet") emitListToSet(code, vals, owns, prefix, args, ps) else if (f == "List.slice") emitListSlice(code, vals, owns, prefix) else if (f == "List.isDefinedAt") emitKitPtrI64I64("sz_list_is_defined_at", code, vals, owns, prefix) else if (f == "List.lengthCompare") emitKitPtrI64I64("sz_list_length_compare", code, vals, owns, prefix) else if (f == "Map.isEmpty" || f == "Set.isEmpty") emitMapSizePred(code, vals, owns, prefix, "eq") else if (f == "Map.nonEmpty" || f == "Set.nonEmpty") emitMapSizePred(code, vals, owns, prefix, "ne") else if (f == "Float.toInt") emitFloatToInt(code, vals, owns, prefix, ps) else if (f == "Float.fromInt") emitFloatFromInt(code, vals, prefix) else if (f == "Float.abs") emitFloatAbs(code, vals, owns, prefix, ps) else if (f == "Float.min") emitFloatMinMax("sz_float_min", code, vals, owns, prefix, ps) else if (f == "Float.max") emitFloatMinMax("sz_float_max", code, vals, owns, prefix, ps) else if (f == "Float.round") emitFloatRound(code, vals, owns, prefix, ps) else if (f == "Float.toStr") emitFloatToStr(code, vals, owns, prefix, ps) else if (f == "Float.format") emitFloatFormat(code, vals, owns, prefix, ps) else if (f == "Oracle.sumTo") emitOracleSumTo(code, vals, prefix) else if (hasEn(ens, f) || isCtorName(f)) emitRec(f, code, vals, owns, prefix, ens, args, ps, defs, mod) else if (isQualCtor(f, ens)) emitPayloadCtorN(qualEn(f), qualName(f), (code, vals, owns), args, prefix, ens, ps, defs, mod) else emitUser(f, code, vals, owns, prefix, defs, args, ens, ps, mod)
+  if (f == "Scenario.context") emitClock("sz_scenario_context", code, prefix) else if (isUiKit(f, defs)) emitUiKit(f, code, vals, viewArgOwns(vals, owns, ps), prefix) else if (f == "List.setAt") emitListSetAt(code, vals, owns, prefix, thirdNeedsBox(List.at(args, 2), owns, defs, ens, ps, mod), exprRetTyEns(List.at(args, 2), defs, ens, ps, mod) == "Float") else if (f == "Str.fromInt") emitFromInt(code, vals, prefix, ps, owns) else if (f == "Str.fromBool") emitFromBool(code, vals, prefix) else if (f == "Str.concat") emitConcat(code, vals, owns, prefix) else if (f == "Str.len") emitStrLen(code, vals, owns, prefix) else if (f == "Str.byteLen") emitByteLen(code, vals, owns, prefix) else if (f == "Str.charAt") emitCharAt(code, vals, owns, prefix) else if (f == "Str.slice") emitSlice(code, vals, owns, prefix) else if (f == "Str.byteSlice") emitByteSlice(code, vals, owns, prefix) else if (f == "Str.toInt") emitToInt(code, vals, owns, prefix) else if (f == "Str.repeat") emitRepeat(code, vals, owns, prefix) else if (f == "Str.startsWith") emitStarts(code, vals, owns, prefix) else if (f == "Str.eq") emitStrEq(code, vals, owns, prefix) else if (f == "List.len") emitListLen(code, vals, owns, prefix) else if (f == "List.concat") emitListCat(code, vals, owns, prefix) else if (f == "List.reverse") emitListRev(code, vals, owns, prefix) else if (f == "List.head") emitListHead(code, vals, owns, prefix) else if (f == "List.tail") emitListTail(code, vals, owns, prefix) else if (f == "List.isEmpty") emitListEmpty(code, vals, owns, prefix) else if (f == "List.cons") emitConsCall(code, vals, owns, prefix, args, ps, defs) else if (f == "List.at") emitAt(code, vals, owns, prefix, args, ps, defs, ens, mod) else if (f == "List.join") emitListJoin(code, vals, owns, prefix) else if (kitUnaryPtr(f) != "") emitKitUnaryPtr(kitUnaryPtr(f), code, vals, owns, prefix) else if (kitUnaryI64(f) != "") emitKitUnaryI64(kitUnaryI64(f), code, vals, owns, prefix) else if (kitPtrI64(f) != "") emitKitPtrI64(kitPtrI64(f), code, vals, owns, prefix) else if (f == "Map.get" || f == "Map.remove" || f == "Set.remove" || f == "List.append" || f == "List.intersperse") emitBoxedSecondPtr(f, code, vals, owns, prefix, secondNeedsBox(List.at(args, 1), owns, defs, ens, ps, mod), exprRetTyEns(List.at(args, 1), defs, ens, ps, mod) == "Float") else if (kitBinaryPtr(f) != "") emitKitBinaryPtr(kitBinaryPtr(f), code, vals, owns, prefix) else if (f == "Map.contains" || f == "Set.contains" || f == "List.contains" || f == "List.indexOf" || f == "List.lastIndexOf") emitBoxedSecondI64(f, code, vals, owns, prefix, secondNeedsBox(List.at(args, 1), owns, defs, ens, ps, mod), exprRetTyEns(List.at(args, 1), defs, ens, ps, mod) == "Float") else if (kitBinaryI64(f) != "") emitKitBinaryI64(kitBinaryI64(f), code, vals, owns, prefix) else if (f == "Stream.zipAll") emitZipAllKit("sz_stream_zip_all", code, vals, owns, prefix, thirdNeedsBox(List.at(args, 2), owns, defs, ens, ps, mod), fourthNeedsBox(List.at(args, 3), owns, defs, ens, ps, mod), exprRetTyEns(List.at(args, 2), defs, ens, ps, mod) == "Float", exprRetTyEns(List.at(args, 3), defs, ens, ps, mod) == "Float") else if (f == "List.zipAll") emitZipAllKit("sz_list_zip_all", code, vals, owns, prefix, thirdNeedsBox(List.at(args, 2), owns, defs, ens, ps, mod), fourthNeedsBox(List.at(args, 3), owns, defs, ens, ps, mod), exprRetTyEns(List.at(args, 2), defs, ens, ps, mod) == "Float", exprRetTyEns(List.at(args, 3), defs, ens, ps, mod) == "Float") else if (f == "Str.replace") emitStrReplace("sz_string_replace", code, vals, owns, prefix) else if (f == "Str.replaceMatch") emitStrReplace("sz_string_replace_match", code, vals, owns, prefix) else if (f == "Str.padLeft") emitStrPad("sz_string_pad_left", code, vals, owns, prefix) else if (f == "Str.padRight") emitStrPad("sz_string_pad_right", code, vals, owns, prefix) else if (f == "List.empty") emitListNil(code, prefix) else if (f == "Map.empty" || f == "Set.empty") emitMapEmpty(code, prefix) else if (f == "Map.set") emitMapSet(code, vals, owns, prefix, isI64Ty(exprRetTyEns(List.at(args, 2), defs, ens, ps, mod)), secondNeedsBox(List.at(args, 1), owns, defs, ens, ps, mod), exprRetTyEns(List.at(args, 1), defs, ens, ps, mod) == "Float", exprRetTyEns(List.at(args, 2), defs, ens, ps, mod) == "Float") else if (f == "Set.add") emitSetAdd(code, vals, owns, prefix, secondNeedsBox(List.at(args, 1), owns, defs, ens, ps, mod), exprRetTyEns(List.at(args, 1), defs, ens, ps, mod) == "Float") else if (f == "Map.getOrElse") emitMapGetOr(code, vals, owns, prefix, secondNeedsBox(List.at(args, 1), owns, defs, ens, ps, mod), isI64Ty(exprRetTyEns(List.at(args, 2), defs, ens, ps, mod)), thirdNeedsBox(List.at(args, 2), owns, defs, ens, ps, mod), exprRetTyEns(List.at(args, 1), defs, ens, ps, mod) == "Float", exprRetTyEns(List.at(args, 2), defs, ens, ps, mod) == "Float") else if (f == "Clock.iso8601") emitClockIso(code, vals, prefix, ps, owns) else if (f == "Clock.formatDate") emitClockDate(code, vals, prefix, ps, owns) else if (f == "Clock.year") emitClockI64("sz_clock_year", code, vals, prefix, ps, owns) else if (f == "Clock.month") emitClockI64("sz_clock_month", code, vals, prefix, ps, owns) else if (f == "Clock.day") emitClockI64("sz_clock_day", code, vals, prefix, ps, owns) else if (f == "Clock.dayOfWeek") emitClockI64("sz_clock_day_of_week", code, vals, prefix, ps, owns) else if (f == "Clock.addDays") emitClockAddDays(code, vals, prefix, ps, owns) else if (f == "Clock.zone") emitClockZone(code, vals, prefix, ps, owns) else if (f == "Clock.monotonic") emitClock("sz_clock_monotonic", code, prefix) else if (f == "Clock.realTime") emitClock("sz_clock_real_time", code, prefix) else if (f == "Uuid.v4") emitClock("sz_uuid_v4", code, prefix) else if (f == "Queue.unbounded") emitClock("sz_queue_unbounded", code, prefix) else if (f == "Deferred.empty") emitClock("sz_deferred_empty", code, prefix) else if (f == "Fs.mkdirs") emitFsMkdirs(code, vals, owns, prefix) else if (f == "Builder.empty") emitBldNew(code, prefix) else if (f == "Builder.append") emitBldApp(code, vals, owns, prefix) else if (f == "Builder.result") emitBldRes(code, vals, owns, prefix) else if (f == "Fs.read") emitFsRead(code, vals, owns, prefix) else if (f == "Store.get") emitFsReadRt("sz_store_get", code, vals, owns, prefix) else if (f == "Store.delete") emitFsReadRt("sz_store_delete", code, vals, owns, prefix) else if (f == "Fs.write") emitFsWrite(code, vals, owns, prefix) else if (f == "Store.set") emitFsWriteRt("sz_store_set", code, vals, owns, prefix) else if (f == "Store.getShared") emitFsReadRt("sz_store_get_shared", code, vals, owns, prefix) else if (f == "Store.setShared") emitFsWriteRt("sz_store_set_shared", code, vals, owns, prefix) else if (f == "Store.replaceShared") emitFsReadRt("sz_store_replace_shared", code, vals, owns, prefix) else if (f == "Store.deleteShared") emitFsReadRt("sz_store_delete_shared", code, vals, owns, prefix) else if (f == "Store.listShared") emitClock("sz_store_list_shared", code, prefix) else if (f == "Store.appendShared") emitFsWriteRt("sz_store_append_shared", code, vals, owns, prefix) else if (f == "Fs.readBytes") emitFsRead(code, vals, owns, prefix) else if (f == "Fs.writeBytes") emitFsWrite(code, vals, owns, prefix) else if (f == "Fs.list") emitFsList(code, vals, owns, prefix) else if (f == "Fs.canonicalize") emitFsReadRt("sz_fs_canonicalize", code, vals, owns, prefix) else if (f == "Fs.exists") emitFsReadRt("sz_fs_exists", code, vals, owns, prefix) else if (f == "Fs.walk") emitFsReadRt("sz_fs_walk", code, vals, owns, prefix) else if (f == "Fs.delete") emitFsReadRt("sz_fs_delete", code, vals, owns, prefix) else if (f == "Fs.rename") emitFsWriteRt("sz_fs_rename", code, vals, owns, prefix) else if (f == "Net.httpGet" || f == "Net.httpGetBytes" || f == "Net.httpDelete" || f == "Net.httpHead") emitFsWriteRt(netHttpUnaryRt(f), code, vals, owns, prefix) else if (f == "Net.httpGetToFile") emitHttpBody("sz_net_http_get_to_file", code, vals, owns, prefix) else if (f == "Net.httpPost") emitHttpBody("sz_net_http_post", code, vals, owns, prefix) else if (f == "Net.httpPut") emitHttpBody("sz_net_http_put", code, vals, owns, prefix) else if (f == "Net.httpPatch") emitHttpBody("sz_net_http_patch", code, vals, owns, prefix) else if (f == "Net.tcpListen") emitSysI64("sz_net_tcp_listen", code, vals, prefix) else if (f == "Net.udpBind") emitSysI64("sz_net_udp_bind", code, vals, prefix) else if (f == "Net.tcpConnect") emitNetPtrI64("sz_net_tcp_connect", code, vals, owns, prefix) else if (f == "Net.tcpRead") emitNetPtrI64("sz_net_tcp_read", code, vals, owns, prefix) else if (f == "Net.udpRecv") emitNetPtrI64("sz_net_udp_recv", code, vals, owns, prefix) else if (f == "Net.tcpWrite") emitFsWriteRt("sz_net_tcp_write", code, vals, owns, prefix) else if (f == "Net.udpSend") emitNetUdpSend(code, vals, owns, prefix) else if (f == "Net.tcpAccept") emitFsReadRt("sz_net_tcp_accept", code, vals, owns, prefix) else if (f == "Net.tcpClose") emitFsReadRt("sz_net_tcp_close", code, vals, owns, prefix) else if (f == "Net.udpClose") emitFsReadRt("sz_net_udp_close", code, vals, owns, prefix) else if (f == "Random.nextInt") emitSysI64("sz_random_next_int", code, vals, prefix) else if (f == "Sys.getenv") emitFsReadRt("sz_sys_getenv", code, vals, owns, prefix) else if (f == "Sys.write") emitFsReadRt("sz_sys_write", code, vals, owns, prefix) else if (f == "Sys.exec") emitFsReadRt("sz_sys_exec", code, vals, owns, prefix) else if (f == "Sys.spawn") emitFsReadRt("sz_sys_spawn", code, vals, owns, prefix) else if (f == "Sys.kill") emitSysI64("sz_sys_kill", code, vals, prefix) else if (f == "Sys.alive") emitSysI64("sz_sys_alive", code, vals, prefix) else if (f == "Sys.childClose") emitSysI64("sz_sys_child_close", code, vals, prefix) else if (f == "Sys.childRead") emitSysI64I64("sz_sys_child_read", code, vals, prefix) else if (f == "Sys.childWrite") emitSysI64Ptr("sz_sys_child_write", code, vals, owns, prefix) else if (f == "Impurity.runKit") emitClock("sz_impurity_run_kit", code, prefix) else if (f == "Sys.args") emitSysArgs(code, prefix) else if (f == "Sys.read") emitSysI64("sz_sys_read", code, vals, prefix) else if (f == "Sys.readLine") emitClock("sz_sys_read_line", code, prefix) else if (f == "IO.pure") emitIoPure(code, vals, owns, prefix, ps, !List.isEmpty(args) && exprRetTyEns(List.at(args, 0), defs, ens, ps, mod) == "Float") else if (f == "List.range") emitListRange(code, vals, prefix) else if (f == "List.fill") emitListFill(code, vals, owns, prefix, secondNeedsBox(List.at(args, 1), owns, defs, ens, ps, mod), exprRetTyEns(List.at(args, 1), defs, ens, ps, mod) == "Float") else if (f == "List.getOrElse") emitListGetOr(code, vals, owns, prefix, isI64Ty(exprRetTyEns(List.at(args, 2), defs, ens, ps, mod)), thirdNeedsBox(List.at(args, 2), owns, defs, ens, ps, mod)) else if (f == "List.padTo") emitListPadTo(code, vals, owns, prefix, thirdNeedsBox(List.at(args, 2), owns, defs, ens, ps, mod), exprRetTyEns(List.at(args, 2), defs, ens, ps, mod) == "Float") else if (f == "List.max") emitListExtreme("sz_list_max", code, vals, owns, prefix, isI64Ty(exprRetTyEns(Expr.ECall("List.max", args, 0), defs, ens, ps, mod))) else if (f == "List.min") emitListExtreme("sz_list_min", code, vals, owns, prefix, isI64Ty(exprRetTyEns(Expr.ECall("List.min", args, 0), defs, ens, ps, mod))) else if (f == "List.toSet") emitListToSet(code, vals, owns, prefix, args, ps) else if (f == "List.slice") emitListSlice(code, vals, owns, prefix) else if (f == "List.isDefinedAt") emitKitPtrI64I64("sz_list_is_defined_at", code, vals, owns, prefix) else if (f == "List.lengthCompare") emitKitPtrI64I64("sz_list_length_compare", code, vals, owns, prefix) else if (f == "Map.isEmpty" || f == "Set.isEmpty") emitMapSizePred(code, vals, owns, prefix, "eq") else if (f == "Map.nonEmpty" || f == "Set.nonEmpty") emitMapSizePred(code, vals, owns, prefix, "ne") else if (f == "Float.toInt") emitFloatToInt(code, vals, owns, prefix, ps) else if (f == "Float.fromInt") emitFloatFromInt(code, vals, prefix) else if (f == "Float.abs") emitFloatAbs(code, vals, owns, prefix, ps) else if (f == "Float.min") emitFloatMinMax("sz_float_min", code, vals, owns, prefix, ps) else if (f == "Float.max") emitFloatMinMax("sz_float_max", code, vals, owns, prefix, ps) else if (f == "Float.round") emitFloatRound(code, vals, owns, prefix, ps) else if (f == "Float.toStr") emitFloatToStr(code, vals, owns, prefix, ps) else if (f == "Float.format") emitFloatFormat(code, vals, owns, prefix, ps) else if (f == "Oracle.sumTo") emitOracleSumTo(code, vals, prefix) else if (hasEn(ens, f) || isCtorName(f)) emitRec(f, code, vals, owns, prefix, ens, args, ps, defs, mod) else if (isQualCtor(f, ens)) emitPayloadCtorN(qualEn(f), qualName(f), (code, vals, owns), args, prefix, ens, ps, defs, mod) else emitUser(f, code, vals, owns, prefix, defs, args, ens, ps, mod)
 
 def emitUiKit(f: String, code: String, vals: List[String], owns: List[Bool], prefix: String): Slot =
   if (Str.startsWith(f, "Text.")) emitTextKit(f, code, vals, owns, prefix) else if (f == "Theme.metrics") emitThemeMetrics(code, vals, owns, prefix) else if (f == "Theme.light" || f == "Theme.dark" || f == "Theme.colors") emitPalette(f, code, vals, prefix) else if (f == "Color.rgb") emitColorRgb(code, vals, prefix) else if (f == "Color.rgba") emitColorRgba(code, vals, prefix) else if (Str.startsWith(f, "Theme.") || Str.startsWith(f, "Icon.")) emitTheme(f, code, prefix) else if (f == "Ui.run") emitUiRun(code, vals, owns, prefix) else if (Str.startsWith(f, "Ui.")) emitUiSess(f, code, vals, owns, prefix) else if (Str.startsWith(f, "Property.")) emitPropKit(f, code, vals, owns, prefix) else emitViewKit(f, code, vals, owns, prefix)
@@ -2112,13 +2200,13 @@ def viewI64PtrRt(f: String): String =
   if (f == "View.scale") "sz_view_scale" else if (f == "View.rotate") "sz_view_rotate" else if (f == "View.animatedContentSize") "sz_view_animated_content_size" else if (f == "View.expanded") "sz_lang_view_expanded" else if (f == "View.heading") "sz_lang_view_heading" else if (f == "View.background") "sz_lang_view_background" else if (f == "View.padding") "sz_lang_view_padding" else if (f == "View.textColor") "sz_lang_view_text_color" else if (f == "View.fontSize") "sz_lang_view_font_size" else ""
 
 def viewI64I64PtrRt(f: String): String =
-  if (f == "View.maxSize") "sz_lang_view_max_size" else if (f == "View.minSize") "sz_lang_view_min_size" else if (f == "View.sized") "sz_lang_view_sized" else if (f == "View.positioned") "sz_lang_view_positioned" else if (f == "View.aspectRatio") "sz_lang_view_aspect_ratio" else if (f == "View.fraction") "sz_lang_view_fraction" else ""
+  if (f == "View.maxSize") "sz_lang_view_max_size" else if (f == "View.minSize") "sz_lang_view_min_size" else if (f == "View.sized") "sz_lang_view_sized" else if (f == "View.positioned") "sz_lang_view_positioned" else if (f == "View.aspectRatio") "sz_lang_view_aspect_ratio" else if (f == "View.fraction") "sz_lang_view_fraction" else if (f == "View.border") "sz_lang_view_border" else ""
 
 def viewI32PtrRt(f: String): String =
   if (f == "View.opacity") "sz_view_opacity" else if (f == "View.maxLines") "sz_view_max_lines" else if (f == "View.gap") "sz_view_gap" else if (f == "View.radius") "sz_view_radius" else ""
 
 def viewI32I32PtrRt(f: String): String =
-  if (f == "View.align") "sz_view_align" else if (f == "View.border") "sz_view_border" else ""
+  if (f == "View.align") "sz_view_align" else ""
 
 def viewPtr2Drop1Rt(f: String): String =
   if (f == "View.textField") "sz_lang_view_text_field" else if (f == "View.circularProgress") "sz_lang_view_circular_progress" else if (f == "View.progress") "sz_lang_view_progress" else if (f == "View.checkbox") "sz_lang_view_checkbox" else if (f == "View.switch") "sz_lang_view_switch" else if (f == "View.chip") "sz_lang_view_chip" else if (f == "View.filterChip") "sz_lang_view_filter_chip" else if (f == "View.inputChip") "sz_lang_view_input_chip" else if (f == "View.checkboxListTile") "sz_lang_view_checkbox_list_tile" else if (f == "View.switchListTile") "sz_lang_view_switch_list_tile" else ""
@@ -2230,12 +2318,12 @@ def emitViewEachJoin(src: Slot, fn: Expr, elemTy: String, prefix: String, strs: 
 
 def emitEachLamTy(e: Expr, elemTy: String, prefix: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String): Slot =
   e match {
-    case Expr.ELam(p, _, body) => emitLam2(emitNethGoTy(prefix, p, body, dropParam(ps, p), strs, defs, ens, loc, false, eachBindTy(p, body, dropParam(ps, p), defs, elemTy)), emitPackEnv(copyPs(ps), Str.concat(prefix, "_e")), prefix)
+    case Expr.ELam(p, _, body) => emitLam2(emitNethGoTy(prefix, p, body, dropParam(ps, p), strs, defs, ens, loc, false, eachBindTy(p, body, dropParam(ps, p), defs, elemTy, ens)), emitPackEnv(copyPs(ps), Str.concat(prefix, "_e")), prefix)
     case _ => emitExpr(e, prefix, strs, defs, ens, ps, loc)
   }
 
-def eachBindTy(p: String, body: Expr, rest: List[Param], defs: Ftab, elemTy: String): String =
-  if (p == "__tup" || p == "__p" || p == "_ph") nethBindTy(p, body, rest, defs) else if (elemTy != "") elemTy else nethBindTy(p, body, rest, defs)
+def eachBindTy(p: String, body: Expr, rest: List[Param], defs: Ftab, elemTy: String, ens: List[En]): String =
+  if (p == "__tup" || p == "__p" || p == "_ph") nethBindTy(p, body, rest, defs, ens) else if (elemTy != "") elemTy else nethBindTy(p, body, rest, defs, ens)
 
 def eachElemTy(e: Expr, defs: Ftab, ens: List[En], ps: List[Param], loc: String): String =
   eachElemOf(exprRetTyEns(e, defs, ens, ps, loc))
@@ -2733,7 +2821,22 @@ def emitApplyLam(p: String, body: Expr, args: List[Expr], prefix: String, strs: 
   emitApplyLamGo(p, body, applyScrut(args), prefix, strs, defs, ens, ps, loc, fid)
 
 def emitApplyLamGo(p: String, body: Expr, argE: Expr, prefix: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, fid: Int): Slot =
-  emitApplyLamSlot(p, body, emitExprFid(argE, Str.concat(prefix, "_aa"), strs, defs, ens, ps, loc, fid + fmCount(body)), argE, prefix, strs, defs, ens, ps, loc, fid)
+  emitApplyLamSlot(p, body, emitApplyLamArg(p, body, argE, Str.concat(prefix, "_aa"), strs, defs, ens, ps, loc, fid), argE, prefix, strs, defs, ens, ps, loc, fid)
+
+private def emitApplyLamArg(p: String, body: Expr, argE: Expr, prefix: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, fid: Int): Slot =
+  emitApplyLamArgHit(p, body, argE, emitLamPinArgTy(p, body, argE, defs, ens, ps, loc), prefix, strs, defs, ens, ps, loc, fid)
+
+private def emitLamPinArgTy(p: String, body: Expr, argE: Expr, defs: Ftab, ens: List[En], ps: List[Param], loc: String): String =
+  argE match {
+    case Expr.ELam(_, ann, _) => if (ann != "" || p == "") "" else Check.lamPinExpr(p, "", body, Check.bindParams(ps, Check.envSelfMod(locMod(loc))), defs, ens)
+    case _ => ""
+  }
+
+private def emitApplyLamArgHit(p: String, body: Expr, argE: Expr, pinTy: String, prefix: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, fid: Int): Slot =
+  if (pinTy == "" || Check.isLooseEn(pinTy, ens)) emitExprFid(argE, prefix, strs, defs, ens, ps, loc, fid + fmCount(body)) else argE match {
+  case Expr.ELam(p2, _, b2) => emitLamTyped(p2, pinTy, b2, prefix, strs, defs, ens, ps, loc)
+  case _ => emitExprFid(argE, prefix, strs, defs, ens, ps, loc, fid + fmCount(body))
+}
 
 def emitApplyLamSlot(p: String, body: Expr, arg: Slot, argE: Expr, prefix: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, fid: Int): Slot =
   emitApplyLamTyped(p, body, arg, slotBindI64(arg, argE, ps, defs), applyBindTyPin(p, body, argE, defs, ens, ps, loc), prefix, strs, defs, ens, ps, loc, fid)
@@ -3924,7 +4027,7 @@ def emitCtorOrQualKit(en: String, name: String, args: List[Expr], prefix: String
   if (isEmitKit(Str.concat(en, Str.concat(".", name)), defs)) emitCall(Str.concat(en, Str.concat(".", name)), args, prefix, strs, defs, ens, ps, loc, fid) else if (hasEn(ens, en)) emitPayloadCtor(en, name, args, prefix, strs, defs, ens, ps, loc, fid) else emitQual(en, name, args, prefix, strs, defs, ens, ps, loc, fid)
 
 def isEmitKit(f: String, defs: Ftab): Bool =
-  isUiKit(f, defs) || f == "List.setAt" || f == "List.join" || kitUnaryPtr(f) != "" || kitUnaryI64(f) != "" || kitPtrI64(f) != "" || kitBinaryPtr(f) != "" || kitBinaryI64(f) != "" || isJsonExtra(f) || isRtExtra(f) || isHoKit(f) || f == "Map.empty" || f == "Set.empty" || f == "List.empty" || f == "Str.replace" || f == "Str.replaceMatch" || f == "Str.padLeft" || f == "Str.padRight" || f == "Map.set" || f == "Set.add" || f == "Map.getOrElse" || f == "Clock.iso8601" || f == "Clock.formatDate" || f == "Clock.year" || f == "Clock.month" || f == "Clock.day" || f == "Clock.dayOfWeek" || f == "Clock.addDays" || f == "Clock.zone" || f == "Clock.monotonic" || f == "Clock.realTime" || f == "Store.get" || f == "Store.set" || f == "Store.delete" || f == "Fs.mkdirs" || f == "Fs.canonicalize" || f == "Fs.exists" || f == "Fs.walk" || f == "Fs.delete" || f == "List.len" || f == "List.concat" || f == "List.reverse" || f == "List.head" || f == "List.tail" || f == "List.isEmpty" || f == "List.cons" || f == "List.at" || f == "Str.fromInt" || f == "Str.fromBool" || f == "Str.concat" || f == "Str.len" || f == "Str.byteLen" || f == "Str.byteSlice" || f == "Fs.read" || f == "Fs.write" || f == "Fs.readBytes" || f == "Fs.writeBytes" || f == "Fs.list" || f == "IO.pure" || f == "Sys.getenv" || f == "Impurity.runKit" || f == "Net.serveOnce" || f == "Net.serve" || f == "Net.serveOnceTls" || f == "Net.serveTls" || f == "Net.serveOnceTlsFiles" || f == "Net.serveTlsFiles" || isNetEmit(f) || f == "Queue.unbounded" || f == "Deferred.empty" || f == "Float.toInt" || f == "Float.fromInt" || f == "Float.abs" || f == "Float.min" || f == "Float.max" || f == "Float.round" || f == "Float.toStr" || f == "Float.parse" || f == "Float.format" || f == "Map.isEmpty" || f == "Set.isEmpty" || f == "Map.nonEmpty" || f == "Set.nonEmpty" || f == "List.range" || f == "List.fill" || f == "List.getOrElse" || f == "List.padTo" || f == "List.max" || f == "List.min" || f == "List.sort" || f == "List.toSet" || f == "List.slice" || f == "List.isDefinedAt" || f == "List.lengthCompare" || f == "List.tabulate" || f == "List.segmentLength" || isTlKit(f) || f == "Net.retryAfterMillis" || f == "Oracle.sumTo" || f == "Fs.rename" || f == "Random.nextInt" || f == "Uuid.v4" || f == "Fuzz.driver"
+  isUiKit(f, defs) || f == "List.setAt" || f == "List.join" || kitUnaryPtr(f) != "" || kitUnaryI64(f) != "" || kitPtrI64(f) != "" || kitBinaryPtr(f) != "" || kitBinaryI64(f) != "" || isJsonExtra(f) || isRtExtra(f) || isHoKit(f) || f == "Map.empty" || f == "Set.empty" || f == "List.empty" || f == "Str.replace" || f == "Str.replaceMatch" || f == "Str.padLeft" || f == "Str.padRight" || f == "Map.set" || f == "Set.add" || f == "Map.getOrElse" || f == "Clock.iso8601" || f == "Clock.formatDate" || f == "Clock.year" || f == "Clock.month" || f == "Clock.day" || f == "Clock.dayOfWeek" || f == "Clock.addDays" || f == "Clock.zone" || f == "Clock.monotonic" || f == "Clock.realTime" || f == "Store.get" || f == "Store.set" || f == "Store.delete" || f == "Store.getShared" || f == "Store.setShared" || f == "Store.replaceShared" || f == "Store.deleteShared" || f == "Store.listShared" || f == "Store.appendShared" || f == "Fs.mkdirs" || f == "Fs.canonicalize" || f == "Fs.exists" || f == "Fs.walk" || f == "Fs.delete" || f == "List.len" || f == "List.concat" || f == "List.reverse" || f == "List.head" || f == "List.tail" || f == "List.isEmpty" || f == "List.cons" || f == "List.at" || f == "Str.fromInt" || f == "Str.fromBool" || f == "Str.concat" || f == "Str.len" || f == "Str.byteLen" || f == "Str.byteSlice" || f == "Fs.read" || f == "Fs.write" || f == "Fs.readBytes" || f == "Fs.writeBytes" || f == "Fs.list" || f == "IO.pure" || f == "Sys.getenv" || f == "Impurity.runKit" || f == "Net.serveOnce" || f == "Net.serve" || f == "Net.serveOnceTls" || f == "Net.serveTls" || f == "Net.serveOnceTlsFiles" || f == "Net.serveTlsFiles" || isNetEmit(f) || f == "Queue.unbounded" || f == "Deferred.empty" || f == "Float.toInt" || f == "Float.fromInt" || f == "Float.abs" || f == "Float.min" || f == "Float.max" || f == "Float.round" || f == "Float.toStr" || f == "Float.parse" || f == "Float.format" || f == "Map.isEmpty" || f == "Set.isEmpty" || f == "Map.nonEmpty" || f == "Set.nonEmpty" || f == "List.range" || f == "List.fill" || f == "List.getOrElse" || f == "List.padTo" || f == "List.max" || f == "List.min" || f == "List.sort" || f == "List.toSet" || f == "List.slice" || f == "List.isDefinedAt" || f == "List.lengthCompare" || f == "List.tabulate" || f == "List.segmentLength" || isTlKit(f) || f == "Net.retryAfterMillis" || f == "Oracle.sumTo" || f == "Fs.rename" || f == "Random.nextInt" || f == "Uuid.v4" || f == "Fuzz.driver"
 
 def isNetEmit(f: String): Bool =
   f == "Net.httpGetToFile" || f == "Net.httpGet" || f == "Net.httpGetBytes" || f == "Net.httpHead" || f == "Net.httpDelete" || f == "Net.httpPost" || f == "Net.httpPut" || f == "Net.httpPatch" || f == "Net.tcpConnect" || f == "Net.tcpListen" || f == "Net.tcpAccept" || f == "Net.tcpRead" || f == "Net.tcpWrite" || f == "Net.tcpClose" || f == "Net.udpBind" || f == "Net.udpSend" || f == "Net.udpRecv" || f == "Net.udpClose"
@@ -4137,11 +4240,11 @@ def patTag2(dot: Int, pat: String, ens: List[En]): Int =
 def emitMatch(s: Expr, arms: List[Arm], moff: Int, prefix: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, fid: Int): Slot =
   s match {
     case Expr.EVar(n, _) => emitMatchV(n, arms, moff, prefix, strs, defs, ens, ps, loc, fid)
-    case _ => emitMatch1(emitExprFid(s, Str.concat(prefix, "_sc"), strs, defs, ens, ps, loc, fid), qualifyMatchArms(arms, exprRetTyEns(s, defs, ens, ps, loc), ens), moff, prefix, strs, defs, Check.specializeEnums(ens, exprRetTyEns(s, defs, ens, ps, loc)), ps, loc, matchSlots(exprRetTyEns(s, defs, ens, ps, loc)), isI64Ty(exprRetTyEns(s, defs, ens, ps, loc)) || exprIsI64(s, ps, defs), fid + fmCount(s))
+    case _ => emitMatch1(emitExprFid(s, Str.concat(prefix, "_sc"), strs, defs, ens, ps, loc, fid), qualifyMatchArms(arms, exprRetTyEns(s, defs, ens, ps, loc), ens), moff, prefix, strs, defs, Check.specializeEnums(ens, exprRetTyEns(s, defs, ens, ps, loc)), ps, loc, matchSlots(exprRetTyEns(s, defs, ens, ps, loc)), isI64Ty(exprRetTyEns(s, defs, ens, ps, loc)) || exprIsI64(s, ps, defs), fid + fmCount(s), ens)
   }
 
 def emitMatchV(n: String, arms: List[Arm], moff: Int, prefix: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, fid: Int): Slot =
-  emitMatch1(emitExpr(Expr.EVar(n, 0), Str.concat(prefix, "_sc"), strs, defs, ens, ps, loc), qualifyMatchArms(arms, paramTy(ps, n), ens), moff, prefix, strs, defs, Check.specializeEnums(ens, paramTy(ps, n)), ps, loc, matchSlots(paramTy(ps, n)), paramIsI64(ps, n), fid)
+  emitMatch1(emitExpr(Expr.EVar(n, 0), Str.concat(prefix, "_sc"), strs, defs, ens, ps, loc), qualifyMatchArms(arms, paramTy(ps, n), ens), moff, prefix, strs, defs, Check.specializeEnums(ens, paramTy(ps, n)), ps, loc, matchSlots(paramTy(ps, n)), paramIsI64(ps, n), fid, ens)
 
 def qualifyMatchArms(arms: List[Arm], ty: String, ens: List[En]): List[Arm] =
   if (List.isEmpty(arms)) arms else qualifyMatchArm(List.at(arms, 0), ty, ens) :: qualifyMatchArms(List.tail(arms), ty, ens)
@@ -4195,9 +4298,9 @@ def slotInt(tys: List[String], k: Int): Bool =
 def oneArm(arms: List[Arm]): Bool =
   !List.isEmpty(arms) && List.isEmpty(List.tail(arms))
 
-def emitMatch1(se: Slot, arms: List[Arm], moff: Int, prefix: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, tys: List[String], asI64: Bool, fid: Int): Slot =
+def emitMatch1(se: Slot, arms: List[Arm], moff: Int, prefix: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, tys: List[String], asI64: Bool, fid: Int, baseEns: List[En]): Slot =
   se match {
-    case Slot(sc, sv, owned) => emitMatchRelease(emitMatchOksFirst(sc, emitOks(arms, moff, prefix, strs, defs, ens, ps, loc, 0, tys, sv, asI64, fid, !owned && oneArm(arms)), arms, prefix, sv, ens, strs, tys, moff), sv, owned)
+    case Slot(sc, sv, owned) => emitMatchRelease(emitMatchOksFirst(sc, emitOks(arms, moff, prefix, strs, defs, ens, ps, loc, 0, tys, sv, asI64, fid, !owned && oneArm(arms), baseEns), arms, prefix, sv, ens, strs, tys, moff), sv, owned)
   }
 
 def emitMatchRelease(result: Slot, value: String, owned: Bool): Slot =
@@ -4634,33 +4737,33 @@ def hasComma(s: String): Bool =
 def emitPayload2(prefix: String, i: Int, scrut: String, isInt: Bool): String =
   join(line(Str.concat(tmp(fpre(prefix, i), "pl"), Str.concat("call ptr @sz_adt_payload(ptr ", Str.concat(scrut, ")")))), if (isInt) line(Str.concat(tmp(fpre(prefix, i), "b0"), Str.concat("call i64 @sz_unbox_i64(ptr ", Str.concat(pct(fpre(prefix, i), "pl"), ")")))) else "")
 
-def emitOks(arms: List[Arm], moff: Int, prefix: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, i: Int, tys: List[String], sv: String, asI64: Bool, fid: Int, borrow: Bool): (String, List[String], Bool, Bool) =
-  if (List.isEmpty(arms)) ("", noStr(), false, false) else emitOks0(List.at(arms, 0), List.tail(arms), moff, prefix, strs, defs, ens, ps, loc, i, tys, sv, asI64, fid, borrow)
+def emitOks(arms: List[Arm], moff: Int, prefix: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, i: Int, tys: List[String], sv: String, asI64: Bool, fid: Int, borrow: Bool, baseEns: List[En]): (String, List[String], Bool, Bool) =
+  if (List.isEmpty(arms)) ("", noStr(), false, false) else emitOks0(List.at(arms, 0), List.tail(arms), moff, prefix, strs, defs, ens, ps, loc, i, tys, sv, asI64, fid, borrow, baseEns)
 
-def emitOks0(arm: Arm, rest: List[Arm], moff: Int, prefix: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, i: Int, tys: List[String], sv: String, asI64: Bool, fid: Int, borrow: Bool): (String, List[String], Bool, Bool) =
+def emitOks0(arm: Arm, rest: List[Arm], moff: Int, prefix: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, i: Int, tys: List[String], sv: String, asI64: Bool, fid: Int, borrow: Bool, baseEns: List[En]): (String, List[String], Bool, Bool) =
   arm match {
-    case Arm(pat, g, body) => emitOks1g(g, pat, covSlot(body, moff, Str.fromInt(i), emitOkSlotPat(pat, body, prefix, strs, defs, ens, ps, loc, i, tys, sv, asI64, fid, borrow), loc, strs, Str.concat(prefix, Str.concat("_cv", Str.fromInt(i)))), rest, moff, prefix, strs, defs, ens, ps, loc, i, tys, sv, List.isEmpty(rest), asI64, fid + fmCount(body), borrow)
+    case Arm(pat, g, body) => emitOks1g(g, pat, covSlot(body, moff, Str.fromInt(i), emitOkSlotPat(pat, body, prefix, strs, defs, ens, ps, loc, i, tys, sv, asI64, fid, borrow, baseEns), loc, strs, Str.concat(prefix, Str.concat("_cv", Str.fromInt(i)))), rest, moff, prefix, strs, defs, ens, ps, loc, i, tys, sv, List.isEmpty(rest), asI64, fid + fmCount(body), borrow, baseEns)
   }
 
-def emitOkSlotPat(pat: String, body: Expr, prefix: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, i: Int, tys: List[String], sv: String, asI64: Bool, fid: Int, borrow: Bool): Slot =
-  if (pat == "()") emitOkPatternBody(body, Str.concat(prefix, Str.concat("_a0_", Str.fromInt(i))), strs, defs, ens, ps, loc, fid, borrow) else if (isAsPat(pat)) emitOkSlotPat(stripAs(pat), rewriteBind(body, asName(pat), ssaName(sv)), prefix, strs, defs, ens, ps, loc, i, tys, sv, asI64, fid, borrow) else if (isVarPat(pat, ens)) emitOkVar(pat, body, prefix, strs, defs, ens, ps, loc, i, sv, asI64, fid) else emitOkSlotPat2(pat, body, prefix, strs, defs, ens, ps, loc, i, tys, fid, borrow)
+def emitOkSlotPat(pat: String, body: Expr, prefix: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, i: Int, tys: List[String], sv: String, asI64: Bool, fid: Int, borrow: Bool, baseEns: List[En]): Slot =
+  if (pat == "()") emitOkPatternBody(body, Str.concat(prefix, Str.concat("_a0_", Str.fromInt(i))), strs, defs, ens, ps, loc, fid, borrow, baseEns) else if (isAsPat(pat)) emitOkSlotPat(stripAs(pat), rewriteBind(body, asName(pat), ssaName(sv)), prefix, strs, defs, ens, ps, loc, i, tys, sv, asI64, fid, borrow, baseEns) else if (isVarPat(pat, ens)) emitOkVar(pat, body, prefix, strs, defs, ens, ps, loc, i, sv, asI64, fid, baseEns) else emitOkSlotPat2(pat, body, prefix, strs, defs, ens, ps, loc, i, tys, fid, borrow, baseEns)
 
 def isVarPat(pat: String, ens: List[En]): Bool =
   isSimpleBind(pat) && !isOrPat(pat) && !isTuplePat(pat) && dotAt(pat, 0) < 0 && pat != "_" && pat != "[]" && enOfCase(ens, patCore(pat)) == "" && !isIntPat(pat) && !isBoolPat(pat) && !isStrPat(pat)
 
-def emitOkVar(pat: String, body: Expr, prefix: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, i: Int, sv: String, asI64: Bool, fid: Int): Slot =
-  emitOkVarBps(bindStem(prefix, i, asI64), rewriteBind(body, pat, bindStem(prefix, i, asI64)), prefix, strs, defs, ens, Param(bindStem(prefix, i, asI64), if (asI64) "Int" else "", "", "") :: dropParam(ps, pat), loc, i, sv, asI64, fid)
+def emitOkVar(pat: String, body: Expr, prefix: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, i: Int, sv: String, asI64: Bool, fid: Int, baseEns: List[En]): Slot =
+  emitOkVarBps(bindStem(prefix, i, asI64), rewriteBind(body, pat, bindStem(prefix, i, asI64)), prefix, strs, defs, ens, Param(bindStem(prefix, i, asI64), if (asI64) "Int" else "", "", "") :: dropParam(ps, pat), loc, i, sv, asI64, fid, baseEns)
 
-def emitOkVarBps(pat: String, body: Expr, prefix: String, strs: Strs, defs: Ftab, ens: List[En], bps: List[Param], loc: String, i: Int, sv: String, asI64: Bool, fid: Int): Slot =
-  emitOkVar2(bindAliasTy(pat, sv, asI64), emitOkOwned(emitExprFid(body, Str.concat(prefix, Str.concat("_a0_", Str.fromInt(i))), strs, defs, ens, bps, loc, fid), bps), asI64)
+def emitOkVarBps(pat: String, body: Expr, prefix: String, strs: Strs, defs: Ftab, ens: List[En], bps: List[Param], loc: String, i: Int, sv: String, asI64: Bool, fid: Int, baseEns: List[En]): Slot =
+  emitOkVar2(bindAliasTy(pat, sv, asI64), emitOkOwned(emitExprFid(body, Str.concat(prefix, Str.concat("_a0_", Str.fromInt(i))), strs, defs, baseEns, bps, loc, fid), bps), asI64)
 
 def emitOkVar2(alias: String, s: Slot, asI64: Bool): Slot =
   s match {
     case Slot(code, val, owned) => Slot(join(alias, code), val, owned || !asI64)
   }
 
-def emitOkSlotPat2(pat: String, body: Expr, prefix: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, i: Int, tys: List[String], fid: Int, borrow: Bool): Slot =
-  if (isOrPat(pat)) emitOkSlotPat2(orLeft(pat), body, prefix, strs, defs, ens, ps, loc, i, tys, fid, borrow) else if (isConsPat(pat)) emitOkCons(pat, body, prefix, strs, defs, ens, ps, loc, i, tys, fid, borrow) else if (isConsPat(patBind(pat))) emitOkCons(patBind(pat), body, prefix, strs, defs, ens, ps, loc, i, tys, fid, borrow) else if (isTuplePat(pat)) emitOkTuple(pat, body, prefix, strs, defs, ens, ps, loc, i, tys, fid) else if (hasComma(patBind(pat)) || namedMulti(pat, ens)) emitOkFields(pat, body, prefix, strs, defs, ens, ps, loc, i, fid, borrow) else emitOkNestedBind(fieldBind(patBind(pat)), bindStem(prefix, i, bindIsInt(pat, ens)), fieldTy(ens, patCore(pat)), body, prefix, strs, defs, ens, ps, loc, i, fid, borrow)
+def emitOkSlotPat2(pat: String, body: Expr, prefix: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, i: Int, tys: List[String], fid: Int, borrow: Bool, baseEns: List[En]): Slot =
+  if (isOrPat(pat)) emitOkSlotPat2(orLeft(pat), body, prefix, strs, defs, ens, ps, loc, i, tys, fid, borrow, baseEns) else if (isConsPat(pat)) emitOkCons(pat, body, prefix, strs, defs, ens, ps, loc, i, tys, fid, borrow, baseEns) else if (isConsPat(patBind(pat))) emitOkCons(patBind(pat), body, prefix, strs, defs, ens, ps, loc, i, tys, fid, borrow, baseEns) else if (isTuplePat(pat)) emitOkTuple(pat, body, prefix, strs, defs, ens, ps, loc, i, tys, fid, baseEns) else if (hasComma(patBind(pat)) || namedMulti(pat, ens)) emitOkFields(pat, body, prefix, strs, defs, ens, ps, loc, i, fid, borrow, baseEns) else emitOkNestedBind(fieldBind(patBind(pat)), bindStem(prefix, i, bindIsInt(pat, ens)), fieldTy(ens, patCore(pat)), body, prefix, strs, defs, ens, ps, loc, i, fid, borrow, baseEns)
 
 def patternPayloadParams(pat: String, prefix: String, i: Int, ens: List[En], ps: List[Param]): List[Param] =
   if (!isPatternName(fieldBind(patBind(pat)))) ps else Param(bindStem(prefix, i, bindIsInt(pat, ens)), fieldTy(ens, patCore(pat)), "", "") :: ps
@@ -4680,11 +4783,11 @@ def fieldBind(s: String): String =
 def fieldNameOf(s: String): String =
   if (namedEqAt(s, 0) < 0) s else Str.slice(s, 0, namedEqAt(s, 0))
 
-def emitOkCons(pat: String, body: Expr, prefix: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, i: Int, tys: List[String], fid: Int, borrow: Bool): Slot =
-  emitOkConsNest(consTail(pat), prefix, i, tys, emitOkPatternBody(rewriteCons(pat, body, prefix, i, slotInt(tys, 0)), Str.concat(prefix, Str.concat("_a0_", Str.fromInt(i))), strs, defs, ens, consPayloadParams(pat, prefix, i, tys, ps), loc, fid, borrow))
+def emitOkCons(pat: String, body: Expr, prefix: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, i: Int, tys: List[String], fid: Int, borrow: Bool, baseEns: List[En]): Slot =
+  emitOkConsNest(consTail(pat), prefix, i, tys, emitOkPatternBody(rewriteCons(pat, body, prefix, i, slotInt(tys, 0)), Str.concat(prefix, Str.concat("_a0_", Str.fromInt(i))), strs, defs, ens, consPayloadParams(pat, prefix, i, tys, ps), loc, fid, borrow, baseEns))
 
-def emitOkPatternBody(body: Expr, prefix: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, fid: Int, borrow: Bool): Slot =
-  emitOkTyped(emitExprFid(body, prefix, strs, defs, ens, ps, loc, fid), exprRetTyEns(body, defs, ens, ps, loc), borrow)
+def emitOkPatternBody(body: Expr, prefix: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, fid: Int, borrow: Bool, baseEns: List[En]): Slot =
+  emitOkTyped(emitExprFid(body, prefix, strs, defs, baseEns, ps, loc, fid), exprRetTyEns(body, defs, baseEns, ps, loc), borrow)
 
 def emitOkTyped(s: Slot, ty: String, borrow: Bool): Slot =
   if (s.owned || isI64Ty(ty) || borrow) s else Slot(join(s.code, retPtr(s.val)), s.val, true)
@@ -4736,8 +4839,8 @@ def consTailParams(t: String, prefix: String, i: Int, ty: String, ps: List[Param
 def patternParam(bind: String, stem: String, ty: String, ps: List[Param]): List[Param] =
   if (!keepBind(bind) || bind == "[]") ps else Param(stem, ty, "", "") :: ps
 
-def emitOkFields(pat: String, body: Expr, prefix: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, i: Int, fid: Int, borrow: Bool): Slot =
-  emitOkPatternBody(rewriteFields(splitPat(patBind(pat)), body, prefix, i, 0, payloadTys(ens, patCore(pat)), payloadNames(ens, patCore(pat)), ens), Str.concat(prefix, Str.concat("_a0_", Str.fromInt(i))), strs, defs, ens, fieldPayloadParams(splitPat(patBind(pat)), payloadTys(ens, patCore(pat)), payloadNames(ens, patCore(pat)), prefix, i, 0, ens, ps), loc, fid, borrow)
+def emitOkFields(pat: String, body: Expr, prefix: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, i: Int, fid: Int, borrow: Bool, baseEns: List[En]): Slot =
+  emitOkPatternBody(rewriteFields(splitPat(patBind(pat)), body, prefix, i, 0, payloadTys(ens, patCore(pat)), payloadNames(ens, patCore(pat)), ens), Str.concat(prefix, Str.concat("_a0_", Str.fromInt(i))), strs, defs, ens, fieldPayloadParams(splitPat(patBind(pat)), payloadTys(ens, patCore(pat)), payloadNames(ens, patCore(pat)), prefix, i, 0, ens, ps), loc, fid, borrow, baseEns)
 
 def fieldPayloadParams(ns: List[String], fts: List[String], names: List[String], prefix: String, i: Int, k: Int, ens: List[En], ps: List[Param]): List[Param] =
   if (List.isEmpty(ns)) ps else fieldPayloadParams(List.tail(ns), fts, names, prefix, i, k + 1, ens, fieldPayloadParam(List.at(ns, 0), fts, names, prefix, i, k, ens, ps))
@@ -4799,11 +4902,11 @@ def caseNames3(h: EnCase, rest: List[EnCase], ctor: String): List[String] =
 def fieldStem(prefix: String, i: Int, k: Int, isInt: Bool): String =
   Str.concat(fpre(prefix, i), Str.concat(if (isInt) "_b" else "_c", Str.fromInt(k)))
 
-def emitOkTuple(pat: String, body: Expr, prefix: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, i: Int, tys: List[String], fid: Int): Slot =
-  emitOkTuple2(pat, rewriteTuple(pat, body, prefix, i, tys, ens), prefix, strs, defs, ens, loc, i, stemBps(pat, prefix, i, tys, ens, ps), fid)
+def emitOkTuple(pat: String, body: Expr, prefix: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, i: Int, tys: List[String], fid: Int, baseEns: List[En]): Slot =
+  emitOkTuple2(pat, rewriteTuple(pat, body, prefix, i, tys, ens), prefix, strs, defs, ens, loc, i, stemBps(pat, prefix, i, tys, ens, ps), fid, baseEns)
 
-def emitOkTuple2(pat: String, body: Expr, prefix: String, strs: Strs, defs: Ftab, ens: List[En], loc: String, i: Int, bps: List[Param], fid: Int): Slot =
-  emitOkTupleJoin(emitOkOwned(emitExprFid(body, Str.concat(prefix, Str.concat("_a0_", Str.fromInt(i))), strs, defs, ens, bps, loc, fid), bps), exprIsI64(body, bps, defs))
+def emitOkTuple2(pat: String, body: Expr, prefix: String, strs: Strs, defs: Ftab, ens: List[En], loc: String, i: Int, bps: List[Param], fid: Int, baseEns: List[En]): Slot =
+  emitOkTupleJoin(emitOkOwned(emitExprFid(body, Str.concat(prefix, Str.concat("_a0_", Str.fromInt(i))), strs, defs, baseEns, bps, loc, fid), bps), exprIsI64(body, bps, defs))
 
 def emitOkTupleJoin(s: Slot, asI64: Bool): Slot =
   s match {
@@ -4864,8 +4967,8 @@ def trimPat(s: String): String =
 def trimPat2(s: String, a: Int, b: Int): String =
   if (a >= b) "" else if (Str.charAt(s, a) == 32) trimPat2(s, a + 1, b) else if (Str.charAt(s, b - 1) == 32) trimPat2(s, a, b - 1) else Str.slice(s, a, b)
 
-def emitOkNestedBind(bind: String, stem: String, ty: String, body: Expr, prefix: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, i: Int, fid: Int, borrow: Bool): Slot =
-  emitOkPatternBody(rewriteNested(bind, stem, ty, ens, body), Str.concat(prefix, Str.concat("_a0_", Str.fromInt(i))), strs, defs, ens, nestBps(bind, stem, ty, ens, ps), loc, fid, borrow)
+def emitOkNestedBind(bind: String, stem: String, ty: String, body: Expr, prefix: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, i: Int, fid: Int, borrow: Bool, baseEns: List[En]): Slot =
+  emitOkPatternBody(rewriteNested(bind, stem, ty, ens, body), Str.concat(prefix, Str.concat("_a0_", Str.fromInt(i))), strs, defs, ens, nestBps(bind, stem, ty, ens, ps), loc, fid, borrow, baseEns)
 
 def rewriteBind(e: Expr, from: String, to: String): Expr =
   if (from == "") e else rewriteBind1(e, from, to)
@@ -4970,9 +5073,9 @@ def rewriteBindArm(arm: Arm, from: String, to: String): Arm =
     case Arm(pat, g, body) => if (Check.patternBindsName(pat, from)) arm else Arm(pat, if (g == "") g else Parse.pretty0(rewriteBind(parseGuard(g), from, to)), rewriteBind(body, from, to))
   }
 
-def emitOks1g(g: String, pat: String, s: Slot, rest: List[Arm], moff: Int, prefix: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, i: Int, tys: List[String], sv: String, last: Bool, asI64: Bool, fid: Int, borrow: Bool): (String, List[String], Bool, Bool) =
+def emitOks1g(g: String, pat: String, s: Slot, rest: List[Arm], moff: Int, prefix: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, i: Int, tys: List[String], sv: String, last: Bool, asI64: Bool, fid: Int, borrow: Bool, baseEns: List[En]): (String, List[String], Bool, Bool) =
   s match {
-    case Slot(code, val, owned) => emitOks2g(g, pat, val, owned, code, emitOks(rest, moff, prefix, strs, defs, ens, ps, loc, i + 1, tys, sv, asI64, fid, borrow), prefix, i, last, strs, defs, ens, ps, loc, sv, asI64)
+    case Slot(code, val, owned) => emitOks2g(g, pat, val, owned, code, emitOks(rest, moff, prefix, strs, defs, ens, ps, loc, i + 1, tys, sv, asI64, fid, borrow, baseEns), prefix, i, last, strs, defs, ens, ps, loc, sv, asI64)
   }
 
 def emitOks2g(g: String, pat: String, val: String, owned: Bool, code: String, p: (String, List[String], Bool, Bool), prefix: String, i: Int, last: Bool, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, sv: String, asI64: Bool): (String, List[String], Bool, Bool) =
@@ -5112,7 +5215,9 @@ def isIoTy(ret: String): Bool =
   Str.len(ret) >= 2 && Str.slice(ret, 0, 2) == "IO"
 
 def emitDefByRet(name: String, mod: String, ret: String, ps: List[Param], body: Expr, strs: Strs, defs: Ftab, ens: List[En], loc: String): String =
-  stampNeth(stampCont(Str.concat(emitDefConts(ret, body, strs, defs, ens, ps, loc), emitDefBody(name, mod, ret, ps, body, strs, defs, ens, loc)), contKey(mod, name)), contKey(mod, name))
+  for {
+    tps = tagMoveViewPs(ps)
+  } yield stampNeth(stampCont(Str.concat(emitDefConts(ret, body, strs, defs, ens, tps, loc), emitDefBody(name, mod, ret, tps, body, strs, defs, ens, loc)), contKey(mod, name)), contKey(mod, name))
 
 def emitDefConts(ret: String, body: Expr, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String): String =
   if (isIoTy(ret) || fmCount(body) > 0) emitConts(body, strs, defs, ens, ps, loc) else ""
@@ -5159,23 +5264,23 @@ def emitDefTcoMatch(name: String, mod: String, ret: String, ps: List[Param], s: 
   emitDefTcoIf3(llvmRet(ret), symOf(mod, name), defParamsTco(ps), join(emitTcoPrep(ps), emitMatchTail(s, arms, moff, name, llvmRet(ret), strs, defs, ens, ps, loc)), loc, strs)
 
 def emitMatchTail(s: Expr, arms: List[Arm], moff: Int, fname: String, tret: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String): String =
-  emitMatchTail1(emitExpr(s, "body_sc", strs, defs, ens, ps, loc), qualifyMatchArms(arms, exprRetTyEns(s, defs, ens, ps, loc), ens), moff, fname, tret, strs, defs, Check.specializeEnums(ens, exprRetTyEns(s, defs, ens, ps, loc)), ps, loc, matchSlots(exprRetTyEns(s, defs, ens, ps, loc)))
+  emitMatchTail1(emitExpr(s, "body_sc", strs, defs, ens, ps, loc), qualifyMatchArms(arms, exprRetTyEns(s, defs, ens, ps, loc), ens), moff, fname, tret, strs, defs, Check.specializeEnums(ens, exprRetTyEns(s, defs, ens, ps, loc)), ps, loc, matchSlots(exprRetTyEns(s, defs, ens, ps, loc)), ens)
 
-def emitMatchTail1(se: Slot, arms: List[Arm], moff: Int, fname: String, tret: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, tys: List[String]): String =
+def emitMatchTail1(se: Slot, arms: List[Arm], moff: Int, fname: String, tret: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, tys: List[String], baseEns: List[En]): String =
   se match {
-    case Slot(sc, sv, owned) => join(sc, join(brTry("body"), join(emitTries(arms, "body", sv, ens, strs, 0, tys), join(emitDefault("body", false, true, moff, strs), emitOksTail(arms, moff, fname, tret, strs, defs, ens, ps, loc, 0, tys, sv, if (owned) relPtr(sv) else "")))))
+    case Slot(sc, sv, owned) => join(sc, join(brTry("body"), join(emitTries(arms, "body", sv, ens, strs, 0, tys), join(emitDefault("body", false, true, moff, strs), emitOksTail(arms, moff, fname, tret, strs, defs, ens, ps, loc, 0, tys, sv, if (owned) relPtr(sv) else "", baseEns)))))
   }
 
-def emitOksTail(arms: List[Arm], moff: Int, fname: String, tret: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, i: Int, tys: List[String], sv: String, cleanup: String): String =
-  if (List.isEmpty(arms)) "" else emitOksTail0(List.at(arms, 0), List.tail(arms), moff, fname, tret, strs, defs, ens, ps, loc, i, tys, sv, cleanup)
+def emitOksTail(arms: List[Arm], moff: Int, fname: String, tret: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, i: Int, tys: List[String], sv: String, cleanup: String, baseEns: List[En]): String =
+  if (List.isEmpty(arms)) "" else emitOksTail0(List.at(arms, 0), List.tail(arms), moff, fname, tret, strs, defs, ens, ps, loc, i, tys, sv, cleanup, baseEns)
 
-def emitOksTail0(arm: Arm, rest: List[Arm], moff: Int, fname: String, tret: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, i: Int, tys: List[String], sv: String, cleanup: String): String =
+def emitOksTail0(arm: Arm, rest: List[Arm], moff: Int, fname: String, tret: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, i: Int, tys: List[String], sv: String, cleanup: String, baseEns: List[En]): String =
   arm match {
-    case Arm(pat, g, body) => join(emitOkTailArm(pat, g, body, moff, fname, tret, strs, defs, ens, ps, loc, i, tys, sv, List.isEmpty(rest), cleanup), emitOksTail(rest, moff, fname, tret, strs, defs, ens, ps, loc, i + 1, tys, sv, cleanup))
+    case Arm(pat, g, body) => join(emitOkTailArm(pat, g, body, moff, fname, tret, strs, defs, ens, ps, loc, i, tys, sv, List.isEmpty(rest), cleanup, baseEns), emitOksTail(rest, moff, fname, tret, strs, defs, ens, ps, loc, i + 1, tys, sv, cleanup, baseEns))
   }
 
-def emitOkTailArm(pat: String, g: String, body: Expr, moff: Int, fname: String, tret: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, i: Int, tys: List[String], sv: String, last: Bool, cleanup: String): String =
-  if (g == "") join(lab(Str.concat("body_ok_0_", Str.fromInt(i))), join(covHitIf(body, moff, Str.fromInt(i), loc, strs, Str.concat("body_cv_", Str.fromInt(i))), emitOkTailBody(pat, body, fname, tret, strs, defs, ens, ps, loc, i, tys, sv, cleanup))) else emitTailGuard(emitTailGuardExpr(pat, g, strs, defs, ens, ps, loc, i), join(covHitIf(body, moff, Str.fromInt(i), loc, strs, Str.concat("body_cv_", Str.fromInt(i))), emitOkTailBody(pat, body, fname, tret, strs, defs, ens, ps, loc, i, tys, sv, cleanup)), i, last)
+def emitOkTailArm(pat: String, g: String, body: Expr, moff: Int, fname: String, tret: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, i: Int, tys: List[String], sv: String, last: Bool, cleanup: String, baseEns: List[En]): String =
+  if (g == "") join(lab(Str.concat("body_ok_0_", Str.fromInt(i))), join(covHitIf(body, moff, Str.fromInt(i), loc, strs, Str.concat("body_cv_", Str.fromInt(i))), emitOkTailBody(pat, body, fname, tret, strs, defs, ens, ps, loc, i, tys, sv, cleanup, baseEns))) else emitTailGuard(emitTailGuardExpr(pat, g, strs, defs, ens, ps, loc, i), join(covHitIf(body, moff, Str.fromInt(i), loc, strs, Str.concat("body_cv_", Str.fromInt(i))), emitOkTailBody(pat, body, fname, tret, strs, defs, ens, ps, loc, i, tys, sv, cleanup, baseEns)), i, last)
 
 def emitTailGuardExpr(pat: String, g: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, i: Int): Slot =
   emitPatternGuard(pat, g, "body", strs, defs, ens, ps, loc, i)
@@ -5188,8 +5293,8 @@ def emitTailGuard(gs: Slot, code: String, i: Int, last: Bool): String =
     case Slot(gc, gv, _) => join(lab(Str.concat("body_ok_0_", Str.fromInt(i))), join(gc, join(emitGuardBr(gv, "body", i, last), join(lab(okBodyLab("body", i)), code))))
   }
 
-def emitOkTailBody(pat: String, body: Expr, fname: String, tret: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, i: Int, tys: List[String], sv: String, cleanup: String): String =
-  if (isSelfTail(body, fname)) join(emitOkTailSlot(pat, body, strs, defs, ens, ps, loc, i, tys, sv, cleanup != "").code, join(cleanup, line("br label %tco_loop"))) else emitOkTailBase(emitOkSlotPat(pat, body, "body", strs, defs, ens, ps, loc, i, tys, sv, false, 0, false), tret, ps, i, cleanup)
+def emitOkTailBody(pat: String, body: Expr, fname: String, tret: String, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String, i: Int, tys: List[String], sv: String, cleanup: String, baseEns: List[En]): String =
+  if (isSelfTail(body, fname)) join(emitOkTailSlot(pat, body, strs, defs, ens, ps, loc, i, tys, sv, cleanup != "").code, join(cleanup, line("br label %tco_loop"))) else emitOkTailBase(emitOkSlotPat(pat, body, "body", strs, defs, ens, ps, loc, i, tys, sv, false, 0, false, baseEns), tret, ps, i, cleanup)
 
 def emitOkTailBase(s: Slot, tret: String, ps: List[Param], i: Int, cleanup: String): String =
   s match {
@@ -6864,10 +6969,10 @@ def declsR(): String =
   join(decl("ptr @sz_string_lines(ptr)"), join(decl("ptr @sz_string_trim(ptr)"), join(decl("ptr @sz_string_to_lower(ptr)"), join(decl("ptr @sz_string_to_upper(ptr)"), join(decl("ptr @sz_string_capitalize(ptr)"), join(decl("ptr @sz_string_ureverse(ptr)"), join(decl("i64 @sz_string_is_empty(ptr)"), join(decl("i64 @sz_string_non_empty(ptr)"), join(decl("i64 @sz_string_is_blank(ptr)"), join(decl("ptr @sz_string_split(ptr, ptr)"), join(decl("ptr @sz_string_strip_prefix(ptr, ptr)"), join(decl("ptr @sz_string_strip_suffix(ptr, ptr)"), join(decl("i64 @sz_string_ends_with(ptr, ptr)"), join(decl("i64 @sz_string_uindex_of(ptr, ptr)"), join(decl("i64 @sz_string_ulast_index_of(ptr, ptr)"), join(decl("ptr @sz_string_replace(ptr, ptr, ptr)"), join(decl("ptr @sz_string_replace_match(ptr, ptr, ptr)"), join(decl("ptr @sz_string_capture(ptr, ptr)"), join(decl("ptr @sz_string_pad_left(ptr, i64, ptr)"), decl("ptr @sz_string_pad_right(ptr, i64, ptr)"))))))))))))))))))))
 
 def declsS(): String =
-  join(decl("ptr @sz_map_union(ptr, ptr)"), join(decl("ptr @sz_map_intersect(ptr, ptr)"), join(decl("ptr @sz_map_diff(ptr, ptr)"), join(decl("ptr @sz_list_set_at(ptr, i64, ptr)"), join(decl("i64 @sz_list_starts_with(ptr, ptr)"), join(decl("i64 @sz_list_ends_with(ptr, ptr)"), join(decl("i64 @sz_list_same_elements(ptr, ptr)"), join(decl("ptr @sz_list_patch(ptr, i64, ptr, i64)"), join(decl("ptr @sz_json_stringify(ptr)"), join(decl("i64 @sz_json_is_bool(ptr)"), join(decl("i64 @sz_json_is_int(ptr)"), join(decl("i64 @sz_json_is_str(ptr)"), join(decl("i64 @sz_json_is_float(ptr)"), join(decl("i64 @sz_json_bool_or(ptr, i64)"), join(decl("ptr @sz_json_str_or(ptr, ptr)"), join(decl("double @sz_json_get_float(ptr, ptr, double)"), join(decl("ptr @sz_fs_exists(ptr)"), join(decl("ptr @sz_fs_delete(ptr)"), join(decl("ptr @sz_fs_rename(ptr, ptr)"), join(decl("ptr @sz_fs_walk(ptr)"), join(decl("ptr @sz_fs_join(ptr, ptr)"), join(decl("ptr @sz_fs_dirname(ptr)"), join(decl("ptr @sz_fs_basename(ptr)"), join(decl("i64 @sz_oracle_sum_to(i64)"), join(decl("ptr @sz_string_from_float(double)"), join(decl("i64 @sz_float_abs(i64)"), join(decl("i64 @sz_float_min(i64, i64)"), join(decl("i64 @sz_float_max(i64, i64)"), join(decl("i64 @sz_float_round(i64)"), join(decl("ptr @sz_float_to_str(i64)"), join(decl("ptr @sz_float_parse(ptr)"), join(decl("ptr @sz_float_format(i64, i64)"), join(decl("ptr @sz_store_get(ptr)"), join(decl("ptr @sz_store_set(ptr, ptr)"), decl("ptr @sz_store_delete(ptr)")))))))))))))))))))))))))))))))))))
+  join(decl("ptr @sz_map_union(ptr, ptr)"), join(decl("ptr @sz_map_intersect(ptr, ptr)"), join(decl("ptr @sz_map_diff(ptr, ptr)"), join(decl("ptr @sz_list_set_at(ptr, i64, ptr)"), join(decl("i64 @sz_list_starts_with(ptr, ptr)"), join(decl("i64 @sz_list_ends_with(ptr, ptr)"), join(decl("i64 @sz_list_same_elements(ptr, ptr)"), join(decl("ptr @sz_list_patch(ptr, i64, ptr, i64)"), join(decl("ptr @sz_json_stringify(ptr)"), join(decl("i64 @sz_json_is_bool(ptr)"), join(decl("i64 @sz_json_is_int(ptr)"), join(decl("i64 @sz_json_is_str(ptr)"), join(decl("i64 @sz_json_is_float(ptr)"), join(decl("i64 @sz_json_bool_or(ptr, i64)"), join(decl("ptr @sz_json_str_or(ptr, ptr)"), join(decl("double @sz_json_get_float(ptr, ptr, double)"), join(decl("ptr @sz_fs_exists(ptr)"), join(decl("ptr @sz_fs_delete(ptr)"), join(decl("ptr @sz_fs_rename(ptr, ptr)"), join(decl("ptr @sz_fs_walk(ptr)"), join(decl("ptr @sz_fs_join(ptr, ptr)"), join(decl("ptr @sz_fs_dirname(ptr)"), join(decl("ptr @sz_fs_basename(ptr)"), join(decl("i64 @sz_oracle_sum_to(i64)"), join(decl("ptr @sz_string_from_float(double)"), join(decl("i64 @sz_float_abs(i64)"), join(decl("i64 @sz_float_min(i64, i64)"), join(decl("i64 @sz_float_max(i64, i64)"), join(decl("i64 @sz_float_round(i64)"), join(decl("ptr @sz_float_to_str(i64)"), join(decl("ptr @sz_float_parse(ptr)"), join(decl("ptr @sz_float_format(i64, i64)"), join(decl("ptr @sz_store_get(ptr)"), join(decl("ptr @sz_store_set(ptr, ptr)"), join(decl("ptr @sz_store_delete(ptr)"), join(decl("ptr @sz_store_get_shared(ptr)"), join(decl("ptr @sz_store_set_shared(ptr, ptr)"), join(decl("ptr @sz_store_delete_shared(ptr)"), join(decl("ptr @sz_store_list_shared()"), join(decl("ptr @sz_store_append_shared(ptr, ptr)"), decl("ptr @sz_store_replace_shared(ptr)")))))))))))))))))))))))))))))))))))))))))
 
 def viewNativeDecls(): String =
-  join(decl("ptr @sz_view_stretch(ptr)"), join(decl("ptr @sz_view_clip(ptr)"), join(decl("ptr @sz_view_ellipsis(ptr)"), join(decl("ptr @sz_view_ignore_pointer(ptr)"), join(decl("ptr @sz_view_absorb_pointer(ptr)"), join(decl("ptr @sz_view_exclude_semantics(ptr)"), join(decl("ptr @sz_view_opacity(i32, ptr)"), join(decl("ptr @sz_view_max_lines(i32, ptr)"), join(decl("ptr @sz_view_gap(i32, ptr)"), join(decl("ptr @sz_view_radius(i32, ptr)"), join(decl("ptr @sz_view_align(i32, i32, ptr)"), join(decl("ptr @sz_view_border(i32, i32, ptr)"), decl("ptr @sz_view_list()")))))))))))))
+  join(decl("ptr @sz_view_stretch(ptr)"), join(decl("ptr @sz_view_clip(ptr)"), join(decl("ptr @sz_view_ellipsis(ptr)"), join(decl("ptr @sz_view_ignore_pointer(ptr)"), join(decl("ptr @sz_view_absorb_pointer(ptr)"), join(decl("ptr @sz_view_exclude_semantics(ptr)"), join(decl("ptr @sz_view_opacity(i32, ptr)"), join(decl("ptr @sz_view_max_lines(i32, ptr)"), join(decl("ptr @sz_view_gap(i32, ptr)"), join(decl("ptr @sz_view_radius(i32, ptr)"), join(decl("ptr @sz_view_align(i32, i32, ptr)"), join(decl("ptr @sz_lang_view_border(i64, i64, ptr)"), decl("ptr @sz_view_list()")))))))))))))
 
 def declsT(): String =
   join(viewNativeDecls(), join(declsT1(), join(declsT2(), join(declsT3(), join(declsT4(), join(declsT5(), declsT6()))))))
