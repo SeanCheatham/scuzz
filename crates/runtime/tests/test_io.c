@@ -8530,6 +8530,28 @@ int main(void) {
       sz_release(key2);
       sz_release(val2);
     }
+    {
+      SzString *ak = sz_string_from_cstr("list.items");
+      SzString *i1 = sz_string_from_cstr("1");
+      SzString *i2 = sz_string_from_cstr("{\"x\":2}");
+      SzString *bad = sz_string_from_cstr("not-json");
+      SzString *raw;
+      r = sz_io_unsafe_run(sz_store_append_shared(ak, i1));
+      assert(r.ok);
+      r = sz_io_unsafe_run(sz_store_append_shared(ak, i2));
+      assert(r.ok);
+      r = sz_io_unsafe_run(sz_store_append_shared(ak, bad));
+      assert(r.ok);
+      r = sz_io_unsafe_run(sz_store_get_shared(ak));
+      assert(r.ok);
+      raw = (SzString *)r.value;
+      assert(strcmp(sz_string_cstr(raw), "[1,{\"x\":2},\"not-json\"]") == 0);
+      sz_release(raw);
+      sz_release(ak);
+      sz_release(i1);
+      sz_release(i2);
+      sz_release(bad);
+    }
     r = sz_io_unsafe_run(sz_store_delete_shared(key));
     assert(r.ok);
     r = sz_io_unsafe_run(sz_store_get_shared(key));

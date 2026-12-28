@@ -45,6 +45,11 @@ def sharedStoreClearKey(t: Timeline): Verdict =
   case (a, b) => !Timeline.driveHas(t, b, "sharedClearKey") || fsFaulted(t, b) || Timeline.fileTextIs(t, b, "store/shared-readback.txt", "cleared:")
 })
 
+def sharedStoreAppendItems(t: Timeline): Verdict =
+  Verdict.stepEvery(t, pair => pair match {
+  case (a, b) => !Timeline.driveHas(t, b, "sharedAppendItems") || fsFaulted(t, b) || Timeline.fileTextIs(t, b, "store/shared-append.txt", "[\"seed\",\"two\",{\"n\":3}]")
+})
+
 def sharedStoreListKeys(t: Timeline): Verdict =
   Verdict.stepEvery(t, pair => pair match {
   case (a, b) => !Timeline.driveHas(t, b, "sharedListKeys") || fsFaulted(t, b) || Timeline.fileTextIs(t, b, "store/shared-list.txt", "a.alpha=A1|b.beta=B2")

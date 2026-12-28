@@ -85,6 +85,15 @@ def sharedVsPrivateWrite(world: World): IO[Unit] =
   _ <- Fs.write("store/shared-priv-readback.txt", privGot)
 } yield ()).map(_ => ())
 
+def sharedAppendItems(world: World): IO[Unit] =
+  if (Str.len(world.token) == 0) IO.pure(()) else IO.attempt(for {
+  _ <- Store.setShared("simList", "[\"seed\"]")
+  _ <- Store.appendShared("simList", "\"two\"")
+  _ <- Store.appendShared("simList", "{\"n\":3}")
+  got <- Store.getShared("simList")
+  _ <- Fs.write("store/shared-append.txt", got)
+} yield ()).map(_ => ())
+
 def sharedListKeys(world: World): IO[Unit] =
   if (Str.len(world.token) == 0) IO.pure(()) else IO.attempt(for {
   before <- Store.listShared()

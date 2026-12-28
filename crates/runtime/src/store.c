@@ -399,6 +399,97 @@ static SzIo *store_with_shared_lock(SzString *path, SzIo *inner) {
   return io;
 }
 
+/* env pack = (path, (key, itemJson)); runs inside the shared lock. */
+static SzIo *store_append_loaded(void *value, void *env) {
+  SzAdt *obj = (SzAdt *)value;
+  SzPair *outer = (SzPair *)env;
+  SzPair *innerPair = (SzPair *)sz_pair_right(outer);
+  SzString *path = (SzString *)sz_pair_left(outer);
+  SzString *key = (SzString *)sz_pair_left(innerPair);
+  SzString *itemRaw = (SzString *)sz_pair_right(innerPair);
+  SzString *empty = sz_string_from_cstr("");
+  SzString *raw = sz_json_get_str(obj, key, empty);
+  SzAdt *parsedRaw = sz_json_parse(raw);
+  SzAdt *parsedItem = sz_json_parse(itemRaw);
+  SzAdt *itemVal;
+  SzAdt *nextArr;
+  SzAdt *printed;
+  SzString *outText;
+  SzAdt *cell;
+  SzAdt *nextObj;
+  SzIo *io;
+
+  if (parsedItem && sz_adt_tag(parsedItem) == 1) {
+    itemVal = (SzAdt *)sz_adt_payload(parsedItem);
+    sz_retain(itemVal);
+  } else {
+    itemVal = sz_json_text(itemRaw);
+  }
+
+  if (parsedRaw && sz_adt_tag(parsedRaw) == 1 &&
+      sz_json_is_arr((SzAdt *)sz_adt_payload(parsedRaw))) {
+    SzAdt *baseArr = (SzAdt *)sz_adt_payload(parsedRaw);
+    sz_retain(baseArr);
+    nextArr = sz_json_append(baseArr, itemVal);
+    sz_release(baseArr);
+  } else {
+    nextArr = sz_json_append(obj, itemVal);
+  }
+  sz_release(itemVal);
+
+  printed = sz_json_stringify(nextArr);
+  sz_release(nextArr);
+  if (!printed || sz_adt_tag(printed) != 1) {
+    sz_release(printed);
+    sz_release(parsedRaw);
+    sz_release(parsedItem);
+    sz_release(raw);
+    sz_release(empty);
+    sz_release(obj);
+    return sz_io_fail_cstr("Store: shared append encode failed");
+  }
+  outText = (SzString *)sz_adt_payload(printed);
+  sz_retain(outText);
+  sz_release(printed);
+  cell = sz_json_text(outText);
+  sz_release(outText);
+  nextObj = sz_json_set(obj, key, cell);
+  sz_release(cell);
+  sz_release(obj);
+  sz_release(raw);
+  sz_release(empty);
+  sz_release(parsedRaw);
+  sz_release(parsedItem);
+  io = store_write_obj(path, nextObj);
+  sz_release(nextObj);
+  return io;
+}
+
+static SzIo *store_append_at(SzString *path, SzString *key, SzString *itemJson) {
+  SzPair *innerPair = sz_pair_new(key, itemJson);
+  SzPair *outer = sz_pair_new(path, innerPair);
+  SzIo *io = fm_drop(store_load(path), store_append_loaded, outer);
+  sz_release(outer);
+  sz_release(innerPair);
+  return io;
+}
+
+SzIo *sz_store_append_shared(SzString *key, SzString *itemJson) {
+  SzString *path;
+  SzIo *io;
+  if (!store_key_ok(key))
+    return store_fail_key();
+  if (!itemJson)
+    itemJson = sz_string_from_cstr("");
+  else
+    sz_retain(itemJson);
+  path = shared_store_path();
+  io = store_with_shared_lock(path, store_append_at(path, key, itemJson));
+  sz_release(itemJson);
+  sz_release(path);
+  return io;
+}
+
 static SzIo *store_set_common(SzString *key, SzString *value, int is_shared) {
   SzString *path;
   SzIo *io;
