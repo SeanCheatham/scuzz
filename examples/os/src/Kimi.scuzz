@@ -439,8 +439,11 @@ def newToolRules(hintText: String): String =
   Str.concat("""
 You write a new single-file Scuzz UI tool for the user job. summary is a short tool name of 2 to 6 words, like Reading list or Unit converter. source is the complete Scuzz file with @main def main: IO[Unit] and Ui.run. Keep source under 110 non-blank lines. Put small top-level helper functions and one view helper per tab or panel above main.""", Str.concat(" ", kitNotesFor(hintText)))
 
+def reviseDataRule(hintText: String): String =
+  if (Str.contains(hintText, "Store") || Str.contains(hintText, "Json")) " Revision data safety: keep existing Store keys and keep loading previously saved items. When adding a field to a persisted JSON record, read it with a default such as Json.getStr(j, \"tag\", \"general\") or Json.getFloat(j, \"field\", 0.0) so records saved before this revision still load without crashing or disappearing. Never drop or reset existing Store data on startup." else ""
+
 def toolRules(hintText: String): String =
-  Str.concat(Str.replace(Str.replace(Repair.editRules(), "summary is one short sentence.", "summary is a short tool name of 2 to 6 words."), "keep source below 60 lines.", "keep source below 120 lines."), Str.concat(" ", kitNotesFor(hintText)))
+  Str.concat(Str.replace(Str.replace(Repair.editRules(), "summary is one short sentence.", "summary is a short tool name of 2 to 6 words."), "keep source below 60 lines.", "keep source below 120 lines."), Str.concat(" ", Str.concat(kitNotesFor(hintText), reviseDataRule(hintText))))
 
 def toolEditFromInput(input: Json): IO[Repair.Edit] =
   editFromInput(input) match {

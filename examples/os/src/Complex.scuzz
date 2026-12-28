@@ -547,3 +547,89 @@ def liveModalProof(): IO[Unit] =
     _ <- if (Str.contains(line, " pass ms=")) IO.pure(()) else IO.fail(line)
   } yield ()
 
+private def evolveRunTool(exe: String, dir: String, events: List[Json], tag: String): IO[String] =
+  for {
+    home <- Tool.crateHome()
+    sharedFile = Str.concat(home, "/build/evolve-work/shared-store.json")
+    raw <- runOpsDump(exe, home, dir, tag, events, sharedFile)
+  } yield raw
+
+private def pureCandidate(r: Result[String, Tool.Candidate]): IO[Tool.Candidate] =
+  r match {
+    case Result.Err(e) => IO.fail(e)
+    case Result.Ok(c) => IO.pure(c)
+  }
+
+private def evolveAddOld(exe: String, dir: String): IO[Unit] =
+  for {
+    init <- evolveRunTool(exe, dir, pumpEvents(2), "e0")
+    fi = findFieldByLabelPart(init, "Title")
+    bi = findTapByLabelPart(init, "Add")
+    _ <- if (fi < 0 || bi < 0) IO.fail("v1 notes tool missed Title field or Add button") else IO.pure(())
+    after <- evolveRunTool(exe, dir, List.concat(List.concat(typeOps(fi, "OldNote1"), [tapOp(bi)]), pumpEvents(5)), "e1")
+    _ <- if (labelsContain(Tool.dumpLabels(after), "OldNote1")) IO.pure(()) else IO.fail("v1 tool did not add OldNote1")
+    storeRaw <- Fs.read(Fs.join(Fs.join(dir, ".scuzz"), "store.json")).handleErrorWith(_ => IO.pure(""))
+    _ <- if (Str.contains(storeRaw, "OldNote1")) IO.pure(()) else IO.fail("v1 tool Store file does not contain OldNote1")
+  } yield ()
+
+private def evolveRevBehavior(exe: String, dir: String): IO[Unit] =
+  for {
+    init <- evolveRunTool(exe, dir, pumpEvents(2), "er0")
+    labels = Tool.dumpLabels(init)
+    _ <- if (labelsContain(labels, "OldNote1") && labelsContain(labels, "general")) IO.pure(()) else IO.fail(Str.concat("revised candidate did not load pre-existing OldNote1 with default tag general; labels=", List.join(List.take(labels, 20), "|")))
+    ti = findFieldByLabelPart(init, "Title")
+    gi = findFieldByLabelPart(init, "Tag")
+    bi = findTapByLabelPart(init, "Add")
+    _ <- if (ti < 0 || gi < 0 || bi < 0) IO.fail("revised tool missed Title, Tag, or Add") else IO.pure(())
+    after <- evolveRunTool(exe, dir, List.concat(List.concat(List.concat(typeOps(ti, "NewNote2"), typeOps(gi, "work")), [tapOp(bi)]), pumpEvents(5)), "er1")
+    l2 = Tool.dumpLabels(after)
+    _ <- if (labelsContain(l2, "NewNote2") && labelsContain(l2, "work")) IO.pure(()) else IO.fail("revised tool did not add tagged NewNote2 with work tag")
+  } yield ()
+
+private def evolveAcceptedCheck(exe: String, dir: String): IO[Unit] =
+  for {
+    fresh <- evolveRunTool(exe, dir, pumpEvents(2), "ea0")
+    l = Tool.dumpLabels(fresh)
+    _ <- if (labelsContain(l, "OldNote1") && labelsContain(l, "NewNote2")) IO.pure(()) else IO.fail(Str.concat("accepted revision lost persisted notes after overwrite; labels=", List.join(List.take(l, 20), "|")))
+  } yield ()
+
+private def evolveUndoCheck(exe: String, dir: String, v1Source: String): IO[Unit] =
+  for {
+    diskSrc <- Fs.read(Fs.join(Fs.join(dir, "src"), "Main.scuzz"))
+    _ <- if (diskSrc == v1Source) IO.pure(()) else IO.fail("Undo did not restore exact v1 source file")
+    fresh <- evolveRunTool(exe, dir, pumpEvents(2), "eu0")
+    _ <- if (labelsContain(Tool.dumpLabels(fresh), "OldNote1")) IO.pure(()) else IO.fail("Undo restored v1 source but v1 Headless no longer loads OldNote1 from restored Store")
+  } yield ()
+
+def liveEvolveProof(): IO[Unit] =
+  for {
+    home <- Tool.crateHome()
+    slot <- Generate.chatSlot()
+    session <- Tool.make(slot, Signal.make(1), Kimi.secret(), Signal.make(""))
+    exe <- Tool.cli()
+    req1 = "A simple notes list tool with a Title text field (hint exactly Title), an Add button labeled exactly Add, and one row per saved note title. Persist notes as a JSON array of objects with a string field title under private Store key notes.items using Store.get and Store.set. Load and show saved notes from Store at startup. Keep the app clean and compact."
+    r1 <- IO.attempt(Tool.generateKimi(session, req1, Tool.starter(), false))
+    c1 <- pureCandidate(r1)
+    _ = Tool.publish(session, c1)
+    _ <- Tool.accept(session)
+    _ <- if (Signal.get(session.stage) == 3 && Signal.get(session.savedCount) == 1) IO.pure(()) else IO.fail("v1 accept did not reach saved stage 3")
+    dir = Signal.get(session.acceptedDir)
+    _ <- evolveAddOld(exe, dir)
+    v1DiskSource <- Fs.read(Fs.join(Fs.join(dir, "src"), "Main.scuzz"))
+    _ = Signal.set(session.reviseMode, 1)
+    revReq = "Revise this notes tool so every note also has a tag string. Add a second text field with hint exactly Tag, and show each note row with its title and tag visible in labels. Keep the Add button labeled exactly Add and the title field hint Title. Keep private Store key notes.items. Notes already saved in Store are JSON objects that may lack the tag field; decode tag with Json.getStr(j, \"tag\", \"general\") default so all existing saved notes still appear with tag general. Save new notes with both title and tag fields. Load from Store at startup and keep labels readable."
+    r2 <- IO.attempt(Tool.generateKimi(session, revReq, v1DiskSource, true))
+    c2 <- pureCandidate(r2)
+    _ <- evolveRevBehavior(exe, c2.dir)
+    _ = Tool.publish(session, c2)
+    _ <- Tool.accept(session)
+    _ <- if (Signal.get(session.stage) == 3 && Signal.get(session.undoAvailable) == 1) IO.pure(()) else IO.fail("accepted revision did not enable Undo on tool")
+    _ <- evolveAcceptedCheck(exe, dir)
+    _ <- Tool.undoLive(session)
+    _ <- evolveUndoCheck(exe, dir, v1DiskSource)
+    _ <- Fs.write(Str.concat(home, "/build/evolve-v1-source.scuzz"), v1DiskSource)
+    _ <- Fs.write(Str.concat(home, "/build/evolve-v2-source.scuzz"), c2.source)
+    _ <- Fs.delete(".scuzz/os").handleErrorWith(_ => IO.pure(()))
+    _ <- IO.println("evolve proof ok: schema evolution, accept Store merge, and Undo Store rollback")
+  } yield ()
+

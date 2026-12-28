@@ -541,3 +541,6 @@ oracle kimiMapAndCsvBlocksCheck(): Bool =
 oracle kimiOverlayAndImageBlocksCheck(): Bool =
   Str.contains(Kimi.complexBlocksFor("Add a modal dialog for editing"), "View.overlay(") && Str.contains(Kimi.complexBlocksFor("Load a photo image from url"), "Net.httpGetBytes") && Tool.sourceOk(Kimi.overlayExample()) && Tool.sourceOk(Kimi.imageExample())
 
+oracle kimiReviseDataSafetyRule(): Bool =
+  Str.contains(Kimi.reviseDataRule("add tag to Json Store records"), "Json.getStr(j, \"tag\"") && Str.contains(Kimi.reviseDataRule("add tag to Json Store records"), "Revision data safety") && Kimi.reviseDataRule("change button color") == ""
+
