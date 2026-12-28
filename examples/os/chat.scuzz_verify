@@ -568,3 +568,6 @@ oracle launcherLabelsAndMeta(): Bool =
 def launcherCountTextOnTwo(t: Timeline): Verdict =
   Verdict.every(t, i => Timeline.signalInt(t, i, "page") != 2 || Timeline.signalInt(t, i, "savedCount") != 2 || Timeline.a11yHas(t, i, "text:2 saved apps"))
 
+oracle kimiHttpPostBlockChecks(): Bool =
+  Str.contains(Kimi.complexBlocksFor("Submit a form with http post"), "Net.httpPost") && !Str.contains(Kimi.complexBlocksFor("simple counter"), "Net.httpPost") && Tool.sourceOk(Kimi.postExample()) && Str.contains(Kimi.kitNotesFor("json note"), "Json.stringify so quotes")
+

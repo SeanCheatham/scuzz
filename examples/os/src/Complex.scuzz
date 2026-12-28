@@ -735,3 +735,42 @@ def liveCapstoneSuite(): IO[Unit] =
 """))
   } yield ()
 
+private def jsonPostCheck(exe: String, sharedFile: String, c: Tool.Candidate): IO[Unit] =
+  for {
+    home <- Tool.crateHome()
+    init <- runOpsDump(exe, home, c.dir, "jp0", pumpEvents(2), sharedFile)
+    tf = findFieldByLabelPart(init, "Title")
+    bf = findFieldByLabelPart(init, "Body")
+    sb = findTapByLabelPart(init, "Submit post")
+    _ <- if (tf < 0 || bf < 0 || sb < 0) IO.fail("POST candidate missed Title/Body fields or Submit post button") else IO.pure(())
+    _ <- if (!labelsContain(Tool.dumpLabels(init), "Created id:")) IO.pure(()) else IO.fail("POST tool posted on startup without button tap")
+    evs = List.concat(List.concat(List.concat(typeOps(tf, "Quote \" test"), typeOps(bf, "Body text")), [tapOp(sb)]), pumpEvents(80))
+    after <- runOpsDump(exe, home, c.dir, "jp1", evs, sharedFile)
+    la = Tool.dumpLabels(after)
+    okId = List.exists(la, l => Str.startsWith(l, "Created id: ") && l != "Created id: 0")
+    _ <- if (okId) IO.pure(()) else IO.fail(Str.concat("POST Submit post did not create a post id from JSONPlaceholder (quote in title tested); labels=", List.join(List.take(la, 20), "|")))
+    fresh <- runOpsDump(exe, home, c.dir, "jp2", pumpEvents(2), sharedFile)
+    _ <- if (List.exists(Tool.dumpLabels(fresh), l => Str.startsWith(l, "Created id: ") && l != "Created id: 0")) IO.pure(()) else IO.fail("POST fresh restart did not restore cached Created id label without re-posting")
+  } yield ()
+
+private def jsonPostFormCase(session: Tool.Session, exe: String, home: String): IO[String] =
+  for {
+    start <- Clock.monotonic()
+    sharedFile = Str.concat(home, "/build/os/generation/cx-post-shared.json")
+    req = "A form tool that creates a post through the JSONPlaceholder HTTP POST API. Two text fields with hints exactly Title and Body and a button labeled exactly Submit post. On button tap only (never on startup), when Title is non-empty POST to https://jsonplaceholder.typicode.com/posts with Content-Type application/json and body built safely with Json.stringify(Json.Obj(...)) containing title, body, and userId 1, wrapped in IO.attempt and IO.timeout(20000, ...). Parse the response JSON id field and show a label starting with Created id: followed by the numeric id. Handle non-2xx status and network errors with a readable error label and never crash. Save the successful Created id: label string to Store and restore that label on startup from Store so a fresh start shows it without sending another POST."
+    res <- IO.attempt(Tool.generateKimi(session, req, Tool.starter(), false))
+    stop <- Clock.monotonic()
+    out <- caseResult("json-post", Str.fromInt(stop - start), res, c => jsonPostCheck(exe, sharedFile, c), sharedFile)
+  } yield out
+
+def liveJsonPostProof(): IO[Unit] =
+  for {
+    slot <- Generate.chatSlot()
+    session <- Tool.make(slot, Signal.make(1), Kimi.secret(), Signal.make(""))
+    exe <- Tool.cli()
+    home <- Tool.crateHome()
+    line <- jsonPostFormCase(session, exe, home)
+    _ <- IO.println(line)
+    _ <- if (Str.contains(line, " pass ms=")) IO.pure(()) else IO.fail(line)
+  } yield ()
+

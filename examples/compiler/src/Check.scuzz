@@ -4450,7 +4450,29 @@ def checkResolvedProg(p: Prog, stems: List[String]): Out =
   checkProgArities(checkTypeArities(p, stems), p, stems)
 
 def checkProgArities(o: Out, p: Prog, stems: List[String]): Out =
-  if (hasErr(o)) o else checkProgAliases(checkAliases(p.aliases, Parse.builtins(p.enums), aliasNames(p.aliases)), p, stems)
+  if (hasErr(o)) o else checkProgNoDupFun(p, stems)
+
+def checkProgNoDupFun(p: Prog, stems: List[String]): Out =
+  List.head(firstDupTopFun(p.defs, []: List[(String, String)])) match {
+    case Option.Some(d) => dupTopFunBad(d)
+    case Option.None => checkProgAliases(checkAliases(p.aliases, Parse.builtins(p.enums), aliasNames(p.aliases)), p, stems)
+  }
+
+def dupTopFunBad(d: Fun): Out =
+  d match {
+    case Fun(_, _, name, _, _, _, _, mod, off) => bad(Str.concat("duplicate top-level function ", Str.concat(name, " in one module; Scuzz has no same-module overloading — rename one def")), (mod, off))
+  }
+
+def hasTopFunKey(xs: List[(String, String)], m: String, n: String): Bool =
+  if (List.isEmpty(xs)) false else List.at(xs, 0)._1 == m && List.at(xs, 0)._2 == n || hasTopFunKey(List.tail(xs), m, n)
+
+def firstDupTopFun(ds: List[Fun], seen: List[(String, String)]): List[Fun] =
+  if (List.isEmpty(ds)) []: List[Fun] else firstDupTopGo(List.at(ds, 0), List.tail(ds), seen)
+
+def firstDupTopGo(d: Fun, rest: List[Fun], seen: List[(String, String)]): List[Fun] =
+  d match {
+    case Fun(_, _, name, _, _, _, _, mod, _) => if (hasTopFunKey(seen, mod, name)) [d] else firstDupTopFun(rest, (mod, name) :: seen)
+  }
 
 def checkTypeArities(p: Prog, stems: List[String]): Out =
   checkArityAliasesNext(checkArityAliases(p.aliases, p.enums, p.aliases), p, stems)
