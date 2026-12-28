@@ -8693,6 +8693,25 @@ int main(void) {
     {
       SzList *xs;
       SzPair *pr;
+    f = fopen(native_path, "w");
+    assert(f);
+    fputs("corrupt-not-json{", f);
+    fclose(f);
+    r = sz_io_unsafe_run(sz_store_set_shared(key, pub));
+    assert(!r.ok);
+    sz_error_free(r.error);
+    r = sz_io_unsafe_run(sz_store_append_shared(key, pub));
+    assert(!r.ok);
+    sz_error_free(r.error);
+    f = fopen(native_path, "r");
+    assert(f);
+    {
+      char cbuf[64] = {0};
+      size_t cn = fread(cbuf, 1, sizeof(cbuf) - 1, f);
+      fclose(f);
+      assert(cn == strlen("corrupt-not-json{"));
+      assert(strcmp(cbuf, "corrupt-not-json{") == 0);
+    }
       f = fopen(native_path, "w");
       assert(f);
       fputs("{\"z\":2,\"a\":\"x\",\"m\":[1,2]}", f);
