@@ -224,3 +224,82 @@ def liveSchemaReuseProof(): IO[Unit] =
     _ <- if (Str.contains(out, " pass ms=")) IO.println(Str.concat("schema-reuse proof ok: ", out)) else IO.fail(out)
   } yield ()
 
+private def saveOnly(slug: String, dir: String): IO[Unit] =
+  for {
+    raw <- Fs.readBytes(Fs.join(dir, "build/snapshot.png")).handleErrorWith(_ => IO.pure(Bytes.fromStr("")))
+    _ <- if (Bytes.len(raw) > 0) Fs.writeBytes(Str.concat("build/os/generation/cross-", Str.concat(slug, ".png")), raw) else IO.pure(())
+    src <- Fs.read(Fs.join(Fs.join(dir, "src"), "Main.scuzz")).handleErrorWith(_ => IO.pure(""))
+    _ <- Fs.write(Str.concat("build/os/generation/cross-", Str.concat(slug, ".scuzz")), src)
+    _ <- Fs.delete(dir).handleErrorWith(_ => IO.pure(()))
+  } yield ()
+
+private def appendToFirstKey(j: Json, keys: List[(String, Json)]): String =
+  List.head(keys) match {
+    case Option.None => ""
+    case Option.Some(p) => Json.parse(Json.strOr(p._2, "")) match {
+  case Result.Err(_) => ""
+  case Result.Ok(arrJ) => for {
+  nextArr = List.append(Json.arr(arrJ), Json.Obj([("siteName", Json.Str("SecondLink5")), ("url", Json.Str("https://example.com"))]))
+  outer = Json.set(j, p._1, Json.Str(jsonStr(Json.Arr(nextArr))))
+} yield jsonStr(outer)
+}
+  }
+
+private def appendBookmarkToShared(raw: String): String =
+  Json.parse(raw) match {
+    case Result.Err(_) => ""
+    case Result.Ok(j) => if (!Json.isObj(j)) "" else appendToFirstKey(j, List.take(Json.pairs(j), 1))
+  }
+
+private def crossToolBCheck(exe: String, sharedFile: String, c: Tool.Candidate): IO[Unit] =
+  for {
+    _ <- if (Str.contains(c.source, "siteName")) IO.pure(()) else IO.fail("reader B source missed siteName field that only existed in Tool A data digest")
+    home <- Tool.crateHome()
+    init <- runOpsDump(exe, home, c.dir, "xb0", pumpEvents(2), sharedFile)
+    labels0 = Tool.dumpLabels(init)
+    _ <- if (labelsContain(labels0, "MarsRover9")) IO.pure(()) else IO.fail(Str.concat("reader B startup did not show Tool A saved MarsRover9; labels=", List.join(List.take(labels0, 15), "|")))
+    raw <- Fs.read(sharedFile)
+    nextRaw = appendBookmarkToShared(raw)
+    _ <- if (Str.contains(nextRaw, "SecondLink5")) IO.pure(()) else IO.fail("could not append second bookmark into Tool A shared JSON format")
+    _ <- Fs.write(sharedFile, nextRaw)
+    out2 <- runOpsDump(exe, home, c.dir, "xb1", pumpEvents(2), sharedFile)
+    labels2 = Tool.dumpLabels(out2)
+    _ <- if (labelsContain(labels2, "MarsRover9") && labelsContain(labels2, "SecondLink5")) IO.pure(()) else IO.fail(Str.concat("reader B fresh process did not see both bookmarks after external shared write; labels=", List.join(List.take(labels2, 15), "|")))
+  } yield ()
+
+private def crossToolAWrite(exe: String, sharedFile: String, c: Tool.Candidate): IO[Unit] =
+  for {
+    home <- Tool.crateHome()
+    init <- runOpsDump(exe, home, c.dir, "xa0", pumpEvents(2), sharedFile)
+    fi = findFieldByLabelPart(init, "bookmark")
+    bi = findTapByLabelPart(init, "Add bookmark")
+    _ <- if (fi < 0 || bi < 0) IO.fail("Tool A missed Bookmark name field or Add bookmark button") else IO.pure(())
+    after <- runOpsDump(exe, home, c.dir, "xa1", List.concat(List.concat(typeOps(fi, "MarsRover9"), [tapOp(bi)]), pumpEvents(4)), sharedFile)
+    raw <- Fs.read(sharedFile).handleErrorWith(_ => IO.pure(""))
+    _ <- if (Str.contains(raw, "MarsRover9")) IO.pure(()) else IO.fail("Tool A did not persist MarsRover9 to shared Store file on disk")
+  } yield ()
+
+def liveCrossToolProof(): IO[Unit] =
+  for {
+    start <- Clock.monotonic()
+    configured <- Sys.getenv("SCUZZ_OS_SHARED_STORE")
+    _ <- if (configured == "") IO.fail("cross-tool proof needs SCUZZ_OS_SHARED_STORE set") else IO.pure(())
+    _ <- Fs.delete(configured).handleErrorWith(_ => IO.pure(()))
+    slot <- Generate.chatSlot()
+    session <- Tool.make(slot, Signal.make(1), Kimi.secret(), Signal.make(""))
+    exe <- Tool.cli()
+    reqA = "Build a small bookmark list tool with a Bookmark name text field with hint Bookmark name, an Add bookmark button labeled exactly Add bookmark, and a list of saved bookmark names. Save bookmarks as a JSON array of objects with string fields siteName and url in ONE shared workspace Store key (choose a clear name like bookmarks.items) using Store.getShared and Store.setShared so another tool in this workspace can read them. Persist on Add and load from shared Store on startup. Do not use private Store.set for the list."
+    resA <- IO.attempt(Tool.generateKimi(session, reqA, Tool.starter(), false))
+    _ <- resA match {
+  case Result.Err(error) => IO.fail(Str.concat("Tool A generation failed: ", error))
+  case Result.Ok(cA) => crossToolAWrite(exe, configured, cA).handleErrorWith(e => saveOnly("tool-a-fail", cA.dir).flatMap(_ => IO.fail(e))).flatMap(_ => saveOnly("tool-a", cA.dir))
+}
+    reqB = "Build a small reader widget for the bookmark list already saved in this workspace's shared Store by our bookmark tool. Look at the existing shared workspace data keys and JSON values in your context to find the shared Store key and the bookmark display-name field inside each JSON object. Show a label with Bookmark count: and the number of saved bookmarks, and list each bookmark name on screen. Include a Refresh button labeled exactly Refresh that reloads from shared Store. Never modify or delete the shared data. Handle missing data without crashing."
+    resB <- IO.attempt(Tool.generateKimi(session, reqB, Tool.starter(), false))
+    stop <- Clock.monotonic()
+    ms = Str.fromInt(stop - start)
+    out <- caseResult("reader-b", ms, resB, c => crossToolBCheck(exe, configured, c), Str.concat(configured, ".unused"))
+    _ <- Fs.delete(configured).handleErrorWith(_ => IO.pure(()))
+    _ <- if (Str.contains(out, " pass ms=")) IO.println(s"cross-tool proof ok: ${out}") else IO.fail(out)
+  } yield ()
+
