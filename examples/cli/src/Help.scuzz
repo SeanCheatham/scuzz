@@ -279,7 +279,7 @@ Arguments:
                scroll DY | pump K | backspace K | snapshot PATH | dump | reload | quit |
                reduceMotion true|false | lifecycle pause|resume|stop |
                accessibility I focus|clearFocus|activate | accessibility I setText S |
-               resize W H [SCALE]
+               resize W H [SCALE] | textAt I S | typeAt I S
 
 Options:
       --out-dir <OUT_DIR>
