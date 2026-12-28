@@ -774,3 +774,42 @@ def liveJsonPostProof(): IO[Unit] =
     _ <- if (Str.contains(line, " pass ms=")) IO.pure(()) else IO.fail(line)
   } yield ()
 
+private def localSharedCheck(exe: String, sharedFile: String, c: Tool.Candidate): IO[Unit] =
+  for {
+    home <- Tool.crateHome()
+    init <- runOpsDump(exe, home, c.dir, "ls0", pumpEvents(2), sharedFile)
+    l0 = Tool.dumpLabels(init)
+    _ <- if (labelsContain(l0, "5")) IO.pure(()) else IO.fail(Str.concat("local shared tool startup did not load seeded 5 from shared Store; labels=", List.join(List.take(l0, 15), "|")))
+    bi = findTapByLabelPart(init, "Add one")
+    _ <- if (bi < 0) IO.fail("local shared candidate missed Add one button") else IO.pure(())
+    after <- runOpsDump(exe, home, c.dir, "ls1", List.concat([tapOp(bi)], pumpEvents(5)), sharedFile)
+    sraw <- Fs.read(sharedFile).handleErrorWith(_ => IO.pure(""))
+    _ <- if (Str.contains(sraw, "\"6\"") || Str.contains(sraw, ":6")) IO.pure(()) else IO.fail(Str.concat("local shared tap did not persist 6 to shared Store file; file=", sraw))
+  } yield ()
+
+private def localSharedResult(exe: String, sharedFile: String, res: Result[String, Tool.Candidate]): IO[String] =
+  res match {
+    case Result.Err(e) => IO.pure(Str.concat("local-shared fail-generate ", Str.take(e, 240)))
+    case Result.Ok(c) => IO.attempt(localSharedCheck(exe, sharedFile, c)).flatMap(r => r match {
+  case Result.Ok(_) => Tool.removeDir(c.dir).map(_ => "local-shared pass")
+  case Result.Err(err) => Tool.removeDir(c.dir).map(_ => Str.concat("local-shared fail-beh ", Str.take(err, 240)))
+})
+  }
+
+def liveLocalSharedProof(): IO[Unit] =
+  for {
+    configured <- Sys.getenv("SCUZZ_OS_SHARED_STORE")
+    _ <- if (configured == "") IO.fail("local-shared proof needs SCUZZ_OS_SHARED_STORE set") else IO.pure(())
+    _ <- Fs.mkdirs(Fs.dirname(configured)).handleErrorWith(_ => IO.pure(()))
+    _ <- Fs.write(configured, "{\"counter.total\":\"5\"}")
+    slot <- Generate.chatSlot()
+    session <- Tool.make(slot, Signal.make(0), Kimi.secret(), Signal.make(""))
+    exe <- Tool.cli()
+    req = "Build a shared ticket counter using workspace shared Store key counter.total which stores a string integer. Show a label starting with Count: and the number, and a button labeled exactly Add one that adds 1 to the current shared count, saves it with Store.setShared, and updates the label. Load the initial value from Store.getShared at startup with one pure label helper. Keep under 40 lines."
+    res <- IO.attempt(Tool.generateLive(session, req, Tool.starter(), false, Signal.get(session.epoch)))
+    out <- localSharedResult(exe, configured, res)
+    _ <- IO.println(out)
+    _ <- Fs.delete(configured).handleErrorWith(_ => IO.pure(()))
+    _ <- if (out == "local-shared pass") IO.println("local-shared proof ok") else IO.fail(out)
+  } yield ()
+

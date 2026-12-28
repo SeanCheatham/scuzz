@@ -50,7 +50,7 @@ def starter(): String =
   "def addHabit(habits: Signal[List[String]], draft: Signal[String]): IO[Unit] =\n  for {\n    name = Str.trim(Signal.get(draft))\n    next = List.append(Signal.get(habits), name)\n    _ = Signal.set(habits, next)\n    _ = Signal.set(draft, \"\")\n    _ <- Store.set(\"habits\", List.join(next, \"\\n\"))\n  } yield ()\n\ndef loadHabits(): IO[List[String]] =\n  Store.get(\"habits\").map(raw => if (raw == \"\") []: List[String] else Str.split(raw, \"\\n\"))\n\ndef habitRow(habit: String): View =\n  View.card(View.padding(12, View.text(habit)))\n\ndef habitInput(draft: Signal[String], habits: Signal[List[String]]): View =\n  View.card(View.padding(12, View.row([View.maxSize(320, 0, View.textField(draft, \"Habit name\")), View.iconLeadingButton(Icon.plus(), \"Add\", _ => addHabit(habits, draft))])))\n\ndef appView(habits: Signal[List[String]], draft: Signal[String]): View =\n  View.padding(24, View.gap(12, View.column([View.heading(2, View.text(\"Habit tracker\")), habitInput(draft, habits), View.each(habits, habit => habitRow(habit))])))\n\n@main def main: IO[Unit] =\n  for {\n    saved <- loadHabits()\n    habits = Signal.make(saved)\n    draft = Signal.make(\"\")\n    _ <- Ui.run(_ => appView(habits, draft))\n  } yield ()\n"
 
 def manifest(): String =
-  "[package]\nname = \"tool\"\nversion = \"0.1.0\"\ndescription = \"A checked tool generated in the Scuzz OS session\"\n\n[ui]\ndefault_runtime = \"desktop\"\nheadless_size = [480, 640]\nheadless_scale = 1.0\nbundle_id = \"dev.scuzz.tool\"\n"
+  "[package]\nname = \"tool\"\nversion = \"0.1.0\"\ndescription = \"A checked tool generated in the Scuzz OS session\"\n\n[ui]\ndefault_runtime = \"desktop\"\nheadless_size = [640, 720]\nheadless_scale = 1.0\nbundle_id = \"dev.scuzz.tool\"\n"
 
 def quote(text: String): String =
   Str.concat("'", Str.concat(Str.replace(text, "'", "'\"'\"'"), "'"))
@@ -387,7 +387,7 @@ def previewItems(b: Bytes): List[Bytes] =
 
 def previewImageView(b: Bytes): View =
   Image.decode(b) match {
-    case Result.Ok(img) => View.center(View.sized(264, 352, View.image(img, "Candidate Headless preview")))
+    case Result.Ok(img) => View.center(View.sized(272, 306, View.image(img, "Candidate Headless preview")))
     case Result.Err(_) => View.text("Preview image unavailable")
   }
 
@@ -412,7 +412,20 @@ def localToolRules(revise: Bool, hintText: String): String =
     tail = if (revise) " Keep behavior the user did not ask to change." else " Replace the starter with the tool the user asked for."
     cb = if (Kimi.controlsHintMatch(hintText)) Str.concat(" ", Str.concat(Kimi.checkboxBlock(), Str.concat(" More checked widget reference:", Kimi.controlsExample()))) else ""
     fs = Str.concat(" ", Kimi.floatStoreBlock())
-  } yield Str.concat(Str.concat(List.join([base, localKitFacts(), Kimi.listKitFacts(), tail, cb], " "), fs), Kimi.domainBlocksFor(hintText))
+    sr = localSharedRule(hintText)
+  } yield Str.concat(Str.concat(List.join([base, localKitFacts(), Kimi.listKitFacts(), tail, cb, sr], " "), fs), Kimi.domainBlocksFor(hintText))
+
+def localSharedRule(hintText: String): String =
+  if (Str.contains(Str.toLower(hintText), "shared") || Str.contains(Str.toLower(hintText), "workspace")) "Shared Store rule: Store.getShared(key) returns IO[String] (empty string when key missing), and Store.setShared(key, value) and Store.deleteShared(key) return IO[Unit]. Bind them with <- inside a for block. These three kits share keys across ALL tools in this workspace; plain Store.get/Store.set stay private to one tool. Persist values to the shared key with Store.setShared and restore the label from Store.getShared at startup using one pure label helper." else ""
+
+def localSharedDigest(raw: String): String =
+  for {
+    pairs = List.take(sharedPairs(raw), 6)
+    lines = List.map(pairs, pair => Str.concat(pair._1, Str.concat(" = ", Str.take(pair._2, 100))))
+    body = List.join(lines, """
+""")
+  } yield if (List.isEmpty(pairs)) "" else Str.take(Str.concat("""Existing shared workspace Store values (Store.getShared keys):
+""", body), 900)
 
 def localFixRules(revise: Bool, hintText: String): String =
   Str.concat(localToolRules(revise, hintText), " The previous source failed Scuzz check or its Headless gate. Fix every reported error. Keep the requested behavior.")
@@ -460,8 +473,12 @@ def generateLive(session: Session, request: String, base: String, revise: Bool, 
     process <- Generate.process(session.slot, message => Signal.set(session.diagnostic, message))
     _ <- clearLocalAttemptFiles()
     _ <- ensureCurrent(session, epochN)
-    user = if (revise) Repair.editUser(request, base) else localNewUser(request, base)
-    candidate <- localAttempt(session, process, user, request, revise, epochN, 1, 2)
+    sharedText <- if (Signal.get(session.testMode) != 0) IO.pure("") else readSharedRaw().map(raw => localSharedDigest(raw))
+    req = if (sharedText == "") request else Str.concat(request, Str.concat("""
+
+""", sharedText))
+    user = if (revise) Repair.editUser(req, base) else localNewUser(req, base)
+    candidate <- localAttempt(session, process, user, req, revise, epochN, 1, 2)
   } yield candidate
 
 private def localOne(session: Session, process: Generate.Process, rules: String, user: String, seedN: Int, epochN: Int): IO[Repair.Edit] =
@@ -973,7 +990,7 @@ def toolBinaryPath(dir: String): String =
   Fs.join(Fs.join(dir, "build"), "tool")
 
 def openExecCmd(home: String, dir: String, sharedFile: String): String =
-  Str.concat("cd ", Str.concat(quote(dir), Str.concat(" && exec ", Str.concat(childEnv(), Str.concat(sharedEnvPrefix(sharedFile), Str.concat("SCUZZ_UI_RUNTIME=desktop SCUZZ_UI_WIDTH=480 SCUZZ_UI_HEIGHT=640 SCUZZ_UI_SCALE=1.0 ", Str.concat(homePrefix(home), "./build/tool")))))))
+  Str.concat("cd ", Str.concat(quote(dir), Str.concat(" && exec ", Str.concat(childEnv(), Str.concat(sharedEnvPrefix(sharedFile), Str.concat("SCUZZ_UI_RUNTIME=desktop SCUZZ_UI_WIDTH=640 SCUZZ_UI_HEIGHT=720 SCUZZ_UI_SCALE=1.0 ", Str.concat(homePrefix(home), "./build/tool")))))))
 
 def ensureToolBinary(home: String, dir: String, exe: String, sharedFile: String): IO[Unit] =
   for {

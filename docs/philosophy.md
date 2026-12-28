@@ -257,6 +257,8 @@ Local tool generation still requires request text in the field.
 Local tool generation parses structured JSON edits and uses at most three full-file model calls per tool request, with compact verified kit rules and a gate-failure repair prompt on retries. A model-call or JSON payload failure before gate also retries with `initialRetryPrompt` so an output-limit cut asks for a shorter file instead of repeating the identical prompt.
 Local generation and repair check the session epoch before model calls and after replies, so Cancel stops late publication.
 Local generation writes each attempt's raw reply and gate error to `build/os/generation/local-reply-<n>.json` and `local-error-<n>.txt`.
+Tool windows default to `640` by `720` logical pixels on Headless and Desktop Open (`previewImageView` uses a matching `272` by `306` slot).
+Local tool rules add `localSharedRule` on shared or workspace keywords (`Store.getShared`/`setShared`/`deleteShared` signatures and `<-` binding) and `generateLive` appends `localSharedDigest` (up to 6 shared keys with 100-character values, 900-character cap) from the workspace shared Store file to the Local request, including retry requests. Simulation skips reading the shared file.
 Reject removes an unaccepted candidate directory from disk.
 Session exit removes an unaccepted candidate directory that was never accepted.
 Host-command detection stays later.
