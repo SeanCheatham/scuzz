@@ -379,7 +379,7 @@ oracle toolWithoutSavedRemovesOne(): Bool =
   List.len(Tool.withoutSaved([Tool.Saved("a", "d1", "A", "s", "Local"), Tool.Saved("b", "d2", "B", "s", "Local")], "a")) == 1 && List.len(Tool.withoutSaved([Tool.Saved("a", "d1", "A", "s", "Local")], "missing")) == 1
 
 oracle toolOpenExecRunsBinaryDirectly(): Bool =
-  Str.indexOf(Tool.openExecCmd("/h", "/t", "/ws/shared-store.json"), "exec ") < Str.indexOf(Tool.openExecCmd("/h", "/t", "/ws/shared-store.json"), "env -u") && Str.contains(Tool.openExecCmd("/h", "/t", "/ws/shared-store.json"), "./build/tool") && Str.contains(Tool.openExecCmd("/h", "/t", "/ws/shared-store.json"), "SCUZZ_UI_RUNTIME=desktop") && Str.contains(Tool.openExecCmd("/h", "/t", "/ws/shared-store.json"), "SCUZZ_OS_SHARED_STORE=") && !Str.contains(Tool.openExecCmd("/h", "/t", "/ws/shared-store.json"), "scuzz run") && Tool.idOk("canned") && !Tool.idOk("../bad")
+  Str.indexOf(Tool.openExecCmd("/h", "/t", "/ws/shared-store.json", "My Tool"), "exec ") < Str.indexOf(Tool.openExecCmd("/h", "/t", "/ws/shared-store.json", "My Tool"), "env -u") && Str.contains(Tool.openExecCmd("/h", "/t", "/ws/shared-store.json", "My Tool"), "./build/tool") && Str.contains(Tool.openExecCmd("/h", "/t", "/ws/shared-store.json", "My Tool"), "SCUZZ_UI_RUNTIME=desktop") && Str.contains(Tool.openExecCmd("/h", "/t", "/ws/shared-store.json", "My Tool"), "SCUZZ_OS_SHARED_STORE=") && !Str.contains(Tool.openExecCmd("/h", "/t", "/ws/shared-store.json", "My Tool"), "scuzz run") && Tool.idOk("canned") && !Tool.idOk("../bad") && Str.contains(Tool.openExecCmd("/h", "/t", "/ws/shared-store.json", "My Tool"), "SCUZZ_UI_TITLE=") && Tool.toolWindowTitle("  ") == "Scuzz tool" && Tool.toolWindowTitle("  Notes  ") == "Notes"
 
 oracle toolCancelledStageMatchesState(): Bool =
   Tool.cancelledStage("") == 0 && Tool.cancelledStage("src") == 3
@@ -495,7 +495,7 @@ oracle toolQuotesProcessPaths(): Bool =
   Tool.quote("a'b") == "'a'\"'\"'b'"
 
 oracle toolClearsParentChannels(): Bool =
-  List.forall(["SCUZZ_UI_DEBUG_DUMP", "SCUZZ_UI_RECORD", "SCUZZ_UI_INJECT", "SCUZZ_UI_SCRIPT", "SCUZZ_UI_SERVE", "SCUZZ_FUZZ_DUMP", "SCUZZ_OS_KIMI_PROOF"], name => Str.contains(Tool.childEnv(), Str.concat("-u ", name)))
+  List.forall(["SCUZZ_UI_DEBUG_DUMP", "SCUZZ_UI_RECORD", "SCUZZ_UI_INJECT", "SCUZZ_UI_SCRIPT", "SCUZZ_UI_SERVE", "SCUZZ_FUZZ_DUMP", "SCUZZ_OS_KIMI_PROOF", "SCUZZ_UI_TITLE"], name => Str.contains(Tool.childEnv(), Str.concat("-u ", name)))
 
 oracle toolCatalogKeepsTwoIds(): Bool =
   Tool.idOk("proof-a") && Tool.idOk("canned-2") && !Tool.idOk("../x") && Str.contains(Tool.catalogJson([Tool.Saved("proof-a", ".scuzz/os/tools/proof-a", "A habit tracker", "src", "Local"), Tool.Saved("proof-b", ".scuzz/os/tools/proof-b", "A reading list", "src", "Kimi")]), "proof-b")

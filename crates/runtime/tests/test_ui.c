@@ -17984,6 +17984,13 @@ static void test_signal_list_record_dump(void) {
   sz_signal_list_free(items);
 }
 
+static void test_default_title_env_and_pending_order(void) {
+  setenv("SCUZZ_UI_TITLE", "Workspace app", 1);
+  assert(strcmp(sz_ui_default_title(), "Workspace app") == 0);
+  unsetenv("SCUZZ_UI_TITLE");
+  assert(strcmp(sz_ui_default_title(), "Workspace app") != 0);
+}
+
 static void test_signal_dump_binary_utf8_safe(void) {
   const char raw_bytes[] = {(char)0x89, 'P', 'N', 'G', 0x0d, 0x0a,
                             0x1a, 0x0a, 0x00, '"', '\\', (char)0xff};
@@ -23488,6 +23495,7 @@ static void test_styled_text_clip_and_theme(void) {
 }
 
 int main(int argc, char **argv) {
+  test_default_title_env_and_pending_order();
   if (argc == 2 && !strcmp(argv[1], "--native-a11y")) {
     test_native_a11y_snapshot();
     test_native_a11y_clip_and_modal();

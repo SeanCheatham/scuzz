@@ -88,7 +88,7 @@ def cli(): IO[String] =
 } yield if (hit != 0) path else "scuzz"))
 
 def childEnv(): String =
-  "env -u SCUZZ_UI_RUNTIME -u SCUZZ_UI_WIDTH -u SCUZZ_UI_HEIGHT -u SCUZZ_UI_SCALE -u SCUZZ_SNAPSHOT_PATH -u SCUZZ_UI_DEBUG_DUMP -u SCUZZ_UI_RECORD -u SCUZZ_UI_INJECT -u SCUZZ_UI_SCRIPT -u SCUZZ_UI_SERVE -u SCUZZ_FUZZ_DUMP -u SCUZZ_UI_RELOAD_STAMP -u SCUZZ_UI_RELOAD_CODE -u SCUZZ_OS_TOOL_PROOF -u SCUZZ_OS_KIMI_PROOF "
+  "env -u SCUZZ_UI_RUNTIME -u SCUZZ_UI_WIDTH -u SCUZZ_UI_HEIGHT -u SCUZZ_UI_SCALE -u SCUZZ_SNAPSHOT_PATH -u SCUZZ_UI_DEBUG_DUMP -u SCUZZ_UI_RECORD -u SCUZZ_UI_INJECT -u SCUZZ_UI_SCRIPT -u SCUZZ_UI_SERVE -u SCUZZ_FUZZ_DUMP -u SCUZZ_UI_RELOAD_STAMP -u SCUZZ_UI_RELOAD_CODE -u SCUZZ_OS_TOOL_PROOF -u SCUZZ_OS_KIMI_PROOF -u SCUZZ_UI_TITLE "
 
 def crateHome(): IO[String] =
   Sys.getenv("SCUZZ_HOME").flatMap(home => if (home != "") IO.pure(home) else Sys.getenv("SCUZZ_EXECUTABLE").flatMap(exe => walkHome(Fs.dirname(exe), 8)))
@@ -989,8 +989,11 @@ def generatorLabel(provider: Int): String =
 def toolBinaryPath(dir: String): String =
   Fs.join(Fs.join(dir, "build"), "tool")
 
-def openExecCmd(home: String, dir: String, sharedFile: String): String =
-  Str.concat("cd ", Str.concat(quote(dir), Str.concat(" && exec ", Str.concat(childEnv(), Str.concat(sharedEnvPrefix(sharedFile), Str.concat("SCUZZ_UI_RUNTIME=desktop SCUZZ_UI_WIDTH=640 SCUZZ_UI_HEIGHT=720 SCUZZ_UI_SCALE=1.0 ", Str.concat(homePrefix(home), "./build/tool")))))))
+def toolWindowTitle(summary: String): String =
+  if (Str.trim(summary) == "") "Scuzz tool" else Str.take(Str.trim(summary), 80)
+
+def openExecCmd(home: String, dir: String, sharedFile: String, title: String): String =
+  Str.concat("cd ", Str.concat(quote(dir), Str.concat(" && exec ", Str.concat(childEnv(), Str.concat(sharedEnvPrefix(sharedFile), Str.concat("SCUZZ_UI_TITLE=", Str.concat(quote(toolWindowTitle(title)), Str.concat(" SCUZZ_UI_RUNTIME=desktop SCUZZ_UI_WIDTH=640 SCUZZ_UI_HEIGHT=720 SCUZZ_UI_SCALE=1.0 ", Str.concat(homePrefix(home), "./build/tool")))))))))
 
 def ensureToolBinary(home: String, dir: String, exe: String, sharedFile: String): IO[Unit] =
   for {
@@ -1425,7 +1428,7 @@ def launchSaved(session: Session, tool: Saved): IO[Unit] =
   if (Signal.get(session.stage) == 1 || Signal.get(session.stage) == 2) IO.pure(()) else for {
   _ = rememberSaved(session, Signal.get(session.saved), tool)
   _ = Signal.set(session.diagnostic, "")
-  _ <- openDir(session, tool.dir)
+  _ <- openDir(session, tool.dir, tool.summary)
 } yield ()
 
 def launchSavedFake(session: Session, tool: Saved): Unit =
@@ -1446,7 +1449,7 @@ def openFake(session: Session): Unit =
   _ = Signal.set(session.diagnostic, "")
 } yield Signal.set(session.stage, 4)
 
-def openDir(session: Session, dir: String): IO[Unit] =
+def openDir(session: Session, dir: String, title: String): IO[Unit] =
   for {
     wasOpen = Signal.get(session.stage) == 4
     from = if (wasOpen) Signal.get(session.openStage) else Signal.get(session.stage)
@@ -1456,7 +1459,7 @@ def openDir(session: Session, dir: String): IO[Unit] =
   home <- crateHome()
   sharedFile <- sharedStoreAbs()
   _ <- ensureToolBinary(home, dir, exe, sharedFile)
-  pid <- Sys.spawn(openExecCmd(home, dir, sharedFile))
+  pid <- Sys.spawn(openExecCmd(home, dir, sharedFile, title))
 } yield pid)
     _ <- result match {
   case Result.Err(error) => IO.pure(for {
@@ -1474,7 +1477,7 @@ def open(session: Session): IO[Unit] =
   if (Signal.get(session.stage) != 2 && Signal.get(session.stage) != 3) IO.pure(()) else for {
   from = Signal.get(session.stage)
   dir = if (from == 2) Signal.get(session.candidateDir) else Signal.get(session.acceptedDir)
-  _ <- openDir(session, dir)
+  _ <- openDir(session, dir, Signal.get(session.summary))
 } yield ()
 
 def createFromDraft(session: Session, draft: Signal[String], revise: Bool): IO[Unit] =

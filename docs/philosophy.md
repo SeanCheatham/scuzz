@@ -196,6 +196,8 @@ Kimi tool generation reads the shared Store file and appends up to 12 keys with 
 Kimi chat receives a capped snapshot of current shared Store keys and values (`sharedChatDigest`) next to the saved tool digest so it can answer questions about workspace data.
 The smoke run must exit cleanly, leave non-empty labels, and keep the typed text in that field when the same field label remains present. A smoke state failure triggers the same repair path as a check failure.
 Open runs an incremental desktop build and executes the tool binary directly with Desktop runtime environment and the tool directory as working directory.
+Tool windows default their window title from `SCUZZ_UI_TITLE` when set (`sz_ui_default_title` prefers an explicit `Ui.setTitle` `g_pending_title`, then `SCUZZ_UI_TITLE`, then `"Scuzz Lang"`).
+OS Desktop `Open` sets `SCUZZ_UI_TITLE` to the tool summary trimmed and capped at 80 characters (`toolWindowTitle`, fallback `"Scuzz tool"`), and `childEnv` unsets `SCUZZ_UI_TITLE` for Headless gate and child `scuzz run` processes.
 Open sessions track owned tool process pids in a list (`child: Ref[List[Int]]`). Live `launchSaved` on the Apps launcher can open another saved tool while a window is already open and selects that tool (`openDir` keeps the original `openStage` for return). Close and session exit stop all owned open tool pids and reap them with `Sys.childClose`; Open from the workspace still uses its stage 2 or 3 source.
 Delete tool on a selected saved tool removes its catalog entry, its tool directory, and its Store data.
 Deleting one saved tool preserves other saved tools and their Store data.
