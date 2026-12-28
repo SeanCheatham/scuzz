@@ -285,13 +285,33 @@ def toolRejectClearsCandidate(t: Timeline): Verdict =
 })
 
 def toolDeleteRemovesSaved(t: Timeline): Verdict =
+  Verdict.onHit(t, "danger:Confirm delete tool", pair => pair match {
+  case (before, after) => Timeline.signalInt(t, after, "toolDeleteConfirm") == 0 && Timeline.signalInt(t, after, "savedCount") == Timeline.signalInt(t, before, "savedCount") - 1 && (if (Timeline.signalInt(t, after, "savedCount") == 0) Timeline.signalInt(t, after, "stage") == 0 && Timeline.signalStrHas(t, after, "acceptedSource", "") else Timeline.signalInt(t, after, "stage") == 3 && !Timeline.signalStrHas(t, after, "acceptedSource", ""))
+})
+
+def toolDeleteButtonOpensConfirm(t: Timeline): Verdict =
   Verdict.onHit(t, "outlined:Delete tool", pair => pair match {
-  case (before, after) => Timeline.signalInt(t, after, "savedCount") == Timeline.signalInt(t, before, "savedCount") - 1 && (if (Timeline.signalInt(t, after, "savedCount") == 0) Timeline.signalInt(t, after, "stage") == 0 && Timeline.signalStrHas(t, after, "acceptedSource", "") else Timeline.signalInt(t, after, "stage") == 3 && !Timeline.signalStrHas(t, after, "acceptedSource", ""))
+  case (before, after) => Timeline.signalInt(t, before, "toolDeleteConfirm") == 0 && Timeline.signalInt(t, after, "toolDeleteConfirm") == 1 && Timeline.signalInt(t, after, "savedCount") == Timeline.signalInt(t, before, "savedCount") && Timeline.signalInt(t, after, "stage") == Timeline.signalInt(t, before, "stage") && Timeline.a11yHas(t, after, "danger:Confirm delete tool")
+})
+
+def toolDeleteCancelClosesModal(t: Timeline): Verdict =
+  Verdict.onHit(t, "outlined:Keep saved tool", pair => pair match {
+  case (before, after) => Timeline.signalInt(t, before, "toolDeleteConfirm") == 1 && Timeline.signalInt(t, after, "toolDeleteConfirm") == 0 && Timeline.signalInt(t, after, "savedCount") == Timeline.signalInt(t, before, "savedCount") && !Timeline.a11yHas(t, after, "danger:Confirm delete tool")
 })
 
 def toolDataResetKeepsTool(t: Timeline): Verdict =
+  Verdict.onHit(t, "danger:Confirm tool reset", pair => pair match {
+  case (before, after) => Timeline.signalInt(t, after, "toolResetConfirm") == 0 && Timeline.signalInt(t, after, "stage") == 3 && Timeline.signalInt(t, after, "savedCount") == Timeline.signalInt(t, before, "savedCount") && !Timeline.signalStrHas(t, after, "selectedId", "") && Timeline.signalStrHas(t, after, "diagnostic", "Reset tool Store data.") && Timeline.signalListLen(t, after, "privateLines") == 0
+})
+
+def toolResetButtonOpensConfirm(t: Timeline): Verdict =
   Verdict.onHit(t, "outlined:Reset data", pair => pair match {
-  case (before, after) => Timeline.signalInt(t, after, "stage") == 3 && Timeline.signalInt(t, after, "savedCount") == Timeline.signalInt(t, before, "savedCount") && !Timeline.signalStrHas(t, after, "selectedId", "") && Timeline.signalStrHas(t, after, "diagnostic", "Reset tool Store data.")
+  case (before, after) => Timeline.signalInt(t, before, "toolResetConfirm") == 0 && Timeline.signalInt(t, after, "toolResetConfirm") == 1 && Timeline.signalInt(t, after, "savedCount") == Timeline.signalInt(t, before, "savedCount") && Timeline.signalInt(t, after, "stage") == Timeline.signalInt(t, before, "stage") && Timeline.a11yHas(t, after, "danger:Confirm tool reset")
+})
+
+def toolResetCancelClosesModal(t: Timeline): Verdict =
+  Verdict.onHit(t, "outlined:Keep tool data", pair => pair match {
+  case (before, after) => Timeline.signalInt(t, before, "toolResetConfirm") == 1 && Timeline.signalInt(t, after, "toolResetConfirm") == 0 && Timeline.signalInt(t, after, "savedCount") == Timeline.signalInt(t, before, "savedCount") && !Timeline.a11yHas(t, after, "danger:Confirm tool reset")
 })
 
 def toolUndoRestoresPrevious(t: Timeline): Verdict =
