@@ -252,7 +252,7 @@ Inkling 2 Mini is the pinned local model.
 Execution of this catalog on macOS ARM64 Metal and on Linux Vulkan remains unverified.
 These finite cases do not prove sustained useful generation.
 GPU detection and CPU fallback need further host proof.
-Peak memory remains unknown.
+Peak memory is measured for one case on one 16 GiB host below; other hosts and quant tiers remain unmeasured.
 Larger source scopes can exceed the fixed context.
 Controlled replies do not prove usefulness.
 
@@ -262,7 +262,7 @@ Use real weights and the OS chat and tool path.
 Report unavailable hosts separately.
 Do not expand the catalog or claim quality from model size.
 
-**Measurement.** Peak memory for the current catalog remains unverified.
+**Measurement.** On macOS ARM64 with 16 GiB RAM (`17179869184` bytes), offline `scuzz models list` selects `UD-Q2_K_XL` (`9138716608` weight bytes, budget `12884901888` bytes = 12 GiB). One real Local `local-shared` generation under a 0.2 s RSS sampler on `llama-server` processes (`ps` resident set size in MiB, which includes Metal and KV buffers allocated to the process) reached peak RSS `9538.1 MB` (`9538.1/1024 = 9.31 GiB`), leaving about 2.7 GiB below the 12 GiB budget, and printed `local-shared pass` and `local-shared proof ok` in 171.1 s wall time. This is one sample of one process on one host and one quant, not peak memory across hosts or catalogs.
 The pinned revision, quant files, and artifact digests live in `examples/generation`.
 The process budgets are 12 GiB, 18 GiB, 24 GiB, and 32 GiB.
 Linux enforces the selected budget as a virtual memory limit.
