@@ -248,7 +248,7 @@ static void fputs_json_value(FILE *f, const void *value) {
   kind = sz_rc_kind(value);
   if (kind == SZ_RC_STRING) {
     fputc('"', f);
-    sz_json_fputs_escaped(f, sz_string_cstr(value));
+    sz_json_fputs_escaped_szstr(f, (const SzString *)value);
     fputc('"', f);
   } else if (kind == SZ_RC_BOX) {
     fprintf(f, "%lld", (long long)sz_unbox_i64(value));
@@ -704,9 +704,8 @@ void sz_signal_dump_json(FILE *f) {
             fputc(',', f);
           first = 0;
           fputc('"', f);
-          sz_json_fputs_escaped(f, sig_head_str(p->head)
-                                    ? sz_string_cstr((const SzString *)p->head)
-                                    : "");
+          if (sig_head_str(p->head))
+            sz_json_fputs_escaped_szstr(f, (const SzString *)p->head);
           fputc('"', f);
         }
         fputc(']', f);

@@ -17984,6 +17984,36 @@ static void test_signal_list_record_dump(void) {
   sz_signal_list_free(items);
 }
 
+static void test_signal_dump_binary_utf8_safe(void) {
+  const char raw_bytes[] = {(char)0x89, 'P', 'N', 'G', 0x0d, 0x0a,
+                            0x1a, 0x0a, 0x00, '"', '\\', (char)0xff};
+  SzString *bytes = sz_string_from_bytes(raw_bytes, sizeof(raw_bytes));
+  SzString *n1 = sz_string_from_cstr("binVal");
+  SzString *n2 = sz_string_from_cstr("binList");
+  SzString *n3 = sz_string_from_cstr("binStr");
+  SzSignal *v1 = sz_signal_new(bytes, 4, n1);
+  SzSignal *v2 = sz_signal_new(sz_list_cons(bytes, sz_list_nil()), 5, n2);
+  SzSignal *v3 = sz_signal_new(bytes, 2, n3);
+  SzString *dump;
+  SzAdt *parsed;
+  sz_release(n1);
+  sz_release(n2);
+  sz_release(n3);
+  sz_release(bytes);
+  dump = sz_signal_dump_json_string();
+  assert(memchr(sz_string_cstr(dump), 0x89, (size_t)sz_string_len(dump)) == NULL);
+  assert(memchr(sz_string_cstr(dump), (char)0xff, (size_t)sz_string_len(dump)) == NULL);
+  assert(strstr(sz_string_cstr(dump), "\\u0000") != NULL);
+  assert(strstr(sz_string_cstr(dump), "\\ufffd") != NULL);
+  parsed = sz_json_parse(dump);
+  assert(parsed && sz_adt_tag(parsed) == 1);
+  sz_release(parsed);
+  sz_string_free(dump);
+  sz_signal_free(v1);
+  sz_signal_free(v2);
+  sz_signal_free(v3);
+}
+
 static int wait_aborted(pid_t pid) {
   int st = 0;
   if (waitpid(pid, &st, 0) != pid)
@@ -24340,6 +24370,7 @@ int main(int argc, char **argv) {
   test_runtime_env_parse();
   test_signal_list_get_survives_set();
   test_signal_list_record_dump();
+  test_signal_dump_binary_utf8_safe();
   test_property_signal_str();
   test_signal_dump_escapes();
   test_signal_name_last_wins();

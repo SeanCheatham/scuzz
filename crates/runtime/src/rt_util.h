@@ -89,28 +89,78 @@ static inline void sz_dump_append(char **buf, size_t *len, size_t *cap,
   (*buf)[*len] = '\0';
 }
 
-/* JSON string body escaping for dumps: \\ \" \n \r \t, \u00xx below 0x20. */
-static inline void sz_json_fputs_escaped(FILE *f, const char *s) {
-  const char *p;
+/* JSON string body escaping for dumps: \\ \" \n \r \t, \u00xx below 0x20.
+ * Escapes embedded NUL bytes and writes invalid UTF-8 bytes as \ufffd so
+ * dumps of binary-backed strings stay valid UTF-8 JSON. */
+static inline void sz_json_fputs_escaped_n(FILE *f, const char *s, size_t n) {
+  size_t i = 0;
   if (!s)
     return;
-  for (p = s; *p; p++) {
-    unsigned char c = (unsigned char)*p;
-    if (c == '\\')
+  while (i < n) {
+    unsigned char c = (unsigned char)s[i];
+    if (c == '\\') {
       fputs("\\\\", f);
-    else if (c == '"')
+      i++;
+    } else if (c == '"') {
       fputs("\\\"", f);
-    else if (c == '\n')
+      i++;
+    } else if (c == '\n') {
       fputs("\\n", f);
-    else if (c == '\r')
+      i++;
+    } else if (c == '\r') {
       fputs("\\r", f);
-    else if (c == '\t')
+      i++;
+    } else if (c == '\t') {
       fputs("\\t", f);
-    else if (c < 0x20)
+      i++;
+    } else if (c < 0x20) {
       fprintf(f, "\\u%04x", c);
-    else
-      fputc(*p, f);
+      i++;
+    } else if (c < 0x80) {
+      fputc((int)c, f);
+      i++;
+    } else {
+      size_t len = 0;
+      if (c >= 0xC2 && c <= 0xDF && i + 1 < n &&
+          ((unsigned char)s[i + 1] & 0xC0) == 0x80) {
+        len = 2;
+      } else if (c >= 0xE0 && c <= 0xEF && i + 2 < n) {
+        unsigned char b1 = (unsigned char)s[i + 1];
+        unsigned char b2 = (unsigned char)s[i + 2];
+        int b1ok = (c == 0xE0)   ? (b1 >= 0xA0 && b1 <= 0xBF)
+                   : (c == 0xED) ? (b1 >= 0x80 && b1 <= 0x9F)
+                                 : (b1 >= 0x80 && b1 <= 0xBF);
+        if (b1ok && (b2 & 0xC0) == 0x80)
+          len = 3;
+      } else if (c >= 0xF0 && c <= 0xF4 && i + 3 < n) {
+        unsigned char b1 = (unsigned char)s[i + 1];
+        unsigned char b2 = (unsigned char)s[i + 2];
+        unsigned char b3 = (unsigned char)s[i + 3];
+        int b1ok = (c == 0xF0)   ? (b1 >= 0x90 && b1 <= 0xBF)
+                   : (c == 0xF4) ? (b1 >= 0x80 && b1 <= 0x8F)
+                                 : (b1 >= 0x80 && b1 <= 0xBF);
+        if (b1ok && (b2 & 0xC0) == 0x80 && (b3 & 0xC0) == 0x80)
+          len = 4;
+      }
+      if (len > 0) {
+        fwrite(s + i, 1, len, f);
+        i += len;
+      } else {
+        fputs("\\ufffd", f);
+        i++;
+      }
+    }
   }
+}
+
+static inline void sz_json_fputs_escaped_szstr(FILE *f, const SzString *s) {
+  if (s)
+    sz_json_fputs_escaped_n(f, s->data, s->len);
+}
+
+static inline void sz_json_fputs_escaped(FILE *f, const char *s) {
+  if (s)
+    sz_json_fputs_escaped_n(f, s, strlen(s));
 }
 
 #endif

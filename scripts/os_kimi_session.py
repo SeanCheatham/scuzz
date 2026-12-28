@@ -198,6 +198,19 @@ def make_headless_runner(root: Path, cli: Path, tool_dir: Path):
     return run_ops, tool_dir
 
 
+def non_tab_taps(d: dict) -> list[dict]:
+    tab_labels = set()
+    def walk(ns):
+        for n in ns:
+            if n.get("role") == "tab" and n.get("label"):
+                tab_labels.add(n["label"])
+            walk(n.get("children", []))
+    walk(d.get("a11y", []))
+    taps = d.get("taps", [])
+    non_tab = [t for t in taps if t.get("label") not in tab_labels]
+    return non_tab or taps
+
+
 def run_input_check(root: Path, cli: Path, tool_dir: Path, spec: str, must_label: str = "") -> list[str]:
     if "=" not in spec:
         raise ValueError("--input-check expects VALUE=EXPECT")
@@ -209,7 +222,7 @@ def run_input_check(root: Path, cli: Path, tool_dir: Path, spec: str, must_label
     try:
         init = run_ops([{"op": "pump", "k": 2}], "input-init")
         fields = init.get("fields", [])
-        taps = init.get("taps", [])
+        taps = non_tab_taps(init)
         if not fields or not taps:
             raise RuntimeError(f"--input-check needs a text field and button: fields={len(fields)} taps={len(taps)}")
         skip = ("reset", "clear", "close")
@@ -461,7 +474,7 @@ def run_persistence_check(root: Path, cli: Path, tool_dir: Path):
 
     init = run_ops([{"op": "pump", "k": 2}], "persist-init")
     labels0 = text_labels(init)
-    taps = init.get("taps", [])
+    taps = non_tab_taps(init)
     fields = init.get("fields", [])
     skip = ("reset", "clear", "remove", "delete", "close")
     primary = next(

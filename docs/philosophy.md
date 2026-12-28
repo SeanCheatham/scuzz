@@ -67,6 +67,8 @@ A finite Headless run must paint the candidate before Open becomes available.
 The user can open, accept, reject, or revise the candidate.
 The user can show or hide the candidate or selected tool source in the Tools pane.
 Hidden source clears the preview text from session signals.
+Signal JSON dumps escape embedded NUL bytes as `\u0000` and replace invalid UTF-8 bytes with `\ufffd`.
+`$mirror` signals stay out of session dumps; the candidate preview image bytes live in a `$mirror` signal.
 A revision starts from the selected accepted source.
 A failed revision preserves the saved tools.
 A live session restores every accepted tool and its Store data.

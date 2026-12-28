@@ -34,7 +34,7 @@ def make(slot: Ref[List[Process]], provider: Signal[Int], apiKey: Kimi.Secret, c
     prevSummary = Signal.make("")
     undoStack = Signal.make([]: List[UndoSnap])
     epoch = Signal.make(0)
-    previewList = Signal.make([]: List[Bytes])
+    previewList = Signal.makeN("$mirror", []: List[Bytes])
     sharedLines = Signal.make([]: List[String])
     mode <- Sys.getenv("SCUZZ_TESTRT")
     _ = Signal.set(testMode, if (mode == "") 0 else 1)

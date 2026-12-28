@@ -207,6 +207,7 @@ private def schemaReuseCheck(exe: String, sharedFile: String, c: Tool.Candidate)
 
 def liveSchemaReuseProof(): IO[Unit] =
   for {
+    start <- Clock.monotonic()
     configured <- Sys.getenv("SCUZZ_OS_SHARED_STORE")
     _ <- if (configured == "") IO.fail("schema-reuse proof needs SCUZZ_OS_SHARED_STORE set to an isolated seed file") else IO.pure(())
     seed = "{\"ledger.entries\":\"[{\\\"name\\\":\\\"Espresso\\\",\\\"price\\\":7.25},{\\\"name\\\":\\\"Tea\\\",\\\"price\\\":3.25}]\"}"
@@ -217,7 +218,8 @@ def liveSchemaReuseProof(): IO[Unit] =
     exe <- Tool.cli()
     req = "Build a small spending summary reader for the expense entries already saved in the workspace shared Store. Use the existing shared data keys and JSON record fields shown in your context, without hardcoding a different key. Show a label with Total: and the sum of all entry amounts formatted to 2 decimal places (Float.format(sum, 2)), and list each entry name on screen. Include a Refresh button labeled exactly Refresh that reloads from shared Store. Handle missing or invalid data without crashing."
     res <- IO.attempt(Tool.generateKimi(session, req, Tool.starter(), false))
-    out <- caseResult("schema-reuse", "0", res, c => schemaReuseCheck(exe, configured, c), Str.concat(configured, ".unused"))
+    stop <- Clock.monotonic()
+    out <- caseResult("schema-reuse", Str.fromInt(stop - start), res, c => schemaReuseCheck(exe, configured, c), Str.concat(configured, ".unused"))
     _ <- Fs.delete(configured).handleErrorWith(_ => IO.pure(()))
     _ <- if (Str.contains(out, " pass ms=")) IO.println(Str.concat("schema-reuse proof ok: ", out)) else IO.fail(out)
   } yield ()
