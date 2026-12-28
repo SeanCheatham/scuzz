@@ -177,10 +177,48 @@ def settingsScreen(c: Chat): View =
 def barActions(c: Chat, away: Signal[Int], hasStatus: Signal[Int], providerLabel: Signal[String], filled: Signal[Int]): View =
   for {
     noStatus = Signal.map(hasStatus, n => if (n == 0) 1 else 0)
-  } yield View.wrap([View.textColor(Theme.muted(), View.bindText(providerLabel)), View.showWhen(hasStatus, 1, View.bindText(c.status)), View.showWhen(away, 1, View.wrap([View.showWhen(c.tool.testMode, 0, View.textButton("Chat", _ => backFromSettingsLive(c))), View.showWhen(c.tool.testMode, 1, View.textButton("Chat", _ => openChat(c)))])), View.showWhen(filled, 1, View.showWhen(noStatus, 1, newChatControl(c))), View.outlinedButton("Settings", _ => openSettings(c))])
+  } yield View.wrap([View.textColor(Theme.muted(), View.bindText(providerLabel)), View.showWhen(hasStatus, 1, View.bindText(c.status)), View.showWhen(away, 1, View.wrap([View.showWhen(c.tool.testMode, 0, View.textButton("Chat", _ => backFromSettingsLive(c))), View.showWhen(c.tool.testMode, 1, View.textButton("Chat", _ => openChat(c)))])), View.showWhen(filled, 1, View.showWhen(noStatus, 1, newChatControl(c))), View.outlinedButton("Apps", _ => openApps(c)), View.outlinedButton("Settings", _ => openSettings(c))])
+
+def openApps(c: Chat): Unit =
+  Signal.set(c.page, 2)
+
+def openSavedAppLive(c: Chat, tool: Tool.Saved): IO[Unit] =
+  Tool.launchSaved(c.tool, tool).flatMap(_ => IO.pure(Signal.set(c.page, 0)))
+
+def openSavedAppFake(c: Chat, tool: Tool.Saved): Unit =
+  for {
+    _ = Tool.launchSavedFake(c.tool, tool)
+  } yield Signal.set(c.page, 0)
+
+def selectSavedApp(c: Chat, tool: Tool.Saved): Unit =
+  for {
+    _ = Tool.selectSaved(c.tool, tool)
+  } yield Signal.set(c.page, 0)
+
+def appCardActions(c: Chat, tool: Tool.Saved): View =
+  for {
+    liveBtn = View.button(Str.concat("Open ", tool.summary), _ => openSavedAppLive(c, tool))
+    fakeBtn = View.button(Str.concat("Open ", tool.summary), _ => openSavedAppFake(c, tool))
+    openBtn = View.wrap([View.showWhen(c.tool.testMode, 0, liveBtn), View.showWhen(c.tool.testMode, 1, fakeBtn)])
+    selBtn = View.outlinedButton(Str.concat("Select ", tool.summary), _ => selectSavedApp(c, tool))
+  } yield View.wrap([openBtn, selBtn])
+
+def appCard(c: Chat, tool: Tool.Saved): View =
+  for {
+    meta = View.textColor(Theme.muted(), View.text(Tool.launcherMeta(tool)))
+    title = View.text(tool.summary)
+  } yield View.card(View.padding(12, View.column([title, meta, appCardActions(c, tool)])))
+
+def launcherScreen(c: Chat): View =
+  for {
+    noSaved = Signal.map(c.tool.savedCount, n => if (n == 0) 1 else 0)
+    hasSaved = Signal.map(c.tool.savedCount, n => if (n == 0) 0 else 1)
+    countText = Signal.map(c.tool.savedCount, n => Tool.savedCountText(n))
+    cards = View.each(c.tool.saved, tool => appCard(c, tool))
+  } yield View.scroll(View.padding(24, View.column([View.row([View.icon(Icon.book(), Theme.accent()), View.heading(2, View.text("Applications")), View.textColor(Theme.muted(), View.bindText(countText))]), View.showWhen(noSaved, 1, View.card(View.padding(16, View.text("No saved apps yet")))), View.showWhen(hasSaved, 1, cards)])))
 
 def session(c: Chat, empty: Signal[Int], filled: Signal[Int], away: Signal[Int], hasStatus: Signal[Int], providerLabel: Signal[String]): View =
-  View.appShell(View.appBar(View.text("Scuzz"), barActions(c, away, hasStatus, providerLabel, filled)), View.column([View.showWhen(c.page, 0, workspace(c, empty, filled)), View.showWhen(c.page, 0, composer(c)), View.showWhen(c.page, 1, View.expanded(1, settingsScreen(c)))]))
+  View.appShell(View.appBar(View.text("Scuzz"), barActions(c, away, hasStatus, providerLabel, filled)), View.column([View.showWhen(c.page, 0, workspace(c, empty, filled)), View.showWhen(c.page, 0, composer(c)), View.showWhen(c.page, 1, View.expanded(1, settingsScreen(c))), View.showWhen(c.page, 2, View.expanded(1, launcherScreen(c)))]))
 
 def stopSlot(slot: Ref[List[Process]]): IO[Unit] =
   Ref.get(slot).flatMap(xs => if (List.isEmpty(xs)) IO.pure(()) else Generate.stop(List.at(xs, 0)).handleErrorWith(_ => IO.pure(())))

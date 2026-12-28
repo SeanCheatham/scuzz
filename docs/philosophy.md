@@ -57,6 +57,13 @@ Paint lives in `crates/ffi-skia`.
 Embedders live in `crates/embedder-desktop`, `crates/embedder-mobile`, and `crates/embedder-web`.
 
 The OS chat window is `examples/os`.
+The interface has three pages: chat and tools workspace (`page` 0), Settings (`page` 1), and the Apps launcher (`page` 2).
+The app bar `Apps` button opens the launcher.
+The Apps launcher lists saved tools with generator label and one `Open <summary>` and `Select <summary>` button per tool, plus a `No saved apps yet` empty state when the catalog is empty.
+Live `Open <summary>` selects the tool, launches it on Desktop, and returns to the workspace where `Close` stops it.
+`Select <summary>` selects the tool and returns to the workspace.
+Simulation uses the pure fake launch path and never spawns processes.
+`twoToolsStaySaved` keeps its catalog assertions for all pages and checks Tools pane row buttons on `page` 0.
 That session keeps messages.
 Chat and tools share one workspace.
 The pinned local model is the default provider.
