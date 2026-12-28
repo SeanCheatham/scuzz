@@ -1,0 +1,198 @@
+private def jsonStr(j: Json): String =
+  Json.stringify(j) match {
+    case Result.Ok(s) => s
+    case Result.Err(_) => "{}"
+  }
+
+private def arrItems(j: Json, key: String): List[Json] =
+  List.head(Json.get(j, key)) match {
+    case Option.Some(v) => Json.arr(v)
+    case Option.None => []: List[Json]
+  }
+
+private def tapIdxWhere(items: List[Json], needle: String): Int =
+  if (List.isEmpty(items)) 0 - 1 else if (Str.contains(Str.toLower(Json.getStr(List.at(items, 0), "label", "")), needle)) Json.getInt(List.at(items, 0), "i", 0) else tapIdxWhere(List.tail(items), needle)
+
+def findTapByLabelPart(dumpRaw: String, needle: String): Int =
+  Json.parse(dumpRaw) match {
+    case Result.Err(_) => 0 - 1
+    case Result.Ok(j) => tapIdxWhere(arrItems(j, "taps"), Str.toLower(needle))
+  }
+
+private def fieldIdxWhere(items: List[Json], needle: String): Int =
+  if (List.isEmpty(items)) 0 - 1 else if (needle == "" || Str.contains(Str.toLower(Json.getStr(List.at(items, 0), "label", "")), needle)) Json.getInt(List.at(items, 0), "i", 0) else fieldIdxWhere(List.tail(items), needle)
+
+def findFieldByLabelPart(dumpRaw: String, needle: String): Int =
+  Json.parse(dumpRaw) match {
+    case Result.Err(_) => 0 - 1
+    case Result.Ok(j) => fieldIdxWhere(arrItems(j, "fields"), Str.toLower(needle))
+  }
+
+private def tapOp(i: Int): Json =
+  Json.Obj([("op", Json.Str("tap")), ("i", Json.Int(i))])
+
+private def typeOps(fieldIdx: Int, text: String): List[Json] =
+  [Json.Obj([("op", Json.Str("select")), ("i", Json.Int(fieldIdx)), ("start", Json.Int(0)), ("end", Json.Int(999))]), Json.Obj([("op", Json.Str("type")), ("i", Json.Int(fieldIdx)), ("value", Json.Str(text))])]
+
+private def pumpEvents(k: Int): List[Json] =
+  [Json.Obj([("op", Json.Str("pump")), ("k", Json.Int(k))])]
+
+private def runOpsDump(exe: String, home: String, dir: String, slug: String, events: List[Json], sharedFile: String): IO[String] =
+  for {
+    opsName = Str.concat("build/cx-", Str.concat(slug, "-ops.json"))
+    dumpName = Str.concat("build/cx-", Str.concat(slug, "-dump.json"))
+    doc = jsonStr(Json.Obj([("v", Json.Int(1)), ("kind", Json.Str("inject")), ("events", Json.Arr(events))]))
+    _ <- Fs.write(Fs.join(dir, opsName), doc)
+    cmd = Str.concat(" run --target headless --exec ", Str.concat(Tool.quote(opsName), Str.concat(" --dump ", Str.concat(Tool.quote(dumpName), " ."))))
+    r <- IO.timeout(120000, Sys.exec(Tool.toolCmd(home, dir, exe, cmd, sharedFile)))
+    _ <- if (r._1 == 0) IO.pure(()) else IO.fail(Tool.commandError("complex behavior headless run failed", r))
+    raw <- Fs.read(Fs.join(dir, dumpName))
+  } yield raw
+
+private def labelsContain(labels: List[String], part: String): Bool =
+  List.exists(labels, l => Str.contains(l, part))
+
+private def cleanupCandidate(slug: String, dir: String, sharedFile: String): IO[Unit] =
+  for {
+    raw <- Fs.readBytes(Fs.join(dir, "build/snapshot.png")).handleErrorWith(_ => IO.pure(Bytes.fromStr("")))
+    _ <- if (Bytes.len(raw) > 0) Fs.writeBytes(Str.concat("build/os/generation/complex-", Str.concat(slug, ".png")), raw) else IO.pure(())
+    src <- Fs.read(Fs.join(Fs.join(dir, "src"), "Main.scuzz")).handleErrorWith(_ => IO.pure(""))
+    _ <- Fs.write(Str.concat("build/os/generation/complex-", Str.concat(slug, ".scuzz")), src)
+    _ <- Fs.delete(dir).handleErrorWith(_ => IO.pure(()))
+    _ <- Fs.delete(sharedFile).handleErrorWith(_ => IO.pure(()))
+  } yield ()
+
+private def finishCase(slug: String, ms: String, summary: String, sharedFile: String, dir: String): IO[String] =
+  cleanupCandidate(slug, dir, sharedFile).map(_ => s"complex ${slug} pass ms=${ms} summary=${summary}")
+
+private def failCase(slug: String, ms: String, sharedFile: String, dir: String, err: String): IO[String] =
+  cleanupCandidate(slug, dir, sharedFile).map(_ => s"complex ${slug} fail-beh ms=${ms} error=${Str.take(err, 260)}")
+
+private def caseResult(slug: String, ms: String, res: Result[String, Tool.Candidate], check: Tool.Candidate => IO[Unit], sharedFile: String): IO[String] =
+  res match {
+    case Result.Err(error) => IO.pure(s"complex ${slug} fail-generate ms=${ms} error=${Str.take(error, 260)}")
+    case Result.Ok(c) => IO.attempt(check(c)).flatMap(r => r match {
+  case Result.Ok(_) => finishCase(slug, ms, c.summary, sharedFile, c.dir)
+  case Result.Err(err) => failCase(slug, ms, sharedFile, c.dir, err)
+})
+  }
+
+private def notesCheck(exe: String, sharedFile: String, c: Tool.Candidate): IO[Unit] =
+  for {
+    home <- Tool.crateHome()
+    init <- runOpsDump(exe, home, c.dir, "n0", pumpEvents(2), sharedFile)
+    fi = findFieldByLabelPart(init, "title")
+    bi = findTapByLabelPart(init, "Add note")
+    _ <- if (fi < 0 || bi < 0) IO.fail("notes candidate missed Title field or Add note button") else IO.pure(())
+    afterAdd <- runOpsDump(exe, home, c.dir, "n1", List.concat(List.concat(typeOps(fi, "Trip plan"), [tapOp(bi)]), pumpEvents(4)), sharedFile)
+    _ <- if (labelsContain(Tool.dumpLabels(afterAdd), "Trip plan")) IO.pure(()) else IO.fail("notes add tap did not show Trip plan in labels")
+    fresh <- runOpsDump(exe, home, c.dir, "n2", pumpEvents(2), sharedFile)
+    _ <- if (labelsContain(Tool.dumpLabels(fresh), "Trip plan")) IO.pure(()) else IO.fail("notes fresh reload lost Trip plan from shared JSON Store")
+  } yield ()
+
+private def notesCase(session: Tool.Session, exe: String, home: String): IO[String] =
+  for {
+    start <- Clock.monotonic()
+    sharedFile = Str.concat(home, "/build/os/generation/complex-notes-shared.json")
+    _ <- Fs.delete(sharedFile).handleErrorWith(_ => IO.pure(()))
+    req = "A notes manager with View.tabs having two tabs labeled Notes and Stats. On the Notes tab: a Title text field with hint Title, an Add note button labeled exactly Add note, and one row per note showing the title and a Remove button. Notes are records with title and tag fields saved as a JSON array under shared workspace Store key notes.items using Store.getShared and Store.setShared. On the Stats tab show one label with the total note count, like 2 notes. Compute the count label with one pure helper called in handlers and at startup. Load notes from shared Store on startup so they survive restart. Use one tab view helper per tab."
+    res <- IO.attempt(Tool.generateKimi(session, req, Tool.starter(), false))
+    stop <- Clock.monotonic()
+    ms = Str.fromInt(stop - start)
+    out <- caseResult("json-notes-tabs", ms, res, c => notesCheck(exe, sharedFile, c), sharedFile)
+  } yield out
+
+private def readerCheck(exe: String, sharedFile: String, c: Tool.Candidate): IO[Unit] =
+  for {
+    home <- Tool.crateHome()
+    init <- runOpsDump(exe, home, c.dir, "r0", pumpEvents(2), sharedFile)
+    bi = findTapByLabelPart(init, "Refresh")
+    out <- if (bi < 0) IO.pure(init) else runOpsDump(exe, home, c.dir, "r1", List.concat([tapOp(bi)], pumpEvents(4)), sharedFile)
+    labels = Tool.dumpLabels(out)
+    _ <- if (labelsContain(labels, "CrossToolMemo") && labelsContain(labels, "1")) IO.pure(()) else IO.fail(Str.concat("shared reader did not display CrossToolMemo from pre-seeded shared store; labels=", List.join(List.take(labels, 12), "|")))
+  } yield ()
+
+private def readerCase(session: Tool.Session, exe: String, home: String): IO[String] =
+  for {
+    start <- Clock.monotonic()
+    sharedFile = Str.concat(home, "/build/os/generation/complex-reader-shared.json")
+    _ <- Fs.mkdirs("build/os/generation").flatMap(_ => Fs.write(sharedFile, "{\"notes.items\":\"[{\\\"title\\\":\\\"CrossToolMemo\\\",\\\"tag\\\":\\\"work\\\"}]\"}"))
+    req = "A shared notes summary reader for an existing workspace Store key notes.items written by another tool. The value under notes.items is a JSON array of objects each with a string field named title. Load it with Store.getShared on startup and show a label exactly Shared notes: N where N is the number of notes. List every note title on screen. Include a Refresh button labeled exactly Refresh that reloads Store.getShared again so notes written by another process appear after tapping it. Handle missing or invalid JSON without crashing."
+    res <- IO.attempt(Tool.generateKimi(session, req, Tool.starter(), false))
+    stop <- Clock.monotonic()
+    ms = Str.fromInt(stop - start)
+    out <- caseResult("shared-reader", ms, res, c => readerCheck(exe, sharedFile, c), sharedFile)
+  } yield out
+
+private def weatherCheck(exe: String, sharedFile: String, c: Tool.Candidate): IO[Unit] =
+  for {
+    home <- Tool.crateHome()
+    init <- runOpsDump(exe, home, c.dir, "w0", pumpEvents(2), sharedFile)
+    bi = findTapByLabelPart(init, "Load weather")
+    _ <- if (bi < 0) IO.fail("weather candidate missed Load weather button") else IO.pure(())
+    after <- runOpsDump(exe, home, c.dir, "w1", List.concat([tapOp(bi)], pumpEvents(80)), sharedFile)
+    _ <- if (labelsContain(Tool.dumpLabels(after), "Temperature:")) IO.pure(()) else IO.fail(Str.concat("weather Load weather tap did not produce Temperature: label; labels=", List.join(List.take(Tool.dumpLabels(after), 15), "|")))
+    fresh <- runOpsDump(exe, home, c.dir, "w2", pumpEvents(2), sharedFile)
+    _ <- if (labelsContain(Tool.dumpLabels(fresh), "Temperature:")) IO.pure(()) else IO.fail("weather fresh reload did not restore cached Temperature: label from Store")
+  } yield ()
+
+private def weatherCase(session: Tool.Session, exe: String, home: String): IO[String] =
+  for {
+    start <- Clock.monotonic()
+    sharedFile = Str.concat(home, "/build/os/generation/complex-weather-shared.json")
+    req = "A weather dashboard with View.segmented labeled City with choices Tokyo, London, New York and a Load weather button labeled exactly Load weather. Tapping Load weather fetches current temperature for the chosen city from https://api.open-meteo.com/v1/forecast with current=temperature_2m query parameter (Tokyo lat 35.68 lon 139.69, London lat 51.5 lon -0.12, New York lat 40.71 lon -74.01) via Net.httpGet with IO.timeout(20000, ...) and IO.attempt. Parse current.temperature_2m from JSON and show a label starting with Temperature: followed by degrees in C. Never fetch on startup. On error show a short message instead of crashing. Save the last temperature label string to Store and restore that label from Store on startup using one pure helper."
+    res <- IO.attempt(Tool.generateKimi(session, req, Tool.starter(), false))
+    stop <- Clock.monotonic()
+    ms = Str.fromInt(stop - start)
+    out <- caseResult("http-weather", ms, res, c => weatherCheck(exe, sharedFile, c), sharedFile)
+  } yield out
+
+private def habitsCheck(exe: String, sharedFile: String, c: Tool.Candidate): IO[Unit] =
+  for {
+    home <- Tool.crateHome()
+    init <- runOpsDump(exe, home, c.dir, "g0", pumpEvents(2), sharedFile)
+    wi = findTapByLabelPart(init, "+1 Water")
+    _ <- if (wi < 0) IO.fail("habit grid missed +1 Water button") else IO.pure(())
+    after <- runOpsDump(exe, home, c.dir, "g1", [tapOp(wi), tapOp(wi), Json.Obj([("op", Json.Str("pump")), ("k", Json.Int(4))])], sharedFile)
+    _ <- if (Tool.hasNumericLabel(Tool.dumpLabels(after), "2")) IO.pure(()) else IO.fail("habit grid two +1 Water taps did not show 2")
+    fresh <- runOpsDump(exe, home, c.dir, "g2", pumpEvents(2), sharedFile)
+    _ <- if (Tool.hasNumericLabel(Tool.dumpLabels(fresh), "2")) IO.pure(()) else IO.fail("habit grid reload lost Water count 2")
+    ri = findTapByLabelPart(fresh, "Reset all")
+    reset <- if (ri < 0) IO.pure(fresh) else runOpsDump(exe, home, c.dir, "g3", List.concat([tapOp(ri)], pumpEvents(4)), sharedFile)
+    _ <- if (ri < 0 || Tool.hasNumericLabel(Tool.dumpLabels(reset), "0")) IO.pure(()) else IO.fail("habit Reset all did not restore 0")
+  } yield ()
+
+private def habitsCase(session: Tool.Session, exe: String, home: String): IO[String] =
+  for {
+    start <- Clock.monotonic()
+    sharedFile = Str.concat(home, "/build/os/generation/complex-habits-shared.json")
+    req = "A habit grid board with four habits named Water, Read, Walk, Sleep laid out with View.grid(2, ...). Each habit card shows the habit name, its own integer count, and a button labeled +1 Water, +1 Read, +1 Walk, or +1 Sleep respectively that increments ONLY that habit's count and saves all four counts to Store so they restore after restart. Also show a View.progress bar for total completions as a percentage of 20 (0 to 100) and a Reset all button labeled exactly Reset all that sets all four counts to 0 and saves."
+    res <- IO.attempt(Tool.generateKimi(session, req, Tool.starter(), false))
+    stop <- Clock.monotonic()
+    ms = Str.fromInt(stop - start)
+    out <- caseResult("habit-grid", ms, res, c => habitsCheck(exe, sharedFile, c), sharedFile)
+  } yield out
+
+private def passCount(lines: List[String]): Int =
+  List.len(List.filter(lines, l => Str.contains(l, " pass ms=")))
+
+def liveComplexSuite(): IO[Unit] =
+  for {
+    slot <- Generate.chatSlot()
+    provider = Signal.make(1)
+    context = Signal.make("")
+    session <- Tool.make(slot, provider, Kimi.secret(), context)
+    exe <- Tool.cli()
+    home <- Tool.crateHome()
+    _ <- Fs.mkdirs("build/os/generation")
+    a <- notesCase(session, exe, home).flatMap(l => IO.println(l).map(_ => l))
+    b <- readerCase(session, exe, home).flatMap(l => IO.println(l).map(_ => l))
+    c <- weatherCase(session, exe, home).flatMap(l => IO.println(l).map(_ => l))
+    d <- habitsCase(session, exe, home).flatMap(l => IO.println(l).map(_ => l))
+    lines = [a, b, c, d]
+    summary = s"complex passes=${Str.fromInt(passCount(lines))}/4"
+    _ <- IO.println(summary)
+    _ <- Fs.write("build/os/generation/complex-summary.txt", List.join(List.append(lines, summary), """
+"""))
+  } yield ()
+

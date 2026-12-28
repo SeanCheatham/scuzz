@@ -125,6 +125,9 @@ The session does not download model weights by itself.
 The chat session creates checked single-file UI tools.
 Scuzz formats and checks each candidate and runs a state-checked Headless smoke gate before Open.
 The user can open, accept, reject, revise, delete, or reset data for a tool, and undo the latest accepted revision.
+A passing candidate shows its Headless snapshot image inside the Tools pane.
+Tools can share workspace data across processes through `Store.getShared`, `Store.setShared`, and `Store.deleteShared` while private `Store` keys stay per-tool.
+Kimi can generate multi-tab, JSON-record, shared-Store, and button-triggered HTTP GET tools from keyword-selected verified references.
 A live session restores every accepted tool and its Store data, recent chat turns, and selected provider.
 Host-command detection stays later.
 The peer network stays later.

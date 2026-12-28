@@ -170,7 +170,13 @@ The starter habit tracker loads and saves habits through Store.
 The current request and raw model reply live under `build/os/generation/`.
 Scuzz resolves the CLI through `SCUZZ`, then `SCUZZ_HOME/bin/scuzz`, then `scuzz` on PATH.
 It formats the candidate with `scuzz fmt`, stores the formatted source as the candidate source, then checks it and runs it on Headless before enabling Open.
-It also builds a finite Headless interaction script from the initial structural dump. The script taps up to the first two buttons and selects and types into the first field when one exists. It restores candidate Store data after that script and reloads the candidate on Headless.
+It also builds a finite Headless interaction script from the initial structural dump. The script taps up to the first two tap targets that are not tab headers (or the first two taps when only tab headers exist) and selects and types into the first field when one exists. It restores candidate private Store data and shared workspace Store data after that script and reloads the candidate on Headless.
+A passing candidate shows its Headless `build/snapshot.png` image in the Tools pane before Open and Accept.
+Accept, selection of a saved tool, Reject, and Cancel clear that preview image.
+Open and live tool runs receive `SCUZZ_OS_SHARED_STORE` with the absolute workspace path to `.scuzz/os/shared-store.json`.
+`Store.getShared`, `Store.setShared`, and `Store.deleteShared` read and write string keys in that shared file across every tool in the workspace.
+Plain `Store.get`, `Store.set`, and `Store.delete` stay private to one tool.
+Shared Store uses the fake filesystem in simulation and ignores the environment override there.
 The smoke run must exit cleanly, leave non-empty labels, and keep the typed text in that field when the same field label remains present. A smoke state failure triggers the same repair path as a check failure.
 Open runs an incremental desktop build and executes the tool binary directly with Desktop runtime environment and the tool directory as working directory.
 Close, replacement, and session exit stop the owned tool process by its direct pid.
@@ -210,7 +216,8 @@ Tool prompts state `Random.nextInt(bound)` returns `IO[Int]` uniform from 0 to `
 Tool prompts state `Clock.monotonic()` returns `IO[Int]` milliseconds and include a checked manual Start/Stop stopwatch reference that guards `s <= 0` and `t < s`, saves elapsed milliseconds to Store, and uses no background timer loop.
 Tool prompts state `Clock.parse(text)` returns `Option[Int]` (matched with `Option.Some` and `Option.None`, never `Result`) and needs a full ISO timestamp with zone, so a 10-character `YYYY-MM-DD` date is parsed by appending `"T00:00:00Z"`. `Clock.addDays(ms, days)` and `Clock.formatDate(ms)` are pure `Int` and `String` helpers and bind with `=`.
 Both Local and Kimi tool prompts select domain reference blocks (`Kimi.domainBlocksFor`: random dice, manual stopwatch, date arithmetic, row-button checklist toggle with a done list and intersection count, literal 3-argument `Str.replace` with non-empty find guard, Float expense sum via `List.getOrElse` index recursion) by keywords in the lowercased request and source text, instead of appending every domain example to every prompt. Kimi `kitNotesFor` keeps core language, Store, parse, list, and widget signature facts plus `todayDateExample` and `floatStoreBlock` always, and selects `controlsExample` via `Kimi.controlsHintMatch` and `checkboxBlock` on `checkbox`. Local `localToolRules` uses the same `Kimi.domainBlocksFor` and `Kimi.controlsHintMatch` functions. The checklist block keeps `tasks` and `done` as two `Signal[List[String]]` values, enforces unique task names, toggles done membership by value, and computes the summary label from one pure `doneSummary` helper in handlers and startup.
-Kimi and local chat proposals describe one or two sentences without code and limit tool proposals to simple local controls with Store persistence, without automatic daily resets, background timers, notifications, or network services.
+Kimi chat proposals describe one or two sentences without code. Kimi proposals can use local controls with Store persistence, tabs, JSON record persistence, shared workspace Store keys, and public HTTP JSON GET reads on a button press, without automatic daily resets, background timers, notifications, or background network loops. Local chat proposals stay limited to simple local controls with Store persistence.
+Kimi `complexBlocksFor` selects verified prompt reference blocks by keywords: multi-tab `View.tabs` and `View.section` with per-tab view helpers (`tabsBlock`), JSON record encoding plus `Store.getShared`/`setShared` (`sharedJsonBlock`), and button-triggered `Net.httpGet` with `IO.attempt` and `IO.timeout` plus JSON `Json.path` and Store label caching (`httpBlock`). Kimi new tool prompts target under 110 non-blank lines and revise prompts target under 120 lines. Chat requests include a digest of saved workspace tool summaries in the Kimi system prompt. `SCUZZ_OS_KIMI_PROOF=complex` runs four complex Kimi apps with label-resolved Headless behavior and restart checks and saves previews under `build/os/generation/complex-<slug>.png`.
 Kimi repairs source with full-file rewrites.
 Kimi tool generation and repair use at most three model calls per tool request. An initial payload failure retries with a cause-specific instruction (`initialRetryPrompt`): shorter compact code when the error reports an output limit, and strict schema payload format otherwise. Kimi context-limit errors stop without retry.
 The user can cancel tool generation while it is in progress.
@@ -421,7 +428,7 @@ Signatures come from `scuzz docs kits`.
 | --- | --- |
 | Clock | UTC civil dates and ISO-8601 instants. Named time zones remain unsupported |
 | Float | Convert, compare, round, parse, and format Float values |
-| Store | Keep string keys and values in `.scuzz/store.json`. Simulation uses the fake filesystem |
+| Store | Keep string keys and values in `.scuzz/store.json`. Shared keys use `Store.getShared`, `Store.setShared`, and `Store.deleteShared` in `.scuzz/os/shared-store.json` (`SCUZZ_OS_SHARED_STORE` overrides the live path). Simulation uses the fake filesystem |
 | String patterns | POSIX ERE on UTF-8 bytes. `replaceMatch` does not expand backreferences |
 | Hash | Software SHA-256 and HMAC-SHA-256. Do not add other digests or an OpenSSL dependency |
 | Hex | Encode and decode lowercase hex of UTF-8 bytes |

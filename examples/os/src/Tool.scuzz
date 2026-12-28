@@ -1,10 +1,10 @@
-record Candidate(id: String, dir: String, summary: String, source: String)
+record Candidate(id: String, dir: String, summary: String, source: String, preview: Bytes)
 
 record UndoSnap(id: String, summary: String, source: String, gen: String, store: String, hadStore: Int)
 
 record Saved(id: String, dir: String, summary: String, source: String, gen: String)
 
-record Session(slot: Ref[List[Process]], stage: Signal[Int], candidateId: Signal[String], candidateDir: Signal[String], candidateSource: Signal[String], acceptedDir: Signal[String], acceptedSource: Signal[String], summary: Signal[String], diagnostic: Signal[String], child: Ref[Int], openStage: Signal[Int], epoch: Signal[Int], testMode: Signal[Int], saved: Signal[List[Saved]], savedCount: Signal[Int], selectedId: Signal[String], reviseMode: Signal[Int], provider: Signal[Int], apiKey: Kimi.Secret, context: Signal[String], showSource: Signal[Int], sourceText: Signal[String], candidateGen: Signal[String], selectedGenLabel: Signal[String], undoAvailable: Signal[Int], prevSource: Signal[String], prevSummary: Signal[String], undoStack: Signal[List[UndoSnap]])
+record Session(slot: Ref[List[Process]], stage: Signal[Int], candidateId: Signal[String], candidateDir: Signal[String], candidateSource: Signal[String], acceptedDir: Signal[String], acceptedSource: Signal[String], summary: Signal[String], diagnostic: Signal[String], child: Ref[Int], openStage: Signal[Int], epoch: Signal[Int], testMode: Signal[Int], saved: Signal[List[Saved]], savedCount: Signal[Int], selectedId: Signal[String], reviseMode: Signal[Int], provider: Signal[Int], apiKey: Kimi.Secret, context: Signal[String], showSource: Signal[Int], sourceText: Signal[String], candidateGen: Signal[String], selectedGenLabel: Signal[String], undoAvailable: Signal[Int], prevSource: Signal[String], prevSummary: Signal[String], undoStack: Signal[List[UndoSnap]], previewList: Signal[List[Bytes]])
 
 import Generate.Process
 
@@ -34,10 +34,11 @@ def make(slot: Ref[List[Process]], provider: Signal[Int], apiKey: Kimi.Secret, c
     prevSummary = Signal.make("")
     undoStack = Signal.make([]: List[UndoSnap])
     epoch = Signal.make(0)
+    previewList = Signal.make([]: List[Bytes])
     mode <- Sys.getenv("SCUZZ_TESTRT")
     _ = Signal.set(testMode, if (mode == "") 0 else 1)
     _ = Property.sometimes("workspaceTools")
-    session = Session(slot, stage, candidateId, candidateDir, candidateSource, acceptedDir, acceptedSource, summary, diagnostic, child, openStage, epoch, testMode, saved, savedCount, selectedId, reviseMode, provider, apiKey, context, showSource, sourceText, candidateGen, selectedGenLabel, undoAvailable, prevSource, prevSummary, undoStack)
+    session = Session(slot, stage, candidateId, candidateDir, candidateSource, acceptedDir, acceptedSource, summary, diagnostic, child, openStage, epoch, testMode, saved, savedCount, selectedId, reviseMode, provider, apiKey, context, showSource, sourceText, candidateGen, selectedGenLabel, undoAvailable, prevSource, prevSummary, undoStack, previewList)
     _ <- if (mode != "") IO.pure(()) else restore(session)
   } yield session
 
@@ -103,8 +104,17 @@ def walkHomeNext(dir: String, n: Int): IO[String] =
 def homePrefix(home: String): String =
   if (home == "") "" else Str.concat("SCUZZ_HOME=", Str.concat(quote(home), " "))
 
-def toolCmd(home: String, dir: String, exe: String, args: String): String =
-  Str.concat("cd ", Str.concat(quote(dir), Str.concat(" && ", Str.concat(childEnv(), Str.concat(homePrefix(home), Str.concat(quote(exe), args))))))
+def sharedEnvPrefix(sharedFile: String): String =
+  if (sharedFile == "") "" else Str.concat("SCUZZ_OS_SHARED_STORE=", Str.concat(quote(sharedFile), " "))
+
+def sharedStoreAbs(): IO[String] =
+  for {
+    _ <- Fs.mkdirs(".scuzz/os").handleErrorWith(_ => IO.pure(()))
+    dir <- Fs.canonicalize(".scuzz/os")
+  } yield Fs.join(dir, "shared-store.json")
+
+def toolCmd(home: String, dir: String, exe: String, args: String, sharedFile: String): String =
+  Str.concat("cd ", Str.concat(quote(dir), Str.concat(" && ", Str.concat(childEnv(), Str.concat(sharedEnvPrefix(sharedFile), Str.concat(homePrefix(home), Str.concat(quote(exe), args)))))))
 
 def smokeScript(initRaw: String): String =
   smokeScriptFrom(Json.parse(initRaw))
@@ -118,15 +128,29 @@ private def smokeScriptFrom(r: Result[String, Json]): String =
 private def fieldSetOps(i: Int, value: String): List[Json] =
   [Json.Obj([("op", Json.Str("select")), ("i", Json.Int(i)), ("start", Json.Int(0)), ("end", Json.Int(99))]), Json.Obj([("op", Json.Str("type")), ("i", Json.Int(i)), ("value", Json.Str(value))])]
 
-private def tapIndices(xs: List[Json]): List[Int] =
-  if (List.isEmpty(xs)) [] else if (List.len(xs) < 2) [Json.getInt(List.at(xs, 0), "i", 0)] else [Json.getInt(List.at(xs, 0), "i", 0), Json.getInt(List.at(xs, 1), "i", 1)]
+private def a11yRoleLabels(nodes: List[Json], role: String): List[String] =
+  if (List.isEmpty(nodes)) []: List[String] else List.concat(nodeRoleLabels(List.at(nodes, 0), role), a11yRoleLabels(List.tail(nodes), role))
+
+private def nodeRoleLabels(n: Json, role: String): List[String] =
+  for {
+    own = if (Json.getStr(n, "role", "") == role) [Json.getStr(n, "label", "")] else []: List[String]
+    kids = a11yRoleLabels(fieldList(n, "children"), role)
+  } yield List.concat(own, kids)
+
+private def tapIndicesFrom(pool: List[Json]): List[Int] =
+  if (List.isEmpty(pool)) []: List[Int] else if (List.len(pool) < 2) [Json.getInt(List.at(pool, 0), "i", 0)] else [Json.getInt(List.at(pool, 0), "i", 0), Json.getInt(List.at(pool, 1), "i", 1)]
+
+def smokeTapIndices(xs: List[Json], tabLabels: List[String]): List[Int] =
+  for {
+    nonTab = List.filter(xs, item => !List.contains(tabLabels, Json.getStr(item, "label", "")))
+  } yield tapIndicesFrom(if (List.isEmpty(nonTab)) xs else nonTab)
 
 private def smokeOps(j: Json): List[Json] =
   for {
     fields = fieldList(j, "fields")
     hasField = List.len(fields) > 0
     fieldIdx = Json.getInt(firstJson(fields, Json.Obj([])), "i", 0)
-    tIdxs = tapIndices(fieldList(j, "taps"))
+    tIdxs = smokeTapIndices(fieldList(j, "taps"), a11yRoleLabels(fieldList(j, "a11y"), "tab"))
     startOps = if (hasField) fieldSetOps(fieldIdx, "2") else []: List[Json]
     tapOps = List.map(tIdxs, i => Json.Obj([("op", Json.Str("tap")), ("i", Json.Int(i))]))
     midOps = List.concat(tapOps, [Json.Obj([("op", Json.Str("pump")), ("k", Json.Int(2))])])
@@ -158,24 +182,32 @@ def restoreStoreFile(path: String, hadStore: Bool, prior: String): IO[Unit] =
   if (hadStore) Fs.write(path, prior) else Fs.delete(path).handleErrorWith(_ => IO.pure(()))
 
 def runGate(exe: String, dir: String): IO[Unit] =
+  runGateWith(exe, dir, "")
+
+def runGateWith(exe: String, dir: String, sharedOverride: String): IO[Unit] =
   for {
+    sharedFile <- if (sharedOverride != "") IO.pure(sharedOverride) else sharedStoreAbs()
     checked <- IO.timeout(120000, Sys.exec(Str.concat(quote(exe), Str.concat(" check ", quote(dir)))))
     _ <- if (checked._1 == 0) IO.pure(()) else IO.fail(commandError("generated tool failed scuzz check", checked))
     home <- crateHome()
-    painted <- IO.timeout(120000, Sys.exec(toolCmd(home, dir, exe, " run --target headless --exec '' --dump build/gate-init.json .")))
+    painted <- IO.timeout(120000, Sys.exec(toolCmd(home, dir, exe, " run --target headless --exec '' --dump build/gate-init.json .", sharedFile)))
     _ <- if (painted._1 == 0) IO.pure(()) else IO.fail(commandError("generated tool failed its finite Headless run", painted))
     initRaw <- Fs.read(Fs.join(dir, "build/gate-init.json"))
     storePath = Fs.join(Fs.join(dir, ".scuzz"), "store.json")
     storeHit <- Fs.exists(storePath)
     hadStore = storeHit != 0
     prior <- if (hadStore) Fs.read(storePath).handleErrorWith(_ => IO.pure("")) else IO.pure("")
+    sHit <- Fs.exists(sharedFile)
+    sHad = sHit != 0
+    sPrior <- if (sHad) Fs.read(sharedFile).handleErrorWith(_ => IO.pure("")) else IO.pure("")
     smokeArg = Str.concat(" run --target headless --exec ", Str.concat(quote(smokeScript(initRaw)), " --dump build/gate-after.json ."))
-    smoked <- IO.timeout(120000, Sys.exec(toolCmd(home, dir, exe, smokeArg)))
+    smoked <- IO.timeout(120000, Sys.exec(toolCmd(home, dir, exe, smokeArg, sharedFile)))
     _ <- restoreStoreFile(storePath, hadStore, prior)
+    _ <- restoreStoreFile(sharedFile, sHad, sPrior).handleErrorWith(_ => IO.pure(()))
     _ <- if (smoked._1 == 0) IO.pure(()) else IO.fail(commandError("generated tool failed its Headless interaction smoke run", smoked))
     afterRaw <- Fs.read(Fs.join(dir, "build/gate-after.json")).handleErrorWith(_ => IO.pure(""))
     _ <- if (smokeStateOk(initRaw, afterRaw)) IO.pure(()) else IO.fail("generated tool smoke left an empty view or lost typed field input")
-    reloaded <- IO.timeout(120000, Sys.exec(toolCmd(home, dir, exe, " run --target headless --exec '' .")))
+    reloaded <- IO.timeout(120000, Sys.exec(toolCmd(home, dir, exe, " run --target headless --exec '' .", sharedFile)))
     _ <- if (reloaded._1 == 0) IO.pure(()) else IO.fail(commandError("generated tool failed its Headless reload after smoke", reloaded))
   } yield ()
 
@@ -236,6 +268,7 @@ def rememberSaved(session: Session, xs: List[Saved], tool: Saved): Unit =
     _ = Signal.set(session.selectedGenLabel, Str.concat("Generated by ", tool.gen))
     _ = Signal.set(session.showSource, 0)
     _ = Signal.set(session.sourceText, "")
+    _ = Signal.set(session.previewList, []: List[Bytes])
     _ = Signal.set(session.saved, xs)
     _ = Signal.set(session.savedCount, List.len(xs))
     _ = Signal.set(session.selectedId, tool.id)
@@ -291,10 +324,23 @@ def restoreProof(): IO[Unit] =
     _ <- Fs.delete(dirB).handleErrorWith(_ => IO.pure(()))
   } yield ()
 
+def previewItems(b: Bytes): List[Bytes] =
+  if (Bytes.len(b) == 0) []: List[Bytes] else Image.decode(b) match {
+  case Result.Ok(_) => [b]
+  case Result.Err(_) => []: List[Bytes]
+}
+
+def previewImageView(b: Bytes): View =
+  Image.decode(b) match {
+    case Result.Ok(img) => View.center(View.sized(264, 352, View.image(img, "Candidate Headless preview")))
+    case Result.Err(_) => View.text("Preview image unavailable")
+  }
+
 def publish(session: Session, candidate: Candidate): Unit =
   for {
     _ = Signal.set(session.showSource, 0)
     _ = Signal.set(session.sourceText, "")
+    _ = Signal.set(session.previewList, previewItems(candidate.preview))
     _ = Signal.set(session.candidateId, candidate.id)
     _ = Signal.set(session.candidateDir, candidate.dir)
     _ = Signal.set(session.candidateSource, candidate.source)
@@ -485,7 +531,8 @@ def writeAndGate(session: Session, id: String, dir: String, edit: Repair.Edit, r
     _ <- if (fmtR._1 == 0) IO.pure(()) else IO.fail(commandError("generated tool failed scuzz fmt", fmtR))
     formatted <- Fs.read(Fs.join(Fs.join(dir, "src"), "Main.scuzz"))
     _ <- runGate(exe, dir)
-  } yield Candidate(id, dir, edit.summary, formatted)
+    previewBytes <- Fs.readBytes(Fs.join(dir, "build/snapshot.png")).handleErrorWith(_ => IO.pure(Bytes.fromStr("")))
+  } yield Candidate(id, dir, edit.summary, formatted, previewBytes)
 
 private def turnLine(item: (String, String)): String =
   Str.concat(item._1, Str.concat(": ", item._2))
@@ -737,22 +784,22 @@ private def jsonTextLocal(j: Json): String =
     case Result.Err(_) => "{\"v\":1,\"kind\":\"inject\",\"events\":[]}"
   }
 
-private def runHeadlessDump(exe: String, home: String, dir: String, opsRel: String, dumpRel: String): IO[String] =
+private def runHeadlessDump(exe: String, home: String, dir: String, opsRel: String, dumpRel: String, sharedFile: String): IO[String] =
   for {
     cmd = Str.concat(" run --target headless --exec ", Str.concat(quote(opsRel), Str.concat(" --dump ", Str.concat(quote(dumpRel), " ."))))
-    r <- IO.timeout(120000, Sys.exec(toolCmd(home, dir, exe, cmd)))
+    r <- IO.timeout(120000, Sys.exec(toolCmd(home, dir, exe, cmd, sharedFile)))
     _ <- if (r._1 == 0) IO.pure(()) else IO.fail(commandError("behavior headless run failed", r))
     raw <- Fs.read(Fs.join(dir, dumpRel))
   } yield raw
 
-private def writeOpsAndRun(exe: String, home: String, dir: String, name: String, indices: List[Int]): IO[String] =
+private def writeOpsAndRun(exe: String, home: String, dir: String, name: String, indices: List[Int], sharedFile: String): IO[String] =
   for {
     _ <- Fs.write(Fs.join(dir, Str.concat("build/", name)), opsWithTaps(indices))
-    raw <- runHeadlessDump(exe, home, dir, Str.concat("build/", name), Str.concat("build/", Str.concat(name, ".dump.json")))
+    raw <- runHeadlessDump(exe, home, dir, Str.concat("build/", name), Str.concat("build/", Str.concat(name, ".dump.json")), sharedFile)
   } yield raw
 
-private def runFreshDump(exe: String, home: String, dir: String, name: String): IO[String] =
-  runHeadlessDump(exe, home, dir, "", Str.concat("build/", name))
+private def runFreshDump(exe: String, home: String, dir: String, name: String, sharedFile: String): IO[String] =
+  runHeadlessDump(exe, home, dir, "", Str.concat("build/", name), sharedFile)
 
 def counterPlusOk(dumpAfterPlus: String): Bool =
   hasNumericLabel(dumpLabels(dumpAfterPlus), "2")
@@ -766,26 +813,27 @@ def liveKimiBehaviorProof(): IO[Unit] =
     provider = Signal.make(1)
     context = Signal.make("")
     session <- make(slot, provider, Kimi.secret(), context)
+    sharedFile <- sharedStoreAbs()
     base = counterBase()
     c1 <- generateKimi(session, "Add a Reset button next to the +1 button that sets the count signal back to 0. Keep the +1 button labeled +1 and labeled Reset exactly.", base, true)
     exe <- cli()
     home <- crateHome()
-    initRaw <- runFreshDump(exe, home, c1.dir, "beh-init.json")
+    initRaw <- runFreshDump(exe, home, c1.dir, "beh-init.json", sharedFile)
     plusIdx = findButtonIndex(initRaw, "+1")
     resetIdx = findButtonIndex(initRaw, "Reset")
     _ <- if (plusIdx < 0 || resetIdx < 0) IO.fail("generated counter missed +1 or Reset button") else IO.pure(())
-    plusDump <- writeOpsAndRun(exe, home, c1.dir, "beh-plus.json", [plusIdx, plusIdx])
+    plusDump <- writeOpsAndRun(exe, home, c1.dir, "beh-plus.json", [plusIdx, plusIdx], sharedFile)
     _ <- if (counterPlusOk(plusDump)) IO.pure(()) else IO.fail("two +1 taps did not show 2 in Headless labels")
-    resetDump <- writeOpsAndRun(exe, home, c1.dir, "beh-reset.json", [plusIdx, resetIdx])
+    resetDump <- writeOpsAndRun(exe, home, c1.dir, "beh-reset.json", [plusIdx, resetIdx], sharedFile)
     _ <- if (counterResetOk(resetDump)) IO.pure(()) else IO.fail("Reset tap after +1 did not show 0 in Headless labels")
     _ <- removeDir(c1.dir)
     _ <- IO.println("behavior counter reset ok")
     c2 <- generateKimi(session, "Persist the count with Store: load it on startup with Store.get before creating the signal and save it with Store.set inside the increment handler. Keep button labeled +1.", base, true)
-    init2 <- runFreshDump(exe, home, c2.dir, "beh2-init.json")
+    init2 <- runFreshDump(exe, home, c2.dir, "beh2-init.json", sharedFile)
     plus2 = findButtonIndex(init2, "+1")
     _ <- if (plus2 < 0) IO.fail("persist counter missed +1 button") else IO.pure(())
-    after3 <- writeOpsAndRun(exe, home, c2.dir, "beh3.json", [plus2, plus2, plus2])
-    reloaded <- runFreshDump(exe, home, c2.dir, "beh-reload.json")
+    after3 <- writeOpsAndRun(exe, home, c2.dir, "beh3.json", [plus2, plus2, plus2], sharedFile)
+    reloaded <- runFreshDump(exe, home, c2.dir, "beh-reload.json", sharedFile)
     _ <- if (hasNumericLabel(dumpLabels(after3), "3") && hasNumericLabel(dumpLabels(reloaded), "3")) IO.pure(()) else IO.fail("persisted counter did not reload 3 on fresh Headless start")
     _ <- removeDir(c2.dir)
     _ <- IO.println("behavior store persistence ok")
@@ -804,7 +852,7 @@ def fakeSessionCandidate(session: Session, request: String, revise: Bool): Resul
 def fakeOne(request: String, id: String): Result[String, Candidate] =
   for {
     source = if (Str.contains(Str.toLower(request), "repaired")) Repair.finish(unrepairedFixture(request)) else fixtureSource(request)
-  } yield if (Str.contains(Str.toLower(request), "invalid")) Result.Err("the generated source did not pass scuzz check") else if (!sourceOk(source)) Result.Err(Str.take(Repair.report(source), 4096)) else Result.Ok(Candidate(id, toolDir(id), request, source))
+  } yield if (Str.contains(Str.toLower(request), "invalid")) Result.Err("the generated source did not pass scuzz check") else if (!sourceOk(source)) Result.Err(Str.take(Repair.report(source), 4096)) else Result.Ok(Candidate(id, toolDir(id), request, source, Bytes.fromStr("")))
 
 def friendlyError(raw: String): String =
   friendlyFromItem(raw, diagFirstItem(raw))
@@ -853,12 +901,12 @@ def generatorLabel(provider: Int): String =
 def toolBinaryPath(dir: String): String =
   Fs.join(Fs.join(dir, "build"), "tool")
 
-def openExecCmd(home: String, dir: String): String =
-  Str.concat("cd ", Str.concat(quote(dir), Str.concat(" && exec ", Str.concat(childEnv(), Str.concat("SCUZZ_UI_RUNTIME=desktop SCUZZ_UI_WIDTH=480 SCUZZ_UI_HEIGHT=640 SCUZZ_UI_SCALE=1.0 ", Str.concat(homePrefix(home), "./build/tool"))))))
+def openExecCmd(home: String, dir: String, sharedFile: String): String =
+  Str.concat("cd ", Str.concat(quote(dir), Str.concat(" && exec ", Str.concat(childEnv(), Str.concat(sharedEnvPrefix(sharedFile), Str.concat("SCUZZ_UI_RUNTIME=desktop SCUZZ_UI_WIDTH=480 SCUZZ_UI_HEIGHT=640 SCUZZ_UI_SCALE=1.0 ", Str.concat(homePrefix(home), "./build/tool")))))))
 
-def ensureToolBinary(home: String, dir: String, exe: String): IO[Unit] =
+def ensureToolBinary(home: String, dir: String, exe: String, sharedFile: String): IO[Unit] =
   for {
-    built <- IO.timeout(120000, Sys.exec(toolCmd(home, dir, exe, " build .")))
+    built <- IO.timeout(120000, Sys.exec(toolCmd(home, dir, exe, " build .", sharedFile)))
     _ <- if (built._1 == 0) IO.pure(()) else IO.fail(commandError("tool desktop build failed", built))
     binHit <- Fs.exists(toolBinaryPath(dir))
     _ <- if (binHit != 0) IO.pure(()) else IO.fail("desktop build produced no tool binary")
@@ -970,6 +1018,7 @@ def applyCancel(session: Session): Unit =
     _ = Signal.set(session.candidateDir, "")
     _ = Signal.set(session.candidateSource, "")
     _ = Signal.set(session.summary, "")
+    _ = Signal.set(session.previewList, []: List[Bytes])
     _ = Signal.set(session.diagnostic, "Cancelled tool generation.")
   } yield Signal.set(session.stage, cancelledStage(Signal.get(session.acceptedSource)))
 
@@ -1234,6 +1283,7 @@ def reject(session: Session): Unit =
   _ = Signal.set(session.candidateDir, "")
   _ = Signal.set(session.candidateSource, "")
   _ = Signal.set(session.summary, selectedSummary(session))
+  _ = Signal.set(session.previewList, []: List[Bytes])
   _ = Signal.set(session.diagnostic, "Candidate rejected. Saved tools are unchanged.")
   _ = Signal.set(session.reviseMode, 0)
 } yield Signal.set(session.stage, if (Signal.get(session.acceptedSource) == "") 0 else 3)
@@ -1294,8 +1344,9 @@ def open(session: Session): IO[Unit] =
   result <- IO.attempt(for {
   exe <- cli()
   home <- crateHome()
-  _ <- ensureToolBinary(home, dir, exe)
-  pid <- Sys.spawn(openExecCmd(home, dir))
+  sharedFile <- sharedStoreAbs()
+  _ <- ensureToolBinary(home, dir, exe, sharedFile)
+  pid <- Sys.spawn(openExecCmd(home, dir, sharedFile))
 } yield pid)
   _ <- result match {
   case Result.Err(error) => IO.pure(for {
@@ -1353,7 +1404,11 @@ def pane(session: Session, draft: Signal[String]): View =
     hasSummary = Signal.map(session.summary, text => if (text == "") 0 else 1)
     hasDiagnostic = Signal.map(session.diagnostic, text => if (text == "") 0 else 1)
     hasGen = Signal.map(session.selectedGenLabel, text => if (text == "") 0 else 1)
+    hasPreview = Signal.map(session.previewList, xs => if (List.isEmpty(xs)) 0 else 1)
     state = Signal.map(session.stage, stageText)
     summaryTitle = Signal.map(session.summary, text => if (text == "") "" else "Model summary")
-  } yield View.scroll(View.padding(16, View.gap(12, View.column([View.row([View.icon(Icon.plus(), Theme.accent()), View.heading(2, View.text("Tools"))]), View.textColor(Theme.muted(), View.text("Describe a tool in the chat field, or discuss it in chat first. Create here with the provider from Settings. Scuzz checks and runs each candidate before Open.")), View.showWhen(hasSaved, 1, View.gap(8, View.each(session.saved, tool => savedRow(session, tool)))), View.wrap([View.showWhen(idle, 1, createControl(session, draft, false)), View.showWhen(accepted, 1, View.showWhen(idle, 1, createControl(session, draft, true))), View.showWhen(ready, 1, View.button("Accept", _ => accept(session))), View.showWhen(ready, 1, rejectControl(session)), View.showWhen(canOpen, 1, openControl(session)), View.showWhen(opened, 1, closeControl(session)), View.showWhen(selectedStage(session), 1, deleteControl(session)), View.showWhen(selectedStage(session), 1, resetDataControl(session)), View.showWhen(session.undoAvailable, 1, undoControl(session)), View.showWhen(busyStage(session), 1, cancelControl(session))]), View.card(View.padding(16, View.gap(8, View.column([View.bindText(state), View.showWhen(hasGen, 1, View.bindText(session.selectedGenLabel)), View.showWhen(hasSummary, 1, View.column([View.textColor(Theme.muted(), View.bindText(summaryTitle)), View.bindText(session.summary)])), View.showWhen(hasDiagnostic, 1, View.bindText(session.diagnostic)), sourceToggleRow(session, canOpen), sourcePreviewBox(session)]))))]))))
+  } yield View.scroll(View.padding(16, View.gap(12, View.column([View.row([View.icon(Icon.plus(), Theme.accent()), View.heading(2, View.text("Tools"))]), View.textColor(Theme.muted(), View.text("Describe a tool in the chat field, or discuss it in chat first. Create here with the provider from Settings. Scuzz checks and runs each candidate before Open.")), View.showWhen(hasSaved, 1, View.gap(8, View.each(session.saved, tool => savedRow(session, tool)))), View.wrap([View.showWhen(idle, 1, createControl(session, draft, false)), View.showWhen(accepted, 1, View.showWhen(idle, 1, createControl(session, draft, true))), View.showWhen(ready, 1, View.button("Accept", _ => accept(session))), View.showWhen(ready, 1, rejectControl(session)), View.showWhen(canOpen, 1, openControl(session)), View.showWhen(opened, 1, closeControl(session)), View.showWhen(selectedStage(session), 1, deleteControl(session)), View.showWhen(selectedStage(session), 1, resetDataControl(session)), View.showWhen(session.undoAvailable, 1, undoControl(session)), View.showWhen(busyStage(session), 1, cancelControl(session))]), View.showWhen(hasPreview, 1, View.card(View.padding(8, View.gap(6, View.column([View.textColor(Theme.muted(), View.text("Candidate preview")), View.each(session.previewList, b => previewImageView(b))]))))), View.card(View.padding(16, View.gap(8, View.column([View.bindText(state), View.showWhen(hasGen, 1, View.bindText(session.selectedGenLabel)), View.showWhen(hasSummary, 1, View.column([View.textColor(Theme.muted(), View.bindText(summaryTitle)), View.bindText(session.summary)])), View.showWhen(hasDiagnostic, 1, View.bindText(session.diagnostic)), sourceToggleRow(session, canOpen), sourcePreviewBox(session)]))))]))))
+
+def catalogDigest(saved: List[Saved]): String =
+  if (List.isEmpty(saved)) "Saved workspace tools: none yet." else Str.concat("Saved workspace tools: ", List.join(List.map(List.take(saved, 20), t => t.summary), ", "))
 

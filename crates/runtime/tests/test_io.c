@@ -8492,6 +8492,49 @@ int main(void) {
     sz_testrt_reset();
   }
 
+  /* Shared Store: workspace keys stay separate from private tool keys. */
+  {
+    SzString *key = sz_string_from_cstr("shared.item");
+    SzString *priv = sz_string_from_cstr("private");
+    SzString *pub = sz_string_from_cstr("shared");
+    char native_path[128];
+    sz_testrt_install();
+    r = sz_io_unsafe_run(sz_store_set(key, priv));
+    assert(r.ok);
+    r = sz_io_unsafe_run(sz_store_set_shared(key, pub));
+    assert(r.ok);
+    r = sz_io_unsafe_run(sz_store_get(key));
+    assert(r.ok);
+    assert(strcmp(sz_string_cstr((SzString *)r.value), "private") == 0);
+    r = sz_io_unsafe_run(sz_store_get_shared(key));
+    assert(r.ok);
+    assert(strcmp(sz_string_cstr((SzString *)r.value), "shared") == 0);
+    r = sz_io_unsafe_run(sz_store_delete_shared(key));
+    assert(r.ok);
+    r = sz_io_unsafe_run(sz_store_get_shared(key));
+    assert(r.ok);
+    assert(strcmp(sz_string_cstr((SzString *)r.value), "") == 0);
+    sz_testrt_reset();
+
+    snprintf(native_path, sizeof(native_path), "/tmp/sz-shared-store-%ld.json", (long)getpid());
+    setenv("SCUZZ_OS_SHARED_STORE", native_path, 1);
+    r = sz_io_unsafe_run(sz_store_set_shared(key, pub));
+    assert(r.ok);
+    r = sz_io_unsafe_run(sz_store_get_shared(key));
+    assert(r.ok);
+    assert(strcmp(sz_string_cstr((SzString *)r.value), "shared") == 0);
+    r = sz_io_unsafe_run(sz_store_delete_shared(key));
+    assert(r.ok);
+    r = sz_io_unsafe_run(sz_store_get_shared(key));
+    assert(r.ok);
+    assert(strcmp(sz_string_cstr((SzString *)r.value), "") == 0);
+    unlink(native_path);
+    unsetenv("SCUZZ_OS_SHARED_STORE");
+    sz_release(key);
+    sz_release(priv);
+    sz_release(pub);
+  }
+
   /* TestRuntime: fake clock sleep without wall wait */
   {
     int64_t t0, t1;

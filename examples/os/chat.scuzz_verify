@@ -379,7 +379,7 @@ oracle toolWithoutSavedRemovesOne(): Bool =
   List.len(Tool.withoutSaved([Tool.Saved("a", "d1", "A", "s", "Local"), Tool.Saved("b", "d2", "B", "s", "Local")], "a")) == 1 && List.len(Tool.withoutSaved([Tool.Saved("a", "d1", "A", "s", "Local")], "missing")) == 1
 
 oracle toolOpenExecRunsBinaryDirectly(): Bool =
-  Str.indexOf(Tool.openExecCmd("/h", "/t"), "exec ") < Str.indexOf(Tool.openExecCmd("/h", "/t"), "env -u") && Str.contains(Tool.openExecCmd("/h", "/t"), "./build/tool") && Str.contains(Tool.openExecCmd("/h", "/t"), "SCUZZ_UI_RUNTIME=desktop") && !Str.contains(Tool.openExecCmd("/h", "/t"), "scuzz run") && Tool.idOk("canned") && !Tool.idOk("../bad")
+  Str.indexOf(Tool.openExecCmd("/h", "/t", "/ws/shared-store.json"), "exec ") < Str.indexOf(Tool.openExecCmd("/h", "/t", "/ws/shared-store.json"), "env -u") && Str.contains(Tool.openExecCmd("/h", "/t", "/ws/shared-store.json"), "./build/tool") && Str.contains(Tool.openExecCmd("/h", "/t", "/ws/shared-store.json"), "SCUZZ_UI_RUNTIME=desktop") && Str.contains(Tool.openExecCmd("/h", "/t", "/ws/shared-store.json"), "SCUZZ_OS_SHARED_STORE=") && !Str.contains(Tool.openExecCmd("/h", "/t", "/ws/shared-store.json"), "scuzz run") && Tool.idOk("canned") && !Tool.idOk("../bad")
 
 oracle toolCancelledStageMatchesState(): Bool =
   Tool.cancelledStage("") == 0 && Tool.cancelledStage("src") == 3
@@ -499,4 +499,23 @@ oracle toolClearsParentChannels(): Bool =
 
 oracle toolCatalogKeepsTwoIds(): Bool =
   Tool.idOk("proof-a") && Tool.idOk("canned-2") && !Tool.idOk("../x") && Str.contains(Tool.catalogJson([Tool.Saved("proof-a", ".scuzz/os/tools/proof-a", "A habit tracker", "src", "Local"), Tool.Saved("proof-b", ".scuzz/os/tools/proof-b", "A reading list", "src", "Kimi")]), "proof-b")
+
+oracle smokeTapIndicesSkipTabHeaders(): Bool =
+  for {
+    taps = [Json.Obj([("i", Json.Int(0)), ("label", Json.Str("Counter"))]), Json.Obj([("i", Json.Int(1)), ("label", Json.Str("Stats"))]), Json.Obj([("i", Json.Int(2)), ("label", Json.Str("+1"))]), Json.Obj([("i", Json.Int(3)), ("label", Json.Str("Reset"))])]
+    got = Tool.smokeTapIndices(taps, ["Counter", "Stats"])
+    fallback = Tool.smokeTapIndices(List.take(taps, 2), ["Counter", "Stats"])
+  } yield got == [2, 3] && fallback == [0, 1]
+
+oracle toolPreviewAndCatalogDigest(): Bool =
+  Tool.previewItems(Bytes.fromStr("")) == [] && Tool.catalogDigest([]: List[Tool.Saved]) == "Saved workspace tools: none yet." && Str.contains(Tool.catalogDigest([Tool.Saved("a", "d", "Budget", "s", "Kimi")]), "Budget")
+
+oracle kimiComplexBlocksSelectAndCheck(): Bool =
+  for {
+    tb = Kimi.complexBlocksFor("A tabbed dashboard with two pages")
+    sb = Kimi.complexBlocksFor("Shared notes as json records")
+    hb = Kimi.complexBlocksFor("Fetch weather from an http api")
+    plain = Kimi.complexBlocksFor("A simple counter button")
+    sys = Kimi.chatSystemPrompt("Saved workspace tools: Budget")
+  } yield Str.contains(tb, "View.tabs(") && Str.contains(sb, "Store.getShared") && Str.contains(sb, "Json.stringify") && Str.contains(hb, "Net.httpGet") && Str.contains(hb, "IO.timeout") && plain == "" && Str.contains(sys, "Saved workspace tools: Budget") && Tool.sourceOk(Kimi.tabsExample()) && Tool.sourceOk(Kimi.sharedJsonExample()) && Tool.sourceOk(Kimi.httpExample())
 
