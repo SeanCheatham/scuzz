@@ -4,7 +4,7 @@ record UndoSnap(id: String, summary: String, source: String, gen: String, store:
 
 record Saved(id: String, dir: String, summary: String, source: String, gen: String)
 
-record Session(slot: Ref[List[Process]], stage: Signal[Int], candidateId: Signal[String], candidateDir: Signal[String], candidateSource: Signal[String], acceptedDir: Signal[String], acceptedSource: Signal[String], summary: Signal[String], diagnostic: Signal[String], child: Ref[Int], openStage: Signal[Int], epoch: Signal[Int], testMode: Signal[Int], saved: Signal[List[Saved]], savedCount: Signal[Int], selectedId: Signal[String], reviseMode: Signal[Int], provider: Signal[Int], apiKey: Kimi.Secret, context: Signal[String], showSource: Signal[Int], sourceText: Signal[String], candidateGen: Signal[String], selectedGenLabel: Signal[String], undoAvailable: Signal[Int], prevSource: Signal[String], prevSummary: Signal[String], undoStack: Signal[List[UndoSnap]], previewList: Signal[List[Bytes]], sharedLines: Signal[List[String]])
+record Session(slot: Ref[List[Process]], stage: Signal[Int], candidateId: Signal[String], candidateDir: Signal[String], candidateSource: Signal[String], acceptedDir: Signal[String], acceptedSource: Signal[String], summary: Signal[String], diagnostic: Signal[String], child: Ref[List[Int]], openStage: Signal[Int], epoch: Signal[Int], testMode: Signal[Int], saved: Signal[List[Saved]], savedCount: Signal[Int], selectedId: Signal[String], reviseMode: Signal[Int], provider: Signal[Int], apiKey: Kimi.Secret, context: Signal[String], showSource: Signal[Int], sourceText: Signal[String], candidateGen: Signal[String], selectedGenLabel: Signal[String], undoAvailable: Signal[Int], prevSource: Signal[String], prevSummary: Signal[String], undoStack: Signal[List[UndoSnap]], previewList: Signal[List[Bytes]], sharedLines: Signal[List[String]])
 
 import Generate.Process
 
@@ -24,7 +24,7 @@ def make(slot: Ref[List[Process]], provider: Signal[Int], apiKey: Kimi.Secret, c
     savedCount = Signal.make(0)
     selectedId = Signal.make("")
     reviseMode = Signal.make(0)
-    child <- Ref.of(0)
+    child <- Ref.of([]: List[Int])
     showSource = Signal.make(0)
     sourceText = Signal.make("")
     candidateGen = Signal.make("")
@@ -44,7 +44,7 @@ def make(slot: Ref[List[Process]], provider: Signal[Int], apiKey: Kimi.Secret, c
   } yield session
 
 def stageText(stage: Int): String =
-  if (stage == 1) "Generating and checking a candidate." else if (stage == 2) "The candidate passed its checks. Try it, accept it, or reject it." else if (stage == 3) "The selected tool is ready." else if (stage == 4) "The tool is open." else "Describe one small tool in the chat field."
+  if (stage == 1) "Generating and checking a candidate." else if (stage == 2) "The candidate passed its checks. Try it, accept it, or reject it." else if (stage == 3) "The selected tool is ready." else if (stage == 4) "Tool windows are open. Close stops them." else "Describe one small tool in the chat field."
 
 def starter(): String =
   "def addHabit(habits: Signal[List[String]], draft: Signal[String]): IO[Unit] =\n  for {\n    name = Str.trim(Signal.get(draft))\n    next = List.append(Signal.get(habits), name)\n    _ = Signal.set(habits, next)\n    _ = Signal.set(draft, \"\")\n    _ <- Store.set(\"habits\", List.join(next, \"\\n\"))\n  } yield ()\n\ndef loadHabits(): IO[List[String]] =\n  Store.get(\"habits\").map(raw => if (raw == \"\") []: List[String] else Str.split(raw, \"\\n\"))\n\ndef habitRow(habit: String): View =\n  View.card(View.padding(12, View.text(habit)))\n\ndef habitInput(draft: Signal[String], habits: Signal[List[String]]): View =\n  View.card(View.padding(12, View.row([View.maxSize(320, 0, View.textField(draft, \"Habit name\")), View.iconLeadingButton(Icon.plus(), \"Add\", _ => addHabit(habits, draft))])))\n\ndef appView(habits: Signal[List[String]], draft: Signal[String]): View =\n  View.padding(24, View.gap(12, View.column([View.heading(2, View.text(\"Habit tracker\")), habitInput(draft, habits), View.each(habits, habit => habitRow(habit))])))\n\n@main def main: IO[Unit] =\n  for {\n    saved <- loadHabits()\n    habits = Signal.make(saved)\n    draft = Signal.make(\"\")\n    _ <- Ui.run(_ => appView(habits, draft))\n  } yield ()\n"
@@ -1072,12 +1072,15 @@ def resetDataControl(session: Session): View =
 def deleteControl(session: Session): View =
   View.wrap([View.showWhen(session.testMode, 0, View.outlinedButton("Delete tool", _ => deleteSelectedLive(session))), View.showWhen(session.testMode, 1, View.outlinedButton("Delete tool", _ => deleteSelectedFake(session)))])
 
+def closeOnePid(pid: Int): IO[Unit] =
+  Sys.kill(pid).handleErrorWith(_ => IO.pure(())).flatMap(_ => Sys.childClose(pid).handleErrorWith(_ => IO.pure(())))
+
 def close(session: Session): IO[Unit] =
   for {
-    pid <- Ref.get(session.child)
+    pids <- Ref.get(session.child)
     from = Signal.get(session.openStage)
-    _ <- if (pid == 0) IO.pure(()) else Sys.kill(pid).handleErrorWith(_ => IO.pure(())).flatMap(_ => Sys.childClose(pid).handleErrorWith(_ => IO.pure(())))
-    _ <- Ref.set(session.child, 0)
+    _ <- IO.foreachDiscard(pids, p => closeOnePid(p))
+    _ <- Ref.set(session.child, []: List[Int])
     _ = if (Signal.get(session.stage) == 4) Signal.set(session.stage, from) else ()
     _ <- loadSharedLines(session)
   } yield ()
@@ -1419,9 +1422,10 @@ def createFake(session: Session, draft: Signal[String], revise: Bool): Unit =
 }
 
 def launchSaved(session: Session, tool: Saved): IO[Unit] =
-  if (Signal.get(session.stage) == 1 || Signal.get(session.stage) == 2 || Signal.get(session.stage) == 4) IO.pure(()) else for {
-  _ = selectSaved(session, tool)
-  _ <- open(session)
+  if (Signal.get(session.stage) == 1 || Signal.get(session.stage) == 2) IO.pure(()) else for {
+  _ = rememberSaved(session, Signal.get(session.saved), tool)
+  _ = Signal.set(session.diagnostic, "")
+  _ <- openDir(session, tool.dir)
 } yield ()
 
 def launchSavedFake(session: Session, tool: Saved): Unit =
@@ -1442,26 +1446,35 @@ def openFake(session: Session): Unit =
   _ = Signal.set(session.diagnostic, "")
 } yield Signal.set(session.stage, 4)
 
-def open(session: Session): IO[Unit] =
-  if (Signal.get(session.stage) != 2 && Signal.get(session.stage) != 3) IO.pure(()) else for {
-  from = Signal.get(session.stage)
-  dir = if (from == 2) Signal.get(session.candidateDir) else Signal.get(session.acceptedDir)
-  _ = Signal.set(session.openStage, from)
-  result <- IO.attempt(for {
+def openDir(session: Session, dir: String): IO[Unit] =
+  for {
+    wasOpen = Signal.get(session.stage) == 4
+    from = if (wasOpen) Signal.get(session.openStage) else Signal.get(session.stage)
+    _ = Signal.set(session.openStage, from)
+    result <- IO.attempt(for {
   exe <- cli()
   home <- crateHome()
   sharedFile <- sharedStoreAbs()
   _ <- ensureToolBinary(home, dir, exe, sharedFile)
   pid <- Sys.spawn(openExecCmd(home, dir, sharedFile))
 } yield pid)
-  _ <- result match {
+    _ <- result match {
   case Result.Err(error) => IO.pure(for {
   _ = Signal.set(session.diagnostic, Str.take(error, 4096))
-} yield Signal.set(session.stage, from))
-  case Result.Ok(pid) => Ref.set(session.child, pid).map(_ => for {
+} yield Signal.set(session.stage, if (wasOpen) 4 else from))
+  case Result.Ok(pid) => for {
+  _ <- Ref.update(session.child, pids => List.append(pids, pid))
   _ = Signal.set(session.diagnostic, "")
-} yield Signal.set(session.stage, 4))
+  _ = Signal.set(session.stage, 4)
+} yield ()
 }
+  } yield ()
+
+def open(session: Session): IO[Unit] =
+  if (Signal.get(session.stage) != 2 && Signal.get(session.stage) != 3) IO.pure(()) else for {
+  from = Signal.get(session.stage)
+  dir = if (from == 2) Signal.get(session.candidateDir) else Signal.get(session.acceptedDir)
+  _ <- openDir(session, dir)
 } yield ()
 
 def createFromDraft(session: Session, draft: Signal[String], revise: Bool): IO[Unit] =
