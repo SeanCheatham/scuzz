@@ -1,0 +1,2 @@
+[fuzz]
+events = ["tap outlined:Restore shared backup", "tap outlined:Keep current shared data"]

@@ -8552,6 +8552,36 @@ int main(void) {
       sz_release(i2);
       sz_release(bad);
     }
+    {
+      SzString *doc = sz_string_from_cstr("{\"only.k\":\"v1\",\"flag\":true}");
+      SzString *notObj = sz_string_from_cstr("[1,2]");
+      SzString *badJson = sz_string_from_cstr("{broken");
+      SzString *okKey = sz_string_from_cstr("only.k");
+      SzList *pairs;
+      r = sz_io_unsafe_run(sz_store_replace_shared(doc));
+      assert(r.ok);
+      r = sz_io_unsafe_run(sz_store_list_shared());
+      assert(r.ok);
+      pairs = (SzList *)r.value;
+      assert(sz_list_len(pairs) == 2);
+      sz_release(pairs);
+      r = sz_io_unsafe_run(sz_store_get_shared(okKey));
+      assert(r.ok);
+      assert(strcmp(sz_string_cstr((SzString *)r.value), "v1") == 0);
+      r = sz_io_unsafe_run(sz_store_replace_shared(notObj));
+      assert(!r.ok);
+      r = sz_io_unsafe_run(sz_store_replace_shared(badJson));
+      assert(!r.ok);
+      r = sz_io_unsafe_run(sz_store_list_shared());
+      assert(r.ok);
+      pairs = (SzList *)r.value;
+      assert(sz_list_len(pairs) == 2);
+      sz_release(pairs);
+      sz_release(doc);
+      sz_release(notObj);
+      sz_release(badJson);
+      sz_release(okKey);
+    }
     r = sz_io_unsafe_run(sz_store_delete_shared(key));
     assert(r.ok);
     r = sz_io_unsafe_run(sz_store_get_shared(key));

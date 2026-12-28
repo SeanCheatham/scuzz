@@ -246,7 +246,7 @@ def launcherScreen(c: Chat): View =
   } yield View.scroll(View.padding(24, View.column([View.row([View.icon(Icon.book(), Theme.accent()), View.heading(2, View.text("Applications")), View.textColor(Theme.muted(), View.bindText(countText))]), View.showWhen(noSaved, 1, View.card(View.padding(16, View.text("No saved apps yet")))), View.showWhen(hasSaved, 1, View.column([View.textField(c.appFilter, "Filter apps by name"), cards]))])))
 
 def session(c: Chat, empty: Signal[Int], filled: Signal[Int], away: Signal[Int], hasStatus: Signal[Int], providerLabel: Signal[String]): View =
-  View.stack([View.appShell(View.appBar(View.text("Scuzz"), barActions(c, away, hasStatus, providerLabel, filled)), View.column([View.showWhen(c.page, 0, workspace(c, empty, filled)), View.showWhen(c.page, 0, composer(c)), View.showWhen(c.page, 1, View.expanded(1, settingsScreen(c))), View.showWhen(c.page, 2, View.expanded(1, launcherScreen(c)))])), Tool.sharedResetModal(c.tool)])
+  View.stack([View.appShell(View.appBar(View.text("Scuzz"), barActions(c, away, hasStatus, providerLabel, filled)), View.column([View.showWhen(c.page, 0, workspace(c, empty, filled)), View.showWhen(c.page, 0, composer(c)), View.showWhen(c.page, 1, View.expanded(1, settingsScreen(c))), View.showWhen(c.page, 2, View.expanded(1, launcherScreen(c)))])), Tool.sharedResetModal(c.tool), Tool.sharedRestoreModal(c.tool)])
 
 def stopSlot(slot: Ref[List[Process]]): IO[Unit] =
   Ref.get(slot).flatMap(xs => if (List.isEmpty(xs)) IO.pure(()) else Generate.stop(List.at(xs, 0)).handleErrorWith(_ => IO.pure(())))

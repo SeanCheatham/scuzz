@@ -511,6 +511,21 @@ SzIo *sz_store_set_shared(SzString *key, SzString *value) {
   return store_set_common(key, value, 1);
 }
 
+SzIo *sz_store_replace_shared(SzString *jsonText) {
+  SzAdt *obj;
+  SzString *path;
+  SzIo *io;
+  obj = jsonText ? store_parse_obj(jsonText) : NULL;
+  if (!obj)
+    return sz_io_fail_cstr("Store.replaceShared needs a JSON object string");
+  path = shared_store_path();
+  io = store_write_obj(path, obj);
+  sz_release(obj);
+  io = store_with_shared_lock(path, io);
+  sz_release(path);
+  return io;
+}
+
 static SzIo *store_delete_loaded(void *value, void *env) {
   SzAdt *obj = (SzAdt *)value;
   SzPair *pair = (SzPair *)env;

@@ -94,6 +94,24 @@ def sharedAppendItems(world: World): IO[Unit] =
   _ <- Fs.write("store/shared-append.txt", got)
 } yield ()).map(_ => ())
 
+def sharedReplaceWhole(world: World): IO[Unit] =
+  if (Str.len(world.token) == 0) IO.pure(()) else IO.attempt(for {
+  _ <- Store.setShared("staleKey", "remove-me")
+  _ <- Store.setShared("otherKey", "other")
+  _ <- Store.replaceShared("{\"new.only\":\"kept\",\"num\":7}")
+  bad <- IO.attempt(Store.replaceShared("[1,2]"))
+  got <- Store.getShared("new.only")
+  stale <- Store.getShared("staleKey")
+  pairs <- Store.listShared()
+  rejected = bad match {
+  case Result.Err(_) => "1"
+  case Result.Ok(_) => "0"
+}
+  lines = List.map(pairs, pair => Str.concat(Str.concat(pair._1, "="), pair._2))
+  text = Str.concat(got, Str.concat("|", Str.concat(stale, Str.concat("|", Str.concat(List.join(lines, "|"), Str.concat("|rej=", rejected))))))
+  _ <- Fs.write("store/shared-replace.txt", text)
+} yield ()).map(_ => ())
+
 def sharedListKeys(world: World): IO[Unit] =
   if (Str.len(world.token) == 0) IO.pure(()) else IO.attempt(for {
   before <- Store.listShared()

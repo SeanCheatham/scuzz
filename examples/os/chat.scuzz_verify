@@ -643,6 +643,24 @@ def sharedResetConfirmClosesAndClears(t: Timeline): Verdict =
   case (before, after) => Timeline.signalInt(t, before, "sharedConfirm") == 1 && Timeline.signalInt(t, after, "sharedConfirm") == 0 && !Timeline.a11yHas(t, after, "danger:Confirm shared reset")
 })
 
+def sharedRestoreModalOpens(t: Timeline): Verdict =
+  Verdict.onHit(t, "outlined:Restore shared backup", pair => pair match {
+  case (before, after) => Timeline.signalInt(t, before, "sharedRestoreConfirm") == 0 && Timeline.signalInt(t, after, "sharedRestoreConfirm") == 1 && Timeline.a11yHas(t, after, "danger:Confirm shared restore")
+})
+
+def sharedRestoreCancelClosesModal(t: Timeline): Verdict =
+  Verdict.onHit(t, "outlined:Keep current shared data", pair => pair match {
+  case (before, after) => Timeline.signalInt(t, before, "sharedRestoreConfirm") == 1 && Timeline.signalInt(t, after, "sharedRestoreConfirm") == 0 && !Timeline.a11yHas(t, after, "danger:Confirm shared restore")
+})
+
+def sharedRestoreConfirmClosesModal(t: Timeline): Verdict =
+  Verdict.onHit(t, "danger:Confirm shared restore", pair => pair match {
+  case (before, after) => Timeline.signalInt(t, before, "sharedRestoreConfirm") == 1 && Timeline.signalInt(t, after, "sharedRestoreConfirm") == 0 && !Timeline.a11yHas(t, after, "danger:Confirm shared restore")
+})
+
+oracle sharedBackupAndRestoreHelpers(): Bool =
+  Tool.sharedBackupWorthSaving("{\"a\":\"1\"}") && !Tool.sharedBackupWorthSaving("{}") && !Tool.sharedBackupWorthSaving("not json") && !Tool.sharedBackupWorthSaving("") && Tool.sharedRestoreDiag(1) == "Restored shared data from backup." && Tool.sharedRestoreDiag(2) == "No shared backup file to restore." && Tool.sharedRestoreDiag(3) == "Restored shared data in simulation." && Tool.sharedRestoreDiag(0) == "Shared restore failed."
+
 oracle appQueryMatchFilterHelper(): Bool =
   Main.appQueryMatch("Budget", "") && Main.appQueryMatch("Budget", "  bud ") && Main.appQueryMatch("Budget", "ET") && !Main.appQueryMatch("Budget", "home")
 
