@@ -4,7 +4,7 @@ record UndoSnap(id: String, summary: String, source: String, gen: String, store:
 
 record Saved(id: String, dir: String, summary: String, source: String, gen: String)
 
-record Session(slot: Ref[List[Process]], stage: Signal[Int], candidateId: Signal[String], candidateDir: Signal[String], candidateSource: Signal[String], acceptedDir: Signal[String], acceptedSource: Signal[String], summary: Signal[String], diagnostic: Signal[String], child: Ref[List[Int]], openStage: Signal[Int], epoch: Signal[Int], testMode: Signal[Int], saved: Signal[List[Saved]], savedCount: Signal[Int], selectedId: Signal[String], reviseMode: Signal[Int], provider: Signal[Int], apiKey: Kimi.Secret, context: Signal[String], showSource: Signal[Int], sourceText: Signal[String], candidateGen: Signal[String], selectedGenLabel: Signal[String], undoAvailable: Signal[Int], prevSource: Signal[String], prevSummary: Signal[String], undoStack: Signal[List[UndoSnap]], previewList: Signal[List[Bytes]], sharedLines: Signal[List[String]])
+record Session(slot: Ref[List[Process]], stage: Signal[Int], candidateId: Signal[String], candidateDir: Signal[String], candidateSource: Signal[String], acceptedDir: Signal[String], acceptedSource: Signal[String], summary: Signal[String], diagnostic: Signal[String], child: Ref[List[Int]], openStage: Signal[Int], epoch: Signal[Int], testMode: Signal[Int], saved: Signal[List[Saved]], savedCount: Signal[Int], selectedId: Signal[String], reviseMode: Signal[Int], provider: Signal[Int], apiKey: Kimi.Secret, context: Signal[String], showSource: Signal[Int], sourceText: Signal[String], candidateGen: Signal[String], selectedGenLabel: Signal[String], undoAvailable: Signal[Int], prevSource: Signal[String], prevSummary: Signal[String], undoStack: Signal[List[UndoSnap]], previewList: Signal[List[Bytes]], sharedLines: Signal[List[String]], sharedConfirm: Signal[Int])
 
 import Generate.Process
 
@@ -36,10 +36,11 @@ def make(slot: Ref[List[Process]], provider: Signal[Int], apiKey: Kimi.Secret, c
     epoch = Signal.make(0)
     previewList = Signal.makeN("$mirror", []: List[Bytes])
     sharedLines = Signal.make([]: List[String])
+    sharedConfirm = Signal.make(0)
     mode <- Sys.getenv("SCUZZ_TESTRT")
     _ = Signal.set(testMode, if (mode == "") 0 else 1)
     _ = Property.sometimes("workspaceTools")
-    session = Session(slot, stage, candidateId, candidateDir, candidateSource, acceptedDir, acceptedSource, summary, diagnostic, child, openStage, epoch, testMode, saved, savedCount, selectedId, reviseMode, provider, apiKey, context, showSource, sourceText, candidateGen, selectedGenLabel, undoAvailable, prevSource, prevSummary, undoStack, previewList, sharedLines)
+    session = Session(slot, stage, candidateId, candidateDir, candidateSource, acceptedDir, acceptedSource, summary, diagnostic, child, openStage, epoch, testMode, saved, savedCount, selectedId, reviseMode, provider, apiKey, context, showSource, sourceText, candidateGen, selectedGenLabel, undoAvailable, prevSource, prevSummary, undoStack, previewList, sharedLines, sharedConfirm)
     _ <- if (mode != "") IO.pure(()) else restore(session).flatMap(_ => loadSharedLines(session))
   } yield session
 
@@ -250,6 +251,27 @@ def savedPrivateLinesGo(tools: List[Saved], acc: List[String]): IO[List[String]]
 
 def privateToolsChatDigest(saved: List[Saved]): IO[String] =
   savedPrivateLinesGo(saved, []).map(lines => joinPrivateDigestLines(lines))
+
+private def deleteListedSharedGo(pairs: List[(String, String)]): IO[Int] =
+  List.head(pairs) match {
+    case Option.None => IO.pure(0)
+    case Option.Some(pair) => for {
+  _ <- Store.deleteShared(pair._1)
+  rest <- deleteListedSharedGo(List.tail(pairs))
+} yield rest + 1
+  }
+
+def confirmResetShared(session: Session): IO[Unit] =
+  for {
+    _ = Signal.set(session.sharedConfirm, 0)
+    pairs <- Store.listShared().handleErrorWith(_ => IO.pure([]: List[(String, String)]))
+    n <- deleteListedSharedGo(pairs).handleErrorWith(_ => IO.pure(-1))
+    _ <- loadSharedLines(session)
+    _ = Signal.set(session.diagnostic, if (n >= 0) Str.concat("Cleared ", Str.concat(Str.fromInt(n), " shared keys.")) else "Shared data reset failed")
+  } yield ()
+
+private def sharedResetModal(session: Session): View =
+  View.overlay(session.sharedConfirm, "Reset shared data", View.center(View.card(View.padding(16, View.gap(8, View.column([View.heading(3, View.text("Reset shared data")), View.text("Delete all current shared workspace keys? Private tool data stays unchanged."), View.wrap([View.dangerButton("Confirm shared reset", _ => confirmResetShared(session)), View.outlinedButton("Keep shared data", _ => Signal.set(session.sharedConfirm, 0))])]))))))
 
 def loadSharedLines(session: Session): IO[Unit] =
   if (Signal.get(session.testMode) != 0) IO.pure(Signal.set(session.sharedLines, []: List[String])) else readSharedRaw().flatMap(raw => IO.pure(Signal.set(session.sharedLines, parseSharedLines(raw))))
@@ -1655,7 +1677,7 @@ def pane(session: Session, draft: Signal[String]): View =
     noSharedLines = Signal.map(session.sharedLines, xs => if (List.isEmpty(xs)) 1 else 0)
     state = Signal.map(session.stage, stageText)
     summaryTitle = Signal.map(session.summary, text => if (text == "") "" else "Model summary")
-  } yield View.scroll(View.padding(16, View.gap(12, View.column([View.row([View.icon(Icon.plus(), Theme.accent()), View.heading(2, View.text("Tools"))]), View.textColor(Theme.muted(), View.text("Describe a tool in the chat field, or discuss it in chat first. Create here with the provider from Settings. Scuzz checks and runs each candidate before Open.")), View.showWhen(hasSaved, 1, View.gap(8, View.each(session.saved, tool => savedRow(session, tool)))), View.wrap([View.showWhen(idle, 1, createControl(session, draft, false)), View.showWhen(accepted, 1, View.showWhen(idle, 1, createControl(session, draft, true))), View.showWhen(ready, 1, View.button("Accept", _ => accept(session))), View.showWhen(ready, 1, rejectControl(session)), View.showWhen(canOpen, 1, openControl(session)), View.showWhen(opened, 1, closeControl(session)), View.showWhen(selectedStage(session), 1, deleteControl(session)), View.showWhen(selectedStage(session), 1, resetDataControl(session)), View.showWhen(session.undoAvailable, 1, undoControl(session)), View.showWhen(busyStage(session), 1, cancelControl(session))]), View.showWhen(hasPreview, 1, View.card(View.padding(8, View.gap(6, View.column([View.textColor(Theme.muted(), View.text("Candidate preview")), View.each(session.previewList, b => previewImageView(b))]))))), View.card(View.padding(16, View.gap(8, View.column([View.bindText(state), View.showWhen(hasGen, 1, View.bindText(session.selectedGenLabel)), View.showWhen(hasSummary, 1, View.column([View.textColor(Theme.muted(), View.bindText(summaryTitle)), View.bindText(session.summary)])), View.showWhen(hasDiagnostic, 1, View.bindText(session.diagnostic)), sourceToggleRow(session, canOpen), sourcePreviewBox(session)])))), View.card(View.padding(12, View.gap(6, View.column([View.text("Shared workspace data"), View.textColor(Theme.muted(), View.text("Shared Store keys visible to every tool.")), View.showWhen(noSharedLines, 1, View.textColor(Theme.muted(), View.text("No shared keys yet."))), View.showWhen(hasSharedLines, 1, View.each(session.sharedLines, line => View.text(line))), View.wrap([View.outlinedButton("Refresh data", _ => loadSharedLines(session)), View.outlinedButton("Export shared data", _ => exportSharedData(session)), View.outlinedButton("Import shared data", _ => importSharedData(session))])]))))]))))
+  } yield View.stack([View.scroll(View.padding(16, View.gap(12, View.column([View.row([View.icon(Icon.plus(), Theme.accent()), View.heading(2, View.text("Tools"))]), View.textColor(Theme.muted(), View.text("Describe a tool in the chat field, or discuss it in chat first. Create here with the provider from Settings. Scuzz checks and runs each candidate before Open.")), View.showWhen(hasSaved, 1, View.gap(8, View.each(session.saved, tool => savedRow(session, tool)))), View.wrap([View.showWhen(idle, 1, createControl(session, draft, false)), View.showWhen(accepted, 1, View.showWhen(idle, 1, createControl(session, draft, true))), View.showWhen(ready, 1, View.button("Accept", _ => accept(session))), View.showWhen(ready, 1, rejectControl(session)), View.showWhen(canOpen, 1, openControl(session)), View.showWhen(opened, 1, closeControl(session)), View.showWhen(selectedStage(session), 1, deleteControl(session)), View.showWhen(selectedStage(session), 1, resetDataControl(session)), View.showWhen(session.undoAvailable, 1, undoControl(session)), View.showWhen(busyStage(session), 1, cancelControl(session))]), View.showWhen(hasPreview, 1, View.card(View.padding(8, View.gap(6, View.column([View.textColor(Theme.muted(), View.text("Candidate preview")), View.each(session.previewList, b => previewImageView(b))]))))), View.card(View.padding(16, View.gap(8, View.column([View.bindText(state), View.showWhen(hasGen, 1, View.bindText(session.selectedGenLabel)), View.showWhen(hasSummary, 1, View.column([View.textColor(Theme.muted(), View.bindText(summaryTitle)), View.bindText(session.summary)])), View.showWhen(hasDiagnostic, 1, View.bindText(session.diagnostic)), sourceToggleRow(session, canOpen), sourcePreviewBox(session)])))), View.card(View.padding(12, View.gap(6, View.column([View.text("Shared workspace data"), View.textColor(Theme.muted(), View.text("Shared Store keys visible to every tool.")), View.showWhen(noSharedLines, 1, View.textColor(Theme.muted(), View.text("No shared keys yet."))), View.showWhen(hasSharedLines, 1, View.each(session.sharedLines, line => View.text(line))), View.wrap([View.outlinedButton("Refresh data", _ => loadSharedLines(session)), View.outlinedButton("Export shared data", _ => exportSharedData(session)), View.outlinedButton("Import shared data", _ => importSharedData(session)), View.outlinedButton("Reset shared data", _ => Signal.set(session.sharedConfirm, 1))])]))))])))), sharedResetModal(session)])
 
 def catalogDigest(saved: List[Saved]): String =
   if (List.isEmpty(saved)) "Saved workspace tools: none yet." else Str.concat("Saved workspace tools: ", List.join(List.map(List.take(saved, 20), t => t.summary), ", "))

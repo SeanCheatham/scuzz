@@ -628,3 +628,18 @@ oracle privateToolDigestSkipsSecrets(): Bool =
 oracle previewCachePathsStableBySource(): Bool =
   Str.endsWith(Tool.previewCachePath("abc"), ".png") && Tool.previewCachePath("abc") == Tool.previewCachePath("abc") && Tool.previewCachePath("abc") != Tool.previewCachePath("abd")
 
+def sharedResetModalOpens(t: Timeline): Verdict =
+  Verdict.onHit(t, "outlined:Reset shared data", pair => pair match {
+  case (before, after) => Timeline.signalInt(t, before, "sharedConfirm") == 0 && Timeline.signalInt(t, after, "sharedConfirm") == 1 && Timeline.a11yHas(t, after, "danger:Confirm shared reset")
+})
+
+def sharedResetCancelClosesModal(t: Timeline): Verdict =
+  Verdict.onHit(t, "outlined:Keep shared data", pair => pair match {
+  case (before, after) => Timeline.signalInt(t, before, "sharedConfirm") == 1 && Timeline.signalInt(t, after, "sharedConfirm") == 0 && !Timeline.a11yHas(t, after, "danger:Confirm shared reset")
+})
+
+def sharedResetConfirmClosesAndClears(t: Timeline): Verdict =
+  Verdict.onHit(t, "danger:Confirm shared reset", pair => pair match {
+  case (before, after) => Timeline.signalInt(t, before, "sharedConfirm") == 1 && Timeline.signalInt(t, after, "sharedConfirm") == 0 && !Timeline.a11yHas(t, after, "danger:Confirm shared reset")
+})
+
