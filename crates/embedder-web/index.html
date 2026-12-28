@@ -466,7 +466,10 @@ var Module = {
           }
           span.dir = line.dir || 'auto';
           span.style.unicodeBidi = line.dir && display ? 'bidi-override' : 'normal';
-          if (span.textContent !== display) span.textContent = display;
+          if (span.textContent !== display || !span.firstChild) {
+            span.textContent = display;
+            if (!span.firstChild) span.append(document.createTextNode(''));
+          }
           span.block = frame.texts.indexOf(item); span.sourceStart = line.start; span.sourceEnd = line.end; span.synthetic = Boolean(line.synthetic);
           const style = line.style || 0;
           const fontStyle = Module.scuzzFont(style, line.font / scale, 0);
