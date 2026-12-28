@@ -622,3 +622,6 @@ oracle chipBlockCheckedAndSelected(): Bool =
 oracle jsonFieldPreservingBlockChecked(): Bool =
   Repair.report(Kimi.jsonUpdateExample()) == "[]" && Str.contains(Kimi.jsonUpdateBlock(), "Json.set(obj, field, jsonVal)") && Str.contains(Kimi.complexBlocksFor("shared record"), "Json.set(obj, field, jsonVal)")
 
+oracle privateToolDigestSkipsSecrets(): Bool =
+  Tool.privateStoreKeyOk("note") && !Tool.privateStoreKeyOk("api_token") && !Tool.privateStoreKeyOk("UserPassword") && !Tool.privateStoreKeyOk("secret.code") && Str.contains(Tool.savedPrivateLine("Notes", "{\"a\":\"1\",\"token\":\"hide-me\",\"b\":\"two\"}"), "a = 1") && Str.contains(Tool.savedPrivateLine("Notes", "{\"a\":\"1\",\"token\":\"hide-me\",\"b\":\"two\"}"), "b = two") && !Str.contains(Tool.savedPrivateLine("Notes", "{\"a\":\"1\",\"token\":\"hide-me\"}"), "hide-me") && Tool.savedPrivateLine("Empty", "{}") == "" && Tool.joinPrivateDigestLines([]: List[String]) == "" && Str.contains(Tool.joinPrivateDigestLines(["A: x = 1", "B: y = 2"]), "B: y = 2") && Str.contains(Kimi.chatSystemPrompt("x"), "private tool Store")
+

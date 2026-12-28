@@ -216,6 +216,41 @@ def importSharedData(session: Session): IO[Unit] =
   _ <- if (r >= 0) loadSharedLines(session) else IO.pure(())
 } yield Signal.set(session.diagnostic, if (existsHit == 0) sharedImportMissingText(path) else sharedImportText(path, r, r >= 0))
 
+def privateStoreKeyOk(k: String): Bool =
+  for {
+    low = Str.toLower(k)
+  } yield !(Str.contains(low, "token") || Str.contains(low, "secret") || Str.contains(low, "password") || Str.contains(low, "apikey") || Str.contains(low, "api_key"))
+
+def privatePairsForPrompt(raw: String): List[(String, String)] =
+  List.take(List.filter(sharedPairs(raw), pair => privateStoreKeyOk(pair._1)), 3)
+
+def savedPrivateLine(summary: String, raw: String): String =
+  for {
+    pairs = privatePairsForPrompt(raw)
+    text = List.join(List.map(pairs, pair => Str.concat(pair._1, Str.concat(" = ", Str.take(pair._2, 80)))), ", ")
+  } yield if (List.isEmpty(pairs)) "" else Str.take(Str.concat(summary, Str.concat(": ", text)), 300)
+
+def joinPrivateDigestLines(lines: List[String]): String =
+  for {
+    kept = List.take(List.filter(lines, line => line != ""), 4)
+    body = List.join(kept, """
+""")
+  } yield if (List.isEmpty(kept)) "" else Str.take(Str.concat("""Private Store entries from saved tools (key = value; secret-like keys omitted):
+""", body), 1500)
+
+def savedPrivateLinesGo(tools: List[Saved], acc: List[String]): IO[List[String]] =
+  List.head(tools) match {
+    case Option.None => IO.pure(List.reverse(acc))
+    case Option.Some(item) => if (List.len(acc) >= 4) IO.pure(List.reverse(acc)) else for {
+  raw <- Fs.read(Fs.join(Fs.join(item.dir, ".scuzz"), "store.json")).handleErrorWith(_ => IO.pure(""))
+  line = savedPrivateLine(item.summary, raw)
+  next <- savedPrivateLinesGo(List.tail(tools), if (line == "") acc else line :: acc)
+} yield next
+  }
+
+def privateToolsChatDigest(saved: List[Saved]): IO[String] =
+  savedPrivateLinesGo(saved, []).map(lines => joinPrivateDigestLines(lines))
+
 def loadSharedLines(session: Session): IO[Unit] =
   if (Signal.get(session.testMode) != 0) IO.pure(Signal.set(session.sharedLines, []: List[String])) else readSharedRaw().flatMap(raw => IO.pure(Signal.set(session.sharedLines, parseSharedLines(raw))))
 
