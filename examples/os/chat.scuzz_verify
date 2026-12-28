@@ -519,3 +519,19 @@ oracle kimiComplexBlocksSelectAndCheck(): Bool =
     sys = Kimi.chatSystemPrompt("Saved workspace tools: Budget")
   } yield Str.contains(tb, "View.tabs(") && Str.contains(sb, "Store.getShared") && Str.contains(sb, "Json.stringify") && Str.contains(hb, "Net.httpGet") && Str.contains(hb, "IO.timeout") && plain == "" && Str.contains(sys, "Saved workspace tools: Budget") && Tool.sourceOk(Kimi.tabsExample()) && Tool.sourceOk(Kimi.sharedJsonExample()) && Tool.sourceOk(Kimi.httpExample())
 
+oracle sharedDigestAndKeysSummarize(): Bool =
+  for {
+    raw = "{\"notes.items\":\"[{\\\"title\\\":\\\"Milk\\\"}]\",\"count\":\"3\"}"
+    d = Tool.sharedDigestFromJson(raw)
+    k = Tool.sharedKeysLine(raw)
+    lines = Tool.parseSharedLines(raw)
+  } yield Str.contains(d, "notes.items = [{\"title\":\"Milk\"}]") && Str.contains(d, "count = 3") && Str.contains(k, "notes.items, count") && lines == ["notes.items: [{\"title\":\"Milk\"}]", "count: 3"] && Tool.sharedDigestFromJson("{}") == "" && Tool.sharedDigestFromJson("bad") == "" && Tool.sharedKeysLine("[]") == "" && Tool.parseSharedLines("bad") == []
+
+oracle sharedJobAndPathChoice(): Bool =
+  Tool.toolJobWithShared("BASE", "") == "BASE" && Str.contains(Tool.toolJobWithShared("BASE", "INFO"), "INFO") && Str.contains(Tool.toolJobWithShared("BASE", "INFO"), "BASE") && Tool.sharedStorePathChoice(" /tmp/x.json ", "/def") == "/tmp/x.json" && Tool.sharedStorePathChoice("", "/def") == "/def"
+
+oracle candidatePreviewDecodesValidPng(): Bool =
+  for {
+    png = Bytes.fromStr(Hex.decode("89504e470d0a1a0a0000000d494844520000000200000002080600000072b60d240000001449444154789c63f8cfc0f01f081b1820e0ff7f0032e4057c296d13bb0000000049454e44ae426082"))
+  } yield List.len(Tool.previewItems(png)) == 1 && List.len(Tool.previewItems(Bytes.fromStr("not png"))) == 0
+

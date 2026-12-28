@@ -196,3 +196,29 @@ def liveComplexSuite(): IO[Unit] =
 """))
   } yield ()
 
+private def schemaReuseCheck(exe: String, sharedFile: String, c: Tool.Candidate): IO[Unit] =
+  for {
+    _ <- if (Str.contains(c.source, "ledger.entries") && Str.contains(c.source, "\"price\"")) IO.pure(()) else IO.fail("generated source missed ledger.entries or price key that was only in shared data digest")
+    home <- Tool.crateHome()
+    init <- runOpsDump(exe, home, c.dir, "sr0", pumpEvents(2), sharedFile)
+    labels = Tool.dumpLabels(init)
+    _ <- if (labelsContain(labels, "Espresso") && labelsContain(labels, "10.50")) IO.pure(()) else IO.fail(Str.concat("schema reuse startup did not show Espresso and 10.50; labels=", List.join(List.take(labels, 15), "|")))
+  } yield ()
+
+def liveSchemaReuseProof(): IO[Unit] =
+  for {
+    configured <- Sys.getenv("SCUZZ_OS_SHARED_STORE")
+    _ <- if (configured == "") IO.fail("schema-reuse proof needs SCUZZ_OS_SHARED_STORE set to an isolated seed file") else IO.pure(())
+    seed = "{\"ledger.entries\":\"[{\\\"name\\\":\\\"Espresso\\\",\\\"price\\\":7.25},{\\\"name\\\":\\\"Tea\\\",\\\"price\\\":3.25}]\"}"
+    _ <- Fs.mkdirs(Fs.dirname(configured)).handleErrorWith(_ => IO.pure(()))
+    _ <- Fs.write(configured, seed)
+    slot <- Generate.chatSlot()
+    session <- Tool.make(slot, Signal.make(1), Kimi.secret(), Signal.make(""))
+    exe <- Tool.cli()
+    req = "Build a small spending summary reader for the expense entries already saved in the workspace shared Store. Use the existing shared data keys and JSON record fields shown in your context, without hardcoding a different key. Show a label with Total: and the sum of all entry amounts formatted to 2 decimal places (Float.format(sum, 2)), and list each entry name on screen. Include a Refresh button labeled exactly Refresh that reloads from shared Store. Handle missing or invalid data without crashing."
+    res <- IO.attempt(Tool.generateKimi(session, req, Tool.starter(), false))
+    out <- caseResult("schema-reuse", "0", res, c => schemaReuseCheck(exe, configured, c), Str.concat(configured, ".unused"))
+    _ <- Fs.delete(configured).handleErrorWith(_ => IO.pure(()))
+    _ <- if (Str.contains(out, " pass ms=")) IO.println(Str.concat("schema-reuse proof ok: ", out)) else IO.fail(out)
+  } yield ()
+

@@ -177,6 +177,11 @@ Open and live tool runs receive `SCUZZ_OS_SHARED_STORE` with the absolute worksp
 `Store.getShared`, `Store.setShared`, and `Store.deleteShared` read and write string keys in that shared file across every tool in the workspace.
 Plain `Store.get`, `Store.set`, and `Store.delete` stay private to one tool.
 Shared Store uses the fake filesystem in simulation and ignores the environment override there.
+The Tools pane shows a Shared workspace data card with up to 20 shared keys and value previews.
+Live startup and `Close` load that card, and `Refresh data` reloads it on tap.
+Simulation keeps the shared line list empty without reading files.
+Kimi tool generation reads the shared Store file and appends up to 12 keys with capped value samples to the tool request (`sharedDigestFromJson`) so related tools can reuse existing key and field names without the user restating them.
+Kimi chat receives the current shared key names (`sharedKeysLine`) next to the saved tool digest.
 The smoke run must exit cleanly, leave non-empty labels, and keep the typed text in that field when the same field label remains present. A smoke state failure triggers the same repair path as a check failure.
 Open runs an incremental desktop build and executes the tool binary directly with Desktop runtime environment and the tool directory as working directory.
 Close, replacement, and session exit stop the owned tool process by its direct pid.
