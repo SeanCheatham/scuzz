@@ -571,3 +571,6 @@ def launcherCountTextOnTwo(t: Timeline): Verdict =
 oracle kimiHttpPostBlockChecks(): Bool =
   Str.contains(Kimi.complexBlocksFor("Submit a form with http post"), "Net.httpPost") && !Str.contains(Kimi.complexBlocksFor("simple counter"), "Net.httpPost") && Tool.sourceOk(Kimi.postExample()) && Str.contains(Kimi.kitNotesFor("json note"), "Json.stringify so quotes")
 
+oracle bubbleDraftTextCapsAndTrims(): Bool =
+  Main.toolDraftText("  Build a timer  ") == "Build a timer" && Str.len(Main.toolDraftText(Str.repeat("x", 2500))) == 2000
+

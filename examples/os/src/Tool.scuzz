@@ -1447,6 +1447,9 @@ def open(session: Session): IO[Unit] =
 }
 } yield ()
 
+def createFromDraft(session: Session, draft: Signal[String], revise: Bool): IO[Unit] =
+  if (Signal.get(session.testMode) != 0) IO.pure(createFake(session, draft, revise)) else create(session, draft, revise)
+
 def createControl(session: Session, draft: Signal[String], revise: Bool): View =
   if (revise) View.wrap([View.showWhen(session.testMode, 0, View.outlinedButton("Revise tool", _ => create(session, draft, true))), View.showWhen(session.testMode, 1, View.outlinedButton("Revise tool", _ => createFake(session, draft, true)))]) else View.wrap([View.showWhen(session.testMode, 0, View.iconLeadingButton(Icon.plus(), "Create tool", _ => create(session, draft, false))), View.showWhen(session.testMode, 1, View.iconLeadingButton(Icon.plus(), "Create tool", _ => createFake(session, draft, false)))])
 
