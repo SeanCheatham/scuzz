@@ -117,11 +117,14 @@ def toolDraftText(text: String): String =
 def draftFromReply(text: String, draft: Signal[String]): Unit =
   Signal.set(draft, toolDraftText(text))
 
+def bubbleBuildDraft(currentDraft: String, reply: String, stage: Int): String =
+  if (stage == 1) currentDraft else toolDraftText(reply)
+
 def buildToolFromReply(c: Chat, text: String): IO[Unit] =
-  for {
-    _ = draftFromReply(text, c.draft)
-    _ <- Tool.createFromDraft(c.tool, c.draft, false)
-  } yield ()
+  if (Signal.get(c.tool.stage) == 1) IO.pure(Signal.set(c.status, "Tool generation is already running. Try again when it finishes.")) else for {
+  _ = Signal.set(c.draft, bubbleBuildDraft(Signal.get(c.draft), text, 0))
+  _ <- Tool.createFromDraft(c.tool, c.draft, false)
+} yield ()
 
 def bubbleActions(turn: Turn, draft: Signal[String]): View =
   View.outlinedButton("Use for tool", _ => draftFromReply(turn.text, draft))

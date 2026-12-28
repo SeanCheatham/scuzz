@@ -646,3 +646,6 @@ def sharedResetConfirmClosesAndClears(t: Timeline): Verdict =
 oracle appQueryMatchFilterHelper(): Bool =
   Main.appQueryMatch("Budget", "") && Main.appQueryMatch("Budget", "  bud ") && Main.appQueryMatch("Budget", "ET") && !Main.appQueryMatch("Budget", "home")
 
+oracle bubbleBuildDraftRespectsBusyStage(): Bool =
+  Main.bubbleBuildDraft("keep draft", "new proposal", 1) == "keep draft" && Main.bubbleBuildDraft("old", "  new proposal  ", 0) == "new proposal" && Main.bubbleBuildDraft("keep draft", "new proposal", 3) == "new proposal" && Str.len(Main.bubbleBuildDraft("", Str.repeat("a", 2500), 2)) == 2000
+

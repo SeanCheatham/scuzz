@@ -142,7 +142,7 @@ Local chat strips text through the last `</think>` tag and cuts off any trailing
 `Use for tool` copies the trimmed reply text capped at 2000 characters into the shared `draft` field.
 `Use for tool` does not send a chat message or start tool generation by itself.
 Assistant `scuzz` bubbles also show a `Build tool` primary button.
-`Build tool` copies the reply text into the shared draft with the same 2000-character trim cap and immediately starts tool creation from that draft without sending a chat message.
+`Build tool` copies the reply text into the shared draft with the same 2000-character trim cap and immediately starts tool creation from that draft without sending a chat message. While tool generation is already running (`stage` 1), `Build tool` leaves the draft unchanged and shows the status `Tool generation is already running. Try again when it finishes.`
 `Tool.createFromDraft` selects the live `create` path or the pure `createFake` path by `testMode`.
 New chat clears `turns` and `count` and writes an empty turn list to `os.turns` in live sessions.
 New chat does not change saved tools or tool Store data.
