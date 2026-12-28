@@ -144,10 +144,14 @@ def sharedDigestFromJson(raw: String): String =
   } yield if (List.isEmpty(pairs)) "" else Str.take(Str.concat("""Existing shared workspace data (Store.getShared keys and current values; reuse matching keys and field names when building related tools):
 """, body), 3200)
 
-def sharedKeysLine(raw: String): String =
+def sharedChatDigest(raw: String): String =
   for {
-    keys = List.map(List.take(sharedPairs(raw), 20), pair => pair._1)
-  } yield if (List.isEmpty(keys)) "" else Str.concat("Shared workspace Store keys currently present: ", List.join(keys, ", "))
+    pairs = List.take(sharedPairs(raw), 8)
+    lines = List.map(pairs, pair => Str.concat(pair._1, Str.concat(" = ", Str.take(pair._2, 240))))
+    body = List.join(lines, """
+""")
+  } yield if (List.isEmpty(pairs)) "" else Str.take(Str.concat("""Current shared workspace Store data (use these values to answer questions about the user's workspace data):
+""", body), 2600)
 
 def loadSharedText(sharedFile: String): IO[String] =
   Fs.read(sharedFile).handleErrorWith(_ => IO.pure(""))
@@ -158,8 +162,8 @@ def readSharedRaw(): IO[String] =
 def loadSharedDigestLive(): IO[String] =
   readSharedRaw().map(raw => sharedDigestFromJson(raw))
 
-def readSharedKeysLine(): IO[String] =
-  readSharedRaw().map(raw => sharedKeysLine(raw))
+def readSharedChatDigest(): IO[String] =
+  readSharedRaw().map(raw => sharedChatDigest(raw))
 
 def loadSharedLines(session: Session): IO[Unit] =
   if (Signal.get(session.testMode) != 0) IO.pure(Signal.set(session.sharedLines, []: List[String])) else readSharedRaw().flatMap(raw => IO.pure(Signal.set(session.sharedLines, parseSharedLines(raw))))
@@ -1441,8 +1445,15 @@ def openControl(session: Session): View =
 def closeControl(session: Session): View =
   View.wrap([View.showWhen(session.testMode, 0, View.outlinedButton("Close", _ => close(session))), View.showWhen(session.testMode, 1, View.outlinedButton("Close", _ => closeFake(session)))])
 
+def selectSavedLive(session: Session, tool: Saved): IO[Unit] =
+  if (Signal.get(session.stage) == 1 || Signal.get(session.stage) == 2 || Signal.get(session.stage) == 4) IO.pure(()) else for {
+  bytes <- Fs.readBytes(Fs.join(tool.dir, "build/snapshot.png")).handleErrorWith(_ => IO.pure(Bytes.fromStr("")))
+  _ = selectSaved(session, tool)
+  _ = Signal.set(session.previewList, previewItems(bytes))
+} yield ()
+
 def savedRow(session: Session, tool: Saved): View =
-  View.outlinedButton(tool.summary, _ => selectSaved(session, tool))
+  View.wrap([View.showWhen(session.testMode, 0, View.outlinedButton(tool.summary, _ => selectSavedLive(session, tool))), View.showWhen(session.testMode, 1, View.outlinedButton(tool.summary, _ => selectSaved(session, tool)))])
 
 def openSourcePreview(session: Session): Unit =
   for {

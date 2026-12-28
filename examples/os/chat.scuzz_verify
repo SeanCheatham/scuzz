@@ -523,9 +523,9 @@ oracle sharedDigestAndKeysSummarize(): Bool =
   for {
     raw = "{\"notes.items\":\"[{\\\"title\\\":\\\"Milk\\\"}]\",\"count\":\"3\"}"
     d = Tool.sharedDigestFromJson(raw)
-    k = Tool.sharedKeysLine(raw)
+    k = Tool.sharedChatDigest(raw)
     lines = Tool.parseSharedLines(raw)
-  } yield Str.contains(d, "notes.items = [{\"title\":\"Milk\"}]") && Str.contains(d, "count = 3") && Str.contains(k, "notes.items, count") && lines == ["notes.items: [{\"title\":\"Milk\"}]", "count: 3"] && Tool.sharedDigestFromJson("{}") == "" && Tool.sharedDigestFromJson("bad") == "" && Tool.sharedKeysLine("[]") == "" && Tool.parseSharedLines("bad") == []
+  } yield Str.contains(d, "notes.items = [{\"title\":\"Milk\"}]") && Str.contains(d, "count = 3") && Str.contains(k, "notes.items = ") && Str.contains(k, "count = 3") && lines == ["notes.items: [{\"title\":\"Milk\"}]", "count: 3"] && Tool.sharedDigestFromJson("{}") == "" && Tool.sharedDigestFromJson("bad") == "" && Tool.sharedChatDigest("[]") == "" && Tool.parseSharedLines("bad") == []
 
 oracle sharedJobAndPathChoice(): Bool =
   Tool.toolJobWithShared("BASE", "") == "BASE" && Str.contains(Tool.toolJobWithShared("BASE", "INFO"), "INFO") && Str.contains(Tool.toolJobWithShared("BASE", "INFO"), "BASE") && Tool.sharedStorePathChoice(" /tmp/x.json ", "/def") == "/tmp/x.json" && Tool.sharedStorePathChoice("", "/def") == "/def"

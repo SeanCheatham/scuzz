@@ -460,3 +460,17 @@ def liveInventoryProof(): IO[Unit] =
     _ <- if (Str.contains(line, " pass ms=")) IO.pure(()) else IO.fail(line)
   } yield ()
 
+def liveChatDataProof(): IO[Unit] =
+  for {
+    configured <- Sys.getenv("SCUZZ_OS_SHARED_STORE")
+    _ <- if (configured == "") IO.fail("chat-data proof needs SCUZZ_OS_SHARED_STORE set") else IO.pure(())
+    _ <- Fs.mkdirs(Fs.dirname(configured)).handleErrorWith(_ => IO.pure(()))
+    _ <- Fs.write(configured, "{\"team.size\":\"7\",\"motto\":\"purple-sprocket-17\"}")
+    sharedText <- Tool.readSharedChatDigest()
+    _ <- if (Str.contains(sharedText, "purple-sprocket-17")) IO.pure(()) else IO.fail("readSharedChatDigest missed seeded value")
+    reply <- Kimi.chatReply(Kimi.secret(), [("you", "Using the shared workspace Store data in your context, what is our team size and our motto? Reply in one short sentence.")], sharedText)
+    _ <- Fs.delete(configured).handleErrorWith(_ => IO.pure(()))
+    _ <- IO.println(Str.concat("chat-data reply: ", reply))
+    _ <- if (Str.contains(reply, "7") && Str.contains(reply, "purple-sprocket-17")) IO.println("chat-data proof ok") else IO.fail(Str.concat("Kimi chat reply missed seeded values: ", reply))
+  } yield ()
+

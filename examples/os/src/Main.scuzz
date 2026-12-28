@@ -59,8 +59,10 @@ def failText(provider: Int, e: String): String =
 def reply(c: Chat): IO[String] =
   if (Signal.get(c.provider) == 0) Generate.chatReply(c.slot, history(Signal.get(c.turns)), s => Signal.set(c.status, s)) else for {
   _ = Signal.set(c.status, "Kimi is replying.")
-  keysLine <- if (Signal.get(c.tool.testMode) != 0) IO.pure("") else Tool.readSharedKeysLine()
-  workspace = Str.concat(Tool.catalogDigest(Signal.get(c.tool.saved)), if (keysLine == "") "" else Str.concat(" ", keysLine))
+  sharedInfo <- if (Signal.get(c.tool.testMode) != 0) IO.pure("") else Tool.readSharedChatDigest()
+  workspace = Str.concat(Tool.catalogDigest(Signal.get(c.tool.saved)), if (sharedInfo == "") "" else Str.concat("""
+
+""", sharedInfo))
   text <- Kimi.chatReply(c.apiKey, history(Signal.get(c.turns)), workspace)
 } yield text
 
@@ -215,5 +217,5 @@ def chat(): IO[Unit] =
   for {
     proof <- Sys.getenv("SCUZZ_OS_TOOL_PROOF")
     kimiProof <- Sys.getenv("SCUZZ_OS_KIMI_PROOF")
-    _ <- if (proof != "") Tool.liveProof() else if (kimiProof == "chat") Kimi.liveChatProof() else if (kimiProof == "tool") Tool.liveKimiProof() else if (kimiProof == "suite") Tool.liveKimiSuite() else if (kimiProof == "suite2") Tool.liveKimiSuite2() else if (kimiProof == "sweep") Tool.liveKimiSweep() else if (kimiProof == "revise") Tool.liveKimiReviseSuite() else if (kimiProof == "behavior") Tool.liveKimiBehaviorProof() else if (kimiProof == "local") Tool.liveLocalSuite() else if (kimiProof == "local2") Tool.liveLocalSuite2() else if (kimiProof == "local3") Tool.liveLocalSuite3() else if (kimiProof == "complex") Complex.liveComplexSuite() else if (kimiProof == "schema-reuse") Complex.liveSchemaReuseProof() else if (kimiProof == "cross-tool") Complex.liveCrossToolProof() else if (kimiProof == "complex2") Complex.liveComplexSuite2() else if (kimiProof == "inventory") Complex.liveInventoryProof() else chat()
+    _ <- if (proof != "") Tool.liveProof() else if (kimiProof == "chat") Kimi.liveChatProof() else if (kimiProof == "tool") Tool.liveKimiProof() else if (kimiProof == "suite") Tool.liveKimiSuite() else if (kimiProof == "suite2") Tool.liveKimiSuite2() else if (kimiProof == "sweep") Tool.liveKimiSweep() else if (kimiProof == "revise") Tool.liveKimiReviseSuite() else if (kimiProof == "behavior") Tool.liveKimiBehaviorProof() else if (kimiProof == "local") Tool.liveLocalSuite() else if (kimiProof == "local2") Tool.liveLocalSuite2() else if (kimiProof == "local3") Tool.liveLocalSuite3() else if (kimiProof == "complex") Complex.liveComplexSuite() else if (kimiProof == "schema-reuse") Complex.liveSchemaReuseProof() else if (kimiProof == "cross-tool") Complex.liveCrossToolProof() else if (kimiProof == "complex2") Complex.liveComplexSuite2() else if (kimiProof == "inventory") Complex.liveInventoryProof() else if (kimiProof == "chat-data") Complex.liveChatDataProof() else chat()
   } yield ()
