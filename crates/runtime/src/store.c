@@ -105,6 +105,87 @@ SzIo *sz_store_get(SzString *key) {
   return io;
 }
 
+typedef struct StoreKv {
+  SzString *k;
+  SzString *v;
+} StoreKv;
+
+static SzString *store_json_value_text(SzAdt *j) {
+  if (sz_json_is_str(j)) {
+    SzString *d = sz_string_from_cstr("");
+    SzString *s = sz_json_str_or(j, d);
+    sz_release(d);
+    return s;
+  }
+  {
+    SzAdt *printed = sz_json_stringify(j);
+    SzString *out;
+    if (!printed || sz_adt_tag(printed) != 1) {
+      sz_release(printed);
+      return sz_string_from_cstr("");
+    }
+    out = (SzString *)sz_adt_payload(printed);
+    sz_retain(out);
+    sz_release(printed);
+    return out;
+  }
+}
+
+static SzIo *store_list_loaded(void *value, void *env) {
+  SzAdt *obj = (SzAdt *)value;
+  SzList *plist = sz_json_pairs(obj);
+  int64_t n = sz_list_len(plist);
+  StoreKv *arr;
+  SzList *cur;
+  SzList *out = sz_list_nil();
+  int64_t i;
+  (void)env;
+  if (n < 0)
+    n = 0;
+  arr = (StoreKv *)sz_alloc((size_t)(n > 0 ? n : 1) * sizeof(StoreKv));
+  cur = plist;
+  for (i = 0; i < n && !sz_list_is_empty(cur); i++) {
+    SzPair *pr = (SzPair *)sz_list_head(cur);
+    SzString *k = (SzString *)sz_pair_left(pr);
+    sz_retain(k);
+    arr[i].k = k;
+    arr[i].v = store_json_value_text((SzAdt *)sz_pair_right(pr));
+    cur = sz_list_tail(cur);
+  }
+  for (i = 1; i < n; i++) {
+    StoreKv tmp = arr[i];
+    int64_t j = i - 1;
+    while (j >= 0 &&
+           strcmp(sz_string_cstr(arr[j].k), sz_string_cstr(tmp.k)) > 0) {
+      arr[j + 1] = arr[j];
+      j--;
+    }
+    arr[j + 1] = tmp;
+  }
+  for (i = n - 1; i >= 0; i--) {
+    SzPair *pair = sz_pair_new(arr[i].k, arr[i].v);
+    SzList *next = sz_list_cons(pair, out);
+    sz_release(pair);
+    sz_release(out);
+    out = next;
+  }
+  for (i = 0; i < n; i++) {
+    sz_release(arr[i].k);
+    sz_release(arr[i].v);
+  }
+  sz_free(arr);
+  sz_release(plist);
+  sz_release(obj);
+  return pure_drop(out);
+}
+
+SzIo *sz_store_list_shared(void) {
+  SzString *path = shared_store_path();
+  SzIo *io = fm_drop(store_load(path), store_list_loaded, NULL);
+  sz_release(path);
+  return io;
+}
+
 SzIo *sz_store_get_shared(SzString *key) {
   SzString *path;
   SzIo *io;

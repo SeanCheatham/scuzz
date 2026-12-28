@@ -1006,6 +1006,7 @@ SzIo *sz_store_get(SzString *key);
 SzIo *sz_store_set(SzString *key, SzString *value);
 SzIo *sz_store_delete(SzString *key);
 SzIo *sz_store_get_shared(SzString *key);
+SzIo *sz_store_list_shared(void);
 SzIo *sz_store_set_shared(SzString *key, SzString *value);
 SzIo *sz_store_delete_shared(SzString *key);
 

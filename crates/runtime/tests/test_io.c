@@ -8509,6 +8509,27 @@ int main(void) {
     r = sz_io_unsafe_run(sz_store_get_shared(key));
     assert(r.ok);
     assert(strcmp(sz_string_cstr((SzString *)r.value), "shared") == 0);
+    {
+      SzString *key2 = sz_string_from_cstr("a.key");
+      SzString *val2 = sz_string_from_cstr("first");
+      SzList *xs;
+      SzPair *pr;
+      r = sz_io_unsafe_run(sz_store_set_shared(key2, val2));
+      assert(r.ok);
+      r = sz_io_unsafe_run(sz_store_list_shared());
+      assert(r.ok);
+      xs = (SzList *)r.value;
+      assert(sz_list_len(xs) == 2);
+      pr = (SzPair *)sz_list_head(xs);
+      assert(strcmp(sz_string_cstr((SzString *)sz_pair_left(pr)), "a.key") == 0);
+      assert(strcmp(sz_string_cstr((SzString *)sz_pair_right(pr)), "first") == 0);
+      pr = (SzPair *)sz_list_head(sz_list_tail(xs));
+      assert(strcmp(sz_string_cstr((SzString *)sz_pair_left(pr)), "shared.item") == 0);
+      assert(strcmp(sz_string_cstr((SzString *)sz_pair_right(pr)), "shared") == 0);
+      sz_release(xs);
+      sz_release(key2);
+      sz_release(val2);
+    }
     r = sz_io_unsafe_run(sz_store_delete_shared(key));
     assert(r.ok);
     r = sz_io_unsafe_run(sz_store_get_shared(key));
@@ -8647,6 +8668,33 @@ int main(void) {
       }
     }
 
+    {
+      SzList *xs;
+      SzPair *pr;
+      f = fopen(native_path, "w");
+      assert(f);
+      fputs("{\"z\":2,\"a\":\"x\",\"m\":[1,2]}", f);
+      fclose(f);
+      r = sz_io_unsafe_run(sz_store_list_shared());
+      assert(r.ok);
+      xs = (SzList *)r.value;
+      assert(sz_list_len(xs) == 3);
+      pr = (SzPair *)sz_list_head(xs);
+      assert(strcmp(sz_string_cstr((SzString *)sz_pair_left(pr)), "a") == 0);
+      assert(strcmp(sz_string_cstr((SzString *)sz_pair_right(pr)), "x") == 0);
+      pr = (SzPair *)sz_list_head(sz_list_tail(xs));
+      assert(strcmp(sz_string_cstr((SzString *)sz_pair_left(pr)), "m") == 0);
+      assert(strcmp(sz_string_cstr((SzString *)sz_pair_right(pr)), "[1,2]") == 0);
+      pr = (SzPair *)sz_list_head(sz_list_tail(sz_list_tail(xs)));
+      assert(strcmp(sz_string_cstr((SzString *)sz_pair_left(pr)), "z") == 0);
+      assert(strcmp(sz_string_cstr((SzString *)sz_pair_right(pr)), "2") == 0);
+      sz_release(xs);
+      unlink(native_path);
+      r = sz_io_unsafe_run(sz_store_list_shared());
+      assert(r.ok);
+      assert(sz_list_len((SzList *)r.value) == 0);
+      sz_release(r.value);
+    }
     unlink(native_path);
     unlink(lock_path);
     unsetenv("SCUZZ_OS_SHARED_STORE");

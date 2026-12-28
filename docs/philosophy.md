@@ -188,7 +188,7 @@ It restores candidate private Store data after the smoke script and reloads the 
 A passing candidate shows its Headless `build/snapshot.png` image in the Tools pane before Open and Accept.
 Accept, selection of a saved tool, Reject, and Cancel clear that preview image.
 Open and live tool runs receive `SCUZZ_OS_SHARED_STORE` with the absolute workspace path to `.scuzz/os/shared-store.json`.
-`Store.getShared`, `Store.setShared`, and `Store.deleteShared` read and write string keys in that shared file across every tool in the workspace.
+`Store.getShared`, `Store.setShared`, and `Store.deleteShared` read and write string keys in that shared file across every tool in the workspace. `Store.listShared()` takes no arguments and returns `IO[List[(String, String)]]` of all shared keys sorted by key (string values unwrapped, non-string JSON values as JSON text, empty list when the file is absent); it reads one snapshot without taking the write lock.
 Plain `Store.get`, `Store.set`, and `Store.delete` stay private to one tool.
 Shared Store uses the fake filesystem in simulation and ignores the environment override there.
 On live runs `Store.setShared` and `Store.deleteShared` serialize each read-modify-write transaction with a POSIX write lock on a `<shared-file>.lock` sidecar and a process-local busy flag.
@@ -481,7 +481,7 @@ Signatures come from `scuzz docs kits`.
 | --- | --- |
 | Clock | UTC civil dates and ISO-8601 instants. Named time zones remain unsupported |
 | Float | Convert, compare, round, parse, and format Float values |
-| Store | Keep string keys and values in `.scuzz/store.json`. Shared keys use `Store.getShared`, `Store.setShared`, and `Store.deleteShared` in `.scuzz/os/shared-store.json` (`SCUZZ_OS_SHARED_STORE` overrides the live path). Simulation uses the fake filesystem | `examples/io` scenario drivers and claims prove shared/private file isolation and delete readback in fake FS under both fuzz engines |
+| Store | Keep string keys and values in `.scuzz/store.json`. Shared keys use `Store.getShared`, `Store.setShared`, `Store.deleteShared`, and `Store.listShared` in `.scuzz/os/shared-store.json` (`SCUZZ_OS_SHARED_STORE` overrides the live path). Simulation uses the fake filesystem | `examples/io` scenario drivers and claims prove shared/private isolation, delete readback, and sorted key discovery in fake FS under both fuzz engines |
 | String patterns | POSIX ERE on UTF-8 bytes. `replaceMatch` does not expand backreferences |
 | Hash | Software SHA-256 and HMAC-SHA-256. Do not add other digests or an OpenSSL dependency |
 | Hex | Encode and decode lowercase hex of UTF-8 bytes |

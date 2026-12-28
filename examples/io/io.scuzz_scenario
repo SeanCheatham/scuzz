@@ -80,7 +80,20 @@ def sharedVsPrivateWrite(world: World): IO[Unit] =
   _ <- Store.set("simShared", "priv")
   _ <- Store.setShared("simShared", "pub")
   got <- Store.getShared("simShared")
+  privGot <- Store.get("simShared")
   _ <- Fs.write("store/shared-readback.txt", got)
+  _ <- Fs.write("store/shared-priv-readback.txt", privGot)
+} yield ()).map(_ => ())
+
+def sharedListKeys(world: World): IO[Unit] =
+  if (Str.len(world.token) == 0) IO.pure(()) else IO.attempt(for {
+  before <- Store.listShared()
+  _ <- IO.foreachDiscard(before, p => Store.deleteShared(p._1))
+  _ <- Store.setShared("b.beta", "B2")
+  _ <- Store.setShared("a.alpha", "A1")
+  pairs <- Store.listShared()
+  lines = List.map(pairs, pair => Str.concat(Str.concat(pair._1, "="), pair._2))
+  _ <- Fs.write("store/shared-list.txt", List.join(lines, "|"))
 } yield ()).map(_ => ())
 
 def sharedClearKey(world: World): IO[Unit] =
