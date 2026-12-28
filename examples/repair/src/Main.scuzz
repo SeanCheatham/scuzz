@@ -29,6 +29,12 @@ def validSizeSrc(): String =
 def brokenSizeSrc(): String =
   lines(["record Row(size: Int, head: String)", "", "def labelOf(r: Row): String =", "  r.head", "", "@main def main: IO[Unit] =", "  for {", "    row = Row(size = 3, head = missingName)", "    _ <- Ui.run(_ => View.column([View.text(labelOf(row)), View.text(Str.fromInt(row.size))]))", "  } yield ()"])
 
+def unclosedParenFixture(): String =
+  "def label(x: Int): String =\n  Str.concat(\"n=\", Str.concat(Str.fromInt(x), Str.concat(\"!\", \"end\"))\n"
+
+def unclosedParenFixed(): String =
+  "def label(x: Int): String =\n  Str.concat(\"n=\", Str.concat(Str.fromInt(x), Str.concat(\"!\", \"end\")))\n"
+
 def aliased(): String =
   lines(["def clean(items: List[String], draft: String): List[String] =", "  for {", "    val trimmed = draft.trim().toLowerCase()", "    var next = items.filter(item => item != trimmed).append(trimmed);", "    // keep the newest item", "    _ = List.length(next)", "    _ = String.length(trimmed)", "    _ = next.reverse().head()", "  } yield if (next.isEmpty()) items else next", "", "@main def main: IO[Unit] =", "  for {", "    items = Signal.make([]: List[String])", "    _ <- Ui.run(_ => View.hstack([View.label(\"Items\"), View.vstack([View.text(Str.fromInt(List.size(Signal.get(items))))])]))", "  } yield ()"])
 
@@ -128,6 +134,9 @@ def proof(): IO[Unit] =
     _ <- must(Repair.finish(validSizeSrc()) == validSizeSrc(), "finish changed already-valid source")
     _ <- must(Repair.finish(brokenSizeSrc()) == brokenSizeSrc(), "finish mangled raw source with one type error")
     _ <- must(Str.contains(Repair.report(brokenSizeSrc()), "missingName"), Repair.report(brokenSizeSrc()))
+    _ <- must(Parse.hasParseError(Parse.parseFile("Main", unclosedParenFixture())), "broken paren fixture must fail parse")
+    _ <- must(Repair.finish(unclosedParenFixture()) == Parse.pretty(Parse.parseFile("Main", unclosedParenFixed())) && Repair.report(unclosedParenFixture()) == "[]", "finish inserted missing close paren cleanly")
+    _ <- must(Repair.report(unclosedParenFixed()) == "[]", "fixed paren fixture passes check")
     _ <- must(Str.contains(Repair.editRules(), "View.each(signal, x => view)"), "edit rules omit View.each")
     _ <- must(Str.contains(Repair.prompt("diagnostic", "line"), "x != target"), "repair rules omit removal by value")
     _ <- agent()

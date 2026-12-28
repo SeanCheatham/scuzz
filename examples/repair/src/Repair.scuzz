@@ -122,7 +122,25 @@ def joinTy(a: String, b: String): String =
   if (a == "") b else if (b == "" || a == b) a else "?"
 
 def finish(src: String): String =
-  if (Check.check(src) == "[]") src else finishElaborated(src, elaborate(src))
+  if (Check.check(src) == "[]") src else finishAfterCloseInsert(src, firstCleanSource(closeFixCandidates(src)))
+
+def closeFixCandidates(src: String): List[String] =
+  List.map(List.take(Parse.parseErrorNotes(src), 3), n => closeFixOne(src, n))
+
+def closeFixOne(src: String, n: Parse.ErrAt): String =
+  if (n.hint == ")" || n.hint == "]" || n.hint == "}") insertAtOff(src, n.off, n.hint) else ""
+
+def insertAtOff(src: String, off: Int, text: String): String =
+  if (off < 0 || off > Str.len(src)) "" else Str.concat(Str.slice(src, 0, off), Str.concat(text, Str.slice(src, off, Str.len(src))))
+
+def firstCleanSource(cands: List[String]): String =
+  List.head(cands) match {
+    case Option.None => ""
+    case Option.Some(s) => if (s != "" && Check.check(s) == "[]") s else firstCleanSource(List.tail(cands))
+  }
+
+def finishAfterCloseInsert(src: String, cand: String): String =
+  if (cand != "") finishParsed(cand, Parse.parseFile("Main", cand)) else finishElaborated(src, elaborate(src))
 
 def finishElaborated(raw: String, elab: String): String =
   finishElabText(raw, finishParsed(elab, Parse.parseFile("Main", elab)))
