@@ -643,3 +643,6 @@ def sharedResetConfirmClosesAndClears(t: Timeline): Verdict =
   case (before, after) => Timeline.signalInt(t, before, "sharedConfirm") == 1 && Timeline.signalInt(t, after, "sharedConfirm") == 0 && !Timeline.a11yHas(t, after, "danger:Confirm shared reset")
 })
 
+oracle appQueryMatchFilterHelper(): Bool =
+  Main.appQueryMatch("Budget", "") && Main.appQueryMatch("Budget", "  bud ") && Main.appQueryMatch("Budget", "ET") && !Main.appQueryMatch("Budget", "home")
+

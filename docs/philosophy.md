@@ -59,7 +59,7 @@ Embedders live in `crates/embedder-desktop`, `crates/embedder-mobile`, and `crat
 The OS chat window is `examples/os`.
 The interface has three pages: chat and tools workspace (`page` 0), Settings (`page` 1), and the Apps launcher (`page` 2).
 The app bar `Apps` button opens the launcher.
-The Apps launcher lists saved tools with generator label and one `Open <summary>` and `Select <summary>` button per tool, plus a `No saved apps yet` empty state when the catalog is empty.
+The Apps launcher lists saved tools with generator label and one `Open <summary>` and `Select <summary>` button per tool, plus a `No saved apps yet` empty state when the catalog is empty. A `Filter apps by name` text field (`appFilter` signal) hides non-matching cards with `View.showWhen` by trimmed case-insensitive summary substring match (`appQueryMatch`) while the header count stays total saved count.
 Live `Open <summary>` selects the tool, launches it on Desktop, and returns to the workspace where `Close` stops it.
 `Select <summary>` selects the tool and returns to the workspace.
 Simulation uses the pure fake launch path and never spawns processes.
