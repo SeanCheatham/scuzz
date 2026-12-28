@@ -189,6 +189,9 @@ Open and live tool runs receive `SCUZZ_OS_SHARED_STORE` with the absolute worksp
 `Store.getShared`, `Store.setShared`, and `Store.deleteShared` read and write string keys in that shared file across every tool in the workspace.
 Plain `Store.get`, `Store.set`, and `Store.delete` stay private to one tool.
 Shared Store uses the fake filesystem in simulation and ignores the environment override there.
+On live runs `Store.setShared` and `Store.deleteShared` serialize each read-modify-write transaction with a POSIX write lock on a `<shared-file>.lock` sidecar and a process-local busy flag.
+The lock uses non-blocking `fcntl` tries with timer sleeps and a bounded retry budget, and `IO.ensure` releases the lock on success, failure, or cancellation.
+The sidecar lock file is never unlinked so concurrent processes always lock the same inode.
 The Tools pane shows a Shared workspace data card with up to 20 shared keys and value previews.
 Live startup and `Close` load that card, and `Refresh data` reloads it on tap.
 `Export shared data` copies the shared Store file to `build/os/shared-store-export.json` relative to the OS working directory and reports the canonical export path in the diagnostic.

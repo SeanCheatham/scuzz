@@ -2,8 +2,11 @@
 #include "scuzz_rt.h"
 #include "rt_util.h"
 
+#include <errno.h>
+#include <fcntl.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 /* Store keeps private keys in `.scuzz/store.json` and shared workspace keys in
  * the SCUZZ_OS_SHARED_STORE file or `.scuzz/os/shared-store.json`.
@@ -181,6 +184,140 @@ static SzIo *store_set_at(SzString *path, SzString *key, SzString *value) {
   return io;
 }
 
+/* Shared Store read-modify-write runs under one sidecar lock file per path.
+ * The sidecar is never unlinked: unlinking a lock file lets two processes lock
+ * different inodes. Live runs take both a process-local busy flag and a POSIX
+ * fcntl write lock with non-blocking sleep retries so fibers never block.
+ * Simulation uses fake FS and skips locking. */
+static volatile int store_lock_busy = 0;
+
+static SzString *store_lock_path_of(SzString *path) {
+  const char *s = sz_string_cstr(path);
+  size_t n = strlen(s);
+  const char suffix[] = ".lock";
+  char *buf = (char *)sz_alloc(n + sizeof(suffix) + 1);
+  SzString *out;
+  memcpy(buf, s, n);
+  memcpy(buf + n, suffix, sizeof(suffix));
+  out = sz_string_from_bytes(buf, n + sizeof(suffix) - 1);
+  sz_free(buf);
+  return out;
+}
+
+/* pack = (lock_path, (inner_io, attempt_box)) */
+static SzPair *store_lock_pack(SzString *lock_path, SzIo *inner, int64_t attempt) {
+  void *box = sz_box_i64(attempt);
+  SzPair *tail = sz_pair_new(inner, box);
+  SzPair *pack;
+  sz_release(box);
+  pack = sz_pair_new(lock_path, tail);
+  sz_release(tail);
+  return pack;
+}
+
+static void *store_lock_try_thunk(void *env) {
+  SzPair *pack = (SzPair *)env;
+  SzString *lock_path = (SzString *)sz_pair_left(pack);
+  int fd;
+  struct flock fl;
+  if (__sync_lock_test_and_set(&store_lock_busy, 1))
+    return sz_box_i64(-2);
+  fd = open(sz_string_cstr(lock_path), O_CREAT | O_RDWR, 0600);
+  if (fd < 0) {
+    __sync_lock_release(&store_lock_busy);
+    return sz_box_i64(-1);
+  }
+  memset(&fl, 0, sizeof(fl));
+  fl.l_type = F_WRLCK;
+  fl.l_whence = SEEK_SET;
+  fl.l_start = 0;
+  fl.l_len = 1;
+  if (fcntl(fd, F_SETLK, &fl) == 0)
+    return sz_box_i64(fd);
+  {
+    int err = errno;
+    close(fd);
+    __sync_lock_release(&store_lock_busy);
+    return sz_box_i64((err == EACCES || err == EAGAIN) ? -2 : -1);
+  }
+}
+
+static void *store_lock_release_thunk(void *env) {
+  int fd = (int)sz_unbox_i64(env);
+  if (fd >= 0)
+    close(fd);
+  __sync_lock_release(&store_lock_busy);
+  return NULL;
+}
+
+static SzIo *store_lock_after_try(void *value, void *env);
+
+static SzIo *store_lock_start_try(SzPair *pack) {
+  SzIo *d = sz_io_delay(store_lock_try_thunk, pack);
+  return fm_drop(d, store_lock_after_try, pack);
+}
+
+static SzIo *store_lock_after_sleep(void *value, void *env) {
+  sz_release(value);
+  return store_lock_start_try((SzPair *)env);
+}
+
+static SzIo *store_lock_after_try(void *value, void *env) {
+  SzPair *pack = (SzPair *)env;
+  SzString *lock_path = (SzString *)sz_pair_left(pack);
+  SzPair *tail = (SzPair *)sz_pair_right(pack);
+  SzIo *inner = (SzIo *)sz_pair_left(tail);
+  int64_t attempt = sz_unbox_i64(sz_pair_right(tail));
+  int64_t res = sz_unbox_i64(value);
+  sz_release(value);
+  if (res == -2) {
+    SzPair *pack2;
+    SzIo *io;
+    if (attempt >= 400)
+      return sz_io_fail_cstr("Store: lock acquire timeout");
+    pack2 = store_lock_pack(lock_path, inner, attempt + 1);
+    io = fm_drop(sz_io_sleep_ms(15), store_lock_after_sleep, pack2);
+    sz_release(pack2);
+    return io;
+  }
+  if (res < 0)
+    return sz_io_fail_cstr("Store: lock acquire failed");
+  {
+    void *fd_box = sz_box_i64(res);
+    SzIo *fin = sz_io_delay(store_lock_release_thunk, fd_box);
+    SzIo *ens;
+    sz_release(fd_box);
+    ens = sz_io_ensure(inner, fin);
+    sz_release(fin);
+    return ens;
+  }
+}
+
+static SzIo *store_lock_after_mkdir(void *value, void *env) {
+  sz_release(value);
+  return store_lock_start_try((SzPair *)env);
+}
+
+static SzIo *store_with_shared_lock(SzString *path, SzIo *inner) {
+  SzString *lock_path;
+  SzString *dir;
+  SzIo *mkdirs;
+  SzPair *pack;
+  SzIo *io;
+  if (sz_testrt_fs_is_fake())
+    return inner;
+  lock_path = store_lock_path_of(path);
+  dir = store_dir_of(lock_path);
+  mkdirs = sz_fs_mkdirs(dir);
+  pack = store_lock_pack(lock_path, inner, 0);
+  io = fm_drop(mkdirs, store_lock_after_mkdir, pack);
+  sz_release(pack);
+  sz_release(lock_path);
+  sz_release(dir);
+  sz_release(inner);
+  return io;
+}
+
 static SzIo *store_set_common(SzString *key, SzString *value, int is_shared) {
   SzString *path;
   SzIo *io;
@@ -188,6 +325,8 @@ static SzIo *store_set_common(SzString *key, SzString *value, int is_shared) {
     return store_fail_key();
   path = is_shared ? shared_store_path() : store_path();
   io = store_set_at(path, key, value);
+  if (is_shared)
+    io = store_with_shared_lock(path, io);
   sz_release(path);
   return io;
 }
@@ -223,6 +362,8 @@ static SzIo *store_delete_common(SzString *key, int is_shared) {
   pair = sz_pair_new(path, key);
   io = fm_drop(store_load(path), store_delete_loaded, pair);
   sz_release(pair);
+  if (is_shared)
+    io = store_with_shared_lock(path, io);
   sz_release(path);
   return io;
 }

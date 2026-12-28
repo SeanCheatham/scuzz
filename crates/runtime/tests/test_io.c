@@ -8535,6 +8535,125 @@ int main(void) {
     sz_release(pub);
   }
 
+  /* Shared Store live lock: inner failure releases lock, concurrent child
+   * processes keep all keys and deletes without lost whole-file updates. */
+  {
+    char lock_path[160];
+    char native_path[128];
+    SzString *key = sz_string_from_cstr("lock.failure.key");
+    SzString *pub = sz_string_from_cstr("ok");
+    FILE *f;
+    int i, p;
+    pid_t pids[4];
+    int statuses[4];
+
+    snprintf(native_path, sizeof(native_path), "/tmp/sz-shared-lock-%ld.json", (long)getpid());
+    snprintf(lock_path, sizeof(lock_path), "%s.lock", native_path);
+    unlink(native_path);
+    unlink(lock_path);
+    sz_testrt_reset();
+    setenv("SCUZZ_OS_SHARED_STORE", native_path, 1);
+
+    f = fopen(native_path, "w");
+    assert(f);
+    fputs("not json", f);
+    fclose(f);
+    r = sz_io_unsafe_run(sz_store_set_shared(key, pub));
+    assert(!r.ok);
+    sz_error_free(r.error);
+    f = fopen(native_path, "w");
+    assert(f);
+    fputs("{}", f);
+    fclose(f);
+    r = sz_io_unsafe_run(sz_store_set_shared(key, pub));
+    assert(r.ok);
+    r = sz_io_unsafe_run(sz_store_get_shared(key));
+    assert(r.ok);
+    assert(strcmp(sz_string_cstr((SzString *)r.value), "ok") == 0);
+
+    for (p = 0; p < 4; p++) {
+      pid_t pid = fork();
+      assert(pid >= 0);
+      if (pid == 0) {
+        int j;
+        for (j = 0; j < 24; j++) {
+          char kb[64], vb[64];
+          SzString *ks, *vs;
+          snprintf(kb, sizeof(kb), "child%d.k%d", p, j);
+          snprintf(vb, sizeof(vb), "val-%d-%d", p, j);
+          ks = sz_string_from_cstr(kb);
+          vs = sz_string_from_cstr(vb);
+          {
+            SzIoResult sr = sz_io_unsafe_run(sz_store_set_shared(ks, vs));
+            int ok = sr.ok;
+            if (sr.value) sz_release(sr.value);
+            if (!ok) sz_error_free(sr.error);
+            sz_release(ks);
+            sz_release(vs);
+            if (!ok) _exit(2);
+          }
+        }
+        for (j = 0; j < 6; j++) {
+          char kb[64];
+          SzString *ks;
+          SzIoResult sr;
+          snprintf(kb, sizeof(kb), "child%d.del%d", p, j);
+          ks = sz_string_from_cstr(kb);
+          sr = sz_io_unsafe_run(sz_store_set_shared(ks, pub));
+          if (!sr.ok) _exit(3);
+          sz_release(sr.value);
+          sr = sz_io_unsafe_run(sz_store_delete_shared(ks));
+          if (!sr.ok) _exit(4);
+          sz_release(sr.value);
+          sz_release(ks);
+        }
+        _exit(0);
+      }
+      pids[p] = pid;
+    }
+    for (i = 0; i < 4; i++) {
+      assert(waitpid(pids[i], &statuses[i], 0) == pids[i]);
+      assert(WIFEXITED(statuses[i]) && WEXITSTATUS(statuses[i]) == 0);
+    }
+
+    assert(access(lock_path, F_OK) == 0);
+    r = sz_io_unsafe_run(sz_store_get_shared(key));
+    assert(r.ok);
+    assert(strcmp(sz_string_cstr((SzString *)r.value), "ok") == 0);
+    for (p = 0; p < 4; p++) {
+      int j;
+      for (j = 0; j < 24; j++) {
+        char kb[64], vb[64];
+        SzString *ks;
+        snprintf(kb, sizeof(kb), "child%d.k%d", p, j);
+        snprintf(vb, sizeof(vb), "val-%d-%d", p, j);
+        ks = sz_string_from_cstr(kb);
+        r = sz_io_unsafe_run(sz_store_get_shared(ks));
+        assert(r.ok);
+        assert(strcmp(sz_string_cstr((SzString *)r.value), vb) == 0);
+        sz_release(r.value);
+        sz_release(ks);
+      }
+      for (j = 0; j < 6; j++) {
+        char kb[64];
+        SzString *ks;
+        snprintf(kb, sizeof(kb), "child%d.del%d", p, j);
+        ks = sz_string_from_cstr(kb);
+        r = sz_io_unsafe_run(sz_store_get_shared(ks));
+        assert(r.ok);
+        assert(strcmp(sz_string_cstr((SzString *)r.value), "") == 0);
+        sz_release(r.value);
+        sz_release(ks);
+      }
+    }
+
+    unlink(native_path);
+    unlink(lock_path);
+    unsetenv("SCUZZ_OS_SHARED_STORE");
+    sz_release(key);
+    sz_release(pub);
+  }
+
   /* TestRuntime: fake clock sleep without wall wait */
   {
     int64_t t0, t1;
