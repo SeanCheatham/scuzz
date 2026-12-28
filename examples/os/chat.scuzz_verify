@@ -619,3 +619,6 @@ oracle storeListSharedPromptFact(): Bool =
 oracle chipBlockCheckedAndSelected(): Bool =
   Tool.sourceOk(Kimi.chipExample()) && Str.contains(Kimi.chipBlock(), "valueInt") && Str.contains(Kimi.complexBlocksFor("Add category choice chips and radio"), "View.choiceChip(") && Str.contains(Kimi.complexBlocksFor("Make details collapsible"), "View.expansionTile(") && !Str.contains(Kimi.complexBlocksFor("plain counter"), "View.choiceChip(") && Str.contains(Kimi.kitNotesCore(), "View.onSubmit(")
 
+oracle jsonFieldPreservingBlockChecked(): Bool =
+  Repair.report(Kimi.jsonUpdateExample()) == "[]" && Str.contains(Kimi.jsonUpdateBlock(), "Json.set(obj, field, jsonVal)") && Str.contains(Kimi.complexBlocksFor("shared record"), "Json.set(obj, field, jsonVal)")
+

@@ -398,6 +398,37 @@ def chipBlock(): String =
   Str.concat("""Chip, radio, collapsible, and submit facts: View.choiceChip(sig, valueInt, label) and View.radio(sig, valueInt, label) take NO callback; tapping writes valueInt into their shared Signal[Int] (bind chip = Signal.make(initialInt)). Put View.radio inside View.radioGroup(groupLabel, child). View.filterChip(sig, label), View.switchListTile(sig, label), and View.checkboxListTile(sig, label) toggle a 0-or-1 Signal[Int] themselves with NO callback (never pass a Signal.map derived signal). View.expansionTile(openSig, titleString, bodyView) toggles openSig from its header tap and shows bodyView when openSig is nonzero. View.onSubmit(View.textField(draft, label), _ => submitHelper(draft)) submits on Enter (only wraps View.textField). View.dangerButton(label, handler) is for delete or clear actions. Checked reference:
 """, chipExample())
 
+def jsonUpdateExample(): String =
+  """def setJsonField(raw: String, field: String, value: Json): String =
+  Json.parse(raw) match {
+    case Result.Err(_) => raw
+    case Result.Ok(obj) => if (!Json.isObj(obj)) raw else Json.stringify(Json.set(obj, field, value)) match {
+  case Result.Ok(s) => s
+  case Result.Err(_) => raw
+}
+  }
+
+def mergeJsonFields(raw: String, patch: Json): String =
+  Json.parse(raw) match {
+    case Result.Err(_) => raw
+    case Result.Ok(obj) => if (!Json.isObj(obj)) raw else Json.stringify(Json.merge(obj, patch)) match {
+  case Result.Ok(s) => s
+  case Result.Err(_) => raw
+}
+  }
+
+def jsonFieldKeys(raw: String): List[String] =
+  Json.parse(raw) match {
+    case Result.Err(_) => []: List[String]
+    case Result.Ok(obj) => if (Json.isObj(obj)) List.map(Json.pairs(obj), pair => pair._1) else []: List[String]
+  }
+
+"""
+
+def jsonUpdateBlock(): String =
+  Str.concat("""Field-preserving shared record updates: when other tools may also write fields on a shared JSON record, update one field with Json.set(obj, field, jsonVal) or merge fields with Json.merge(obj, patchObj) on the parsed Json object (after Json.isObj(obj)) and NEVER rebuild from a partial struct, which drops fields other tools added. Json.set and Json.merge are pure (bind with =) and return a new Json. Inspect fields dynamically with Json.pairs(obj) returning List[(String, Json)]. Checked field-preserving helpers:
+""", jsonUpdateExample())
+
 def httpExample(): String =
   "def weatherText(raw: String): String =\n  Json.parse(raw) match {\n    case Result.Ok(j) => Json.path(j, [\"current\", \"temperature_2m\"]) match {\n  case Result.Ok(v) => s\"Temperature: ${Float.format(Json.floatOr(v, 0.0), 1)} C\"\n  case Result.Err(_) => \"No temperature in weather response\"\n}\n    case Result.Err(_) => \"Invalid weather response\"\n  }\n\ndef fetchWeather(out: Signal[String]): IO[Unit] =\n  for {\n    _ = Signal.set(out, \"Loading weather...\")\n    r <- IO.attempt(IO.timeout(20000, Net.httpGet(\"https://api.open-meteo.com/v1/forecast?latitude=40.71&longitude=-74.01&current=temperature_2m\", Map.set(Map.empty(), \"Accept\", \"application/json\"))))\n    msg = r match {\n  case Result.Ok(resp) => if (resp._1 >= 200 && resp._1 < 300) weatherText(resp._3) else s\"Weather HTTP ${Str.fromInt(resp._1)}\"\n  case Result.Err(_) => \"Weather request failed or timed out\"\n}\n    _ <- if (Str.startsWith(msg, \"Temperature:\")) Store.set(\"lastWeather\", msg).handleErrorWith(_ => IO.pure(())) else IO.pure(())\n    _ = Signal.set(out, msg)\n  } yield ()\n\n@main def main: IO[Unit] =\n  for {\n    saved <- Store.get(\"lastWeather\").handleErrorWith(_ => IO.pure(\"\"))\n    out = Signal.make(if (saved == \"\") \"Press Load weather\" else saved)\n    _ <- Ui.run(_ => View.padding(24, View.column([View.heading(2, View.text(\"Weather\")), View.button(\"Load weather\", _ => fetchWeather(out)), View.bindText(out)])))\n  } yield ()\n"
 
@@ -445,7 +476,7 @@ def complexBlocksFor(hintText: String): String =
   for {
     low = Str.toLower(hintText)
     tb = if (Str.contains(low, "tab") || Str.contains(low, "dashboard") || Str.contains(low, "multi-page") || Str.contains(low, "pages")) tabsBlock() else ""
-    sb = if (Str.contains(low, "shared") || Str.contains(low, "share data") || Str.contains(low, "other tools") || Str.contains(low, "json") || Str.contains(low, "record") || Str.contains(low, "structured")) sharedJsonBlock() else ""
+    sb = if (Str.contains(low, "shared") || Str.contains(low, "share data") || Str.contains(low, "other tools") || Str.contains(low, "json") || Str.contains(low, "record") || Str.contains(low, "structured")) Str.concat(sharedJsonBlock(), Str.concat(" ", jsonUpdateBlock())) else ""
     hb = if (Str.contains(low, "http") || Str.contains(low, "api") || Str.contains(low, "weather") || Str.contains(low, "fetch") || Str.contains(low, "url") || Str.contains(low, "hacker news") || Str.contains(low, "open-meteo") || Str.contains(low, "jsonplaceholder")) httpBlock() else ""
     mb = if (Str.contains(low, "frequency") || Str.contains(low, "word count") || Str.contains(low, "top words") || Str.contains(low, "histogram") || Str.contains(low, "most common") || Str.contains(low, "keyword count")) mapFreqBlock() else ""
     fb = if (Str.contains(low, "csv") || Str.contains(low, "fs.read") || Str.contains(low, "fs.write") || Str.contains(low, "import file") || Str.contains(low, "export file") || Str.contains(low, "import csv") || Str.contains(low, "export")) csvFsBlock() else ""
