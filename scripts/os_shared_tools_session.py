@@ -8,7 +8,7 @@ import shutil
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from os_kimi_session import SessionRunner, wait_for, descendants
+from os_kimi_session import SessionRunner, wait_for, descendants, set_os_draft
 
 root = Path(__file__).resolve().parent.parent
 cli = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else root / "examples/cli/build/cli"
@@ -73,7 +73,8 @@ try:
     assert runner.sig("provider") == 1
 
     draft_a = "A simple notes list tool with a text field (hint Note) and an Add note button labeled exactly Add note. Save notes as newline-joined strings under shared workspace Store key notes.items using Store.getShared and Store.setShared, and list every saved note. Load notes from shared Store on startup. Keep it small."
-    exec_os("type", draft_a)
+    set_os_draft(runner, draft_a)
+    assert runner.sig("draft") == draft_a
     exec_os("tap", "id:iconleading:Create tool", wait=1.0)
     assert wait_for(lambda: runner.sig("stage") != 1, 300.0), f"A gen timeout: {runner.sig('diagnostic')}"
     assert runner.sig("stage") == 2, f"A failed gate: {runner.sig('diagnostic')}"
@@ -98,7 +99,8 @@ try:
 
     # Create Tool B from draft with NO key name
     draft_b = "Build a small reader for the notes list already saved in this workspace's shared Store by our notes tool. Use the existing shared Store key and newline-joined value format shown in your shared data context. Show a label starting with Shared count: with the number of notes, list every saved note text on screen, and include a Refresh button labeled exactly Refresh that reloads from Store.getShared. Never modify or clear the shared data."
-    exec_os("type", draft_b)
+    set_os_draft(runner, draft_b)
+    assert runner.sig("draft") == draft_b
     exec_os("tap", "id:iconleading:Create tool", wait=1.0)
     assert wait_for(lambda: runner.sig("stage") != 1, 300.0), f"B gen timeout: {runner.sig('diagnostic')}"
     assert runner.sig("stage") == 2, f"B failed gate: {runner.sig('diagnostic')}"

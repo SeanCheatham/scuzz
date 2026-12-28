@@ -49,6 +49,15 @@ def turn_role(t) -> str:
         return str(t.get("role", ""))
     return ""
 
+def set_os_draft(runner: "SessionRunner", text: str, wait: float = 0.5):
+    d = runner.read() or {}
+    fields = d.get("fields", [])
+    f = next((x for x in fields if x.get("label") == "Message"), None)
+    if f is None:
+        raise RuntimeError(f"OS chat Message field missing in dump: {[x.get('label') for x in fields]}")
+    return runner.exec("textAt", str(f["i"]), text, wait=wait)
+
+
 class SessionRunner:
     def __init__(self, root: Path, cli: Path):
         self.root = root
@@ -752,7 +761,7 @@ def wait_for(pred, timeout_s: float, step: float = 2.0) -> bool:
 
 
 def create_and_accept_draft(runner: SessionRunner, provider: int, draft_text: str):
-    runner.exec("type", draft_text)
+    set_os_draft(runner, draft_text)
     assert runner.sig("draft") == draft_text, runner.sig("draft")
     runner.exec("tap", "id:iconleading:Create tool", wait=1.0)
     ok = wait_for(lambda: runner.sig("stage") != 1, 480.0 if provider == 0 else 280.0)
@@ -817,7 +826,7 @@ def main() -> int:
         assert runner.sig("provider") == prov_idx, runner.sig("provider")
         print(f"provider selected from Store: {gen_label}", flush=True)
 
-        runner.exec("type", args.wish)
+        set_os_draft(runner, args.wish)
         assert runner.sig("draft") == args.wish, runner.sig("draft")
         runner.exec("tap", "id:iconleading:Send", wait=0.5)
         deadline = time.time() + (180 if args.provider == "local" else 120)
@@ -912,7 +921,7 @@ def main() -> int:
 
         if args.revise_wish:
             orig_source = runner.sig("acceptedSource")
-            runner.exec("type", args.revise_wish)
+            set_os_draft(runner, args.revise_wish)
             assert runner.sig("draft") == args.revise_wish, runner.sig("draft")
             runner.exec("tap", "id:outlined:Revise tool", wait=1.0)
             rdead = time.time() + (480 if args.provider == "local" else 280)
@@ -977,7 +986,7 @@ def main() -> int:
 
             rev_draft = f"In {first_summary}, add a small text label saying Updated note and keep existing controls working."
             assert second_summary.lower() not in rev_draft.lower()
-            runner.exec("type", rev_draft)
+            set_os_draft(runner, rev_draft)
             assert runner.sig("draft") == rev_draft
             runner.exec("tap", "id:outlined:Revise tool", wait=1.0)
             switched = wait_for(lambda: runner.sig("selectedId") == first_id, 20.0, 0.5)

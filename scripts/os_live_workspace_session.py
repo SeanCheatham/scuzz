@@ -96,6 +96,16 @@ class OsClient:
     def tap_label(self, label):
         return self.tap(label=label)
 
+    def set_label_field_text(self, label, text):
+        fields = (self.data() or {}).get("fields", [])
+        f = next((x for x in fields if x.get("label") == label), None)
+        if f is None:
+            raise RuntimeError(f"field {label!r} not in {[x.get('label') for x in fields]}")
+        self.send([
+            {"op": "text", "i": f["i"], "value": text},
+            {"op": "pump", "k": 2},
+        ])
+
     def focus_role_and_type(self, roles, text):
         fields = (self.data() or {}).get("fields", [])
         if not fields:
@@ -135,7 +145,7 @@ def tool_procs():
 
 def gen_and_accept(os_client: OsClient, prompt: str, prior_ids: set):
     before = set(prior_ids)
-    os_client.focus_role_and_type({"textfield", "field", "editor"}, prompt)
+    os_client.set_label_field_text("Message", prompt)
     os_client.wait_for(lambda d, c: (c.sig("draft") == prompt) or (prompt in str(d)), 20, "draft prompt in composer")
     os_client.tap("Create tool")
     t0 = time.time()
