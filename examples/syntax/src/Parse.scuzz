@@ -2404,11 +2404,23 @@ def letBindHint(toks: Toks, off: Int, hint: String): String =
 def enrichLetNotes(toks: Toks, notes: List[ErrAt]): List[ErrAt] =
   List.map(notes, n => ErrAt(n.off, letBindHint(toks, n.off, n.hint)))
 
+def topBindHint(toks: Toks, off: Int, hint: String): String =
+  if (hint != "declaration" || toks.n <= 2) hint else for {
+  k = tokenIndexAtOrAfter(toks, 0, off)
+  k0 = if (k < 0) 0 else k
+  s0 = _identOf(_at(toks, k0))
+  sp = if (k0 > 0) _identOf(_at(toks, k0 - 1)) else ""
+  hit = s0 != "" && k0 + 1 < toks.n && _is(toks, k0 + 1, Tok.Eq) || s0 == "" && _is(toks, k0, Tok.Eq) && sp != ""
+} yield if (hit) "def name: Type = expr (top-level value needs def; never write bare name = expr)" else hint
+
+def enrichTopBindNotes(toks: Toks, notes: List[ErrAt]): List[ErrAt] =
+  List.map(notes, n => ErrAt(n.off, topBindHint(toks, n.off, n.hint)))
+
 def parseErrorNotes(src: String): List[ErrAt] =
   for {
     toks = indexToks(Lexer.lex(src))
     notes = parseErrorToksList(src, toks)
-  } yield enrichLetNotes(toks, notes)
+  } yield enrichTopBindNotes(toks, enrichLetNotes(toks, notes))
 
 def noteOff(n: ErrAt): Int =
   n.off + 0

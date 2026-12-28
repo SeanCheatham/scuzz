@@ -17721,6 +17721,34 @@ static void test_view_each_setlist_rebuilds(void) {
   sz_signal_list_free(items);
 }
 
+static SzView *each_map_text(SzString *item, void *env);
+
+static void test_view_each_transparent_box(void) {
+  const SzTheme *theme = sz_theme_default();
+  SzSignalList *items = sz_signal_list(sz_list_nil());
+  SzView *list = sz_view_each_map(items, each_map_text, NULL);
+  SzRect f, cf;
+  SzList *one, *two;
+
+  sz_view_layout(list, 200.f, 120.f, theme);
+  f = sz_view_frame(list);
+  assert(f.h == 0.f);
+
+  one = sz_list_cons(sz_string_from_cstr("alpha"), sz_list_nil());
+  two = sz_list_cons(sz_string_from_cstr("beta"), one);
+  sz_signal_list_set(items, two);
+  sz_release(two);
+  sz_view_layout(list, 200.f, 120.f, theme);
+  f = sz_view_frame(list);
+  assert(f.h > 0.f);
+  assert(sz_view_child_count(list) == 2);
+  cf = sz_view_frame(sz_view_child_at(list, 0));
+  assert(cf.x == f.x && cf.y == f.y);
+
+  sz_view_free(list);
+  sz_signal_list_free(items);
+}
+
 static SzView *each_map_text(SzString *item, void *env) {
   (void)env;
   return sz_view_text(item ? sz_string_cstr(item) : "");
@@ -24367,6 +24395,7 @@ int main(int argc, char **argv) {
   test_clear_children();
   test_view_each();
   test_view_each_setlist_rebuilds();
+  test_view_each_transparent_box();
   test_view_each_map_text();
   test_view_each_map_button();
   test_each_expanded_row_in_scroll();
