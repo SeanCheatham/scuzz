@@ -607,3 +607,6 @@ def get(b: Box[Int]): Int =
   }
 """) == "[]"
 
+oracle sharedExportHelpersAndListBoundsRule(): Bool =
+  Tool.sharedExportPath("/ws") == "/ws/shared-store-export.json" && Str.contains(Tool.sharedExportText("/a/b.json", true), "/a/b.json") && !Str.contains(Tool.sharedExportText("/a/b.json", false), "/a/b.json") && Str.contains(Tool.sharedExportText("/x", false), "failed") && Str.contains(Kimi.listKitFacts(), "PANICS") && Str.contains(Kimi.listKitFacts(), "List.getOrElse")
+

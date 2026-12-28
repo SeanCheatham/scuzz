@@ -165,6 +165,25 @@ def loadSharedDigestLive(): IO[String] =
 def readSharedChatDigest(): IO[String] =
   readSharedRaw().map(raw => sharedChatDigest(raw))
 
+def sharedExportPath(absDir: String): String =
+  Fs.join(absDir, "shared-store-export.json")
+
+def sharedExportText(absFile: String, ok: Bool): String =
+  if (ok) Str.concat("Exported shared data to ", absFile) else "Shared data export failed"
+
+def exportSharedData(session: Session): IO[Unit] =
+  if (Signal.get(session.testMode) != 0) IO.pure(Signal.set(session.diagnostic, "Exported shared data in simulation.")) else for {
+  raw <- readSharedRaw()
+  body = if (raw == "") "{}" else raw
+  _ <- Fs.mkdirs("build/os").handleErrorWith(_ => IO.pure(()))
+  r <- IO.attempt(Fs.write("build/os/shared-store-export.json", body))
+  dir <- Fs.canonicalize("build/os").handleErrorWith(_ => IO.pure("build/os"))
+  ok = r match {
+  case Result.Ok(_) => true
+  case Result.Err(_) => false
+}
+} yield Signal.set(session.diagnostic, sharedExportText(sharedExportPath(dir), ok))
+
 def loadSharedLines(session: Session): IO[Unit] =
   if (Signal.get(session.testMode) != 0) IO.pure(Signal.set(session.sharedLines, []: List[String])) else readSharedRaw().flatMap(raw => IO.pure(Signal.set(session.sharedLines, parseSharedLines(raw))))
 
@@ -1541,7 +1560,7 @@ def pane(session: Session, draft: Signal[String]): View =
     noSharedLines = Signal.map(session.sharedLines, xs => if (List.isEmpty(xs)) 1 else 0)
     state = Signal.map(session.stage, stageText)
     summaryTitle = Signal.map(session.summary, text => if (text == "") "" else "Model summary")
-  } yield View.scroll(View.padding(16, View.gap(12, View.column([View.row([View.icon(Icon.plus(), Theme.accent()), View.heading(2, View.text("Tools"))]), View.textColor(Theme.muted(), View.text("Describe a tool in the chat field, or discuss it in chat first. Create here with the provider from Settings. Scuzz checks and runs each candidate before Open.")), View.showWhen(hasSaved, 1, View.gap(8, View.each(session.saved, tool => savedRow(session, tool)))), View.wrap([View.showWhen(idle, 1, createControl(session, draft, false)), View.showWhen(accepted, 1, View.showWhen(idle, 1, createControl(session, draft, true))), View.showWhen(ready, 1, View.button("Accept", _ => accept(session))), View.showWhen(ready, 1, rejectControl(session)), View.showWhen(canOpen, 1, openControl(session)), View.showWhen(opened, 1, closeControl(session)), View.showWhen(selectedStage(session), 1, deleteControl(session)), View.showWhen(selectedStage(session), 1, resetDataControl(session)), View.showWhen(session.undoAvailable, 1, undoControl(session)), View.showWhen(busyStage(session), 1, cancelControl(session))]), View.showWhen(hasPreview, 1, View.card(View.padding(8, View.gap(6, View.column([View.textColor(Theme.muted(), View.text("Candidate preview")), View.each(session.previewList, b => previewImageView(b))]))))), View.card(View.padding(16, View.gap(8, View.column([View.bindText(state), View.showWhen(hasGen, 1, View.bindText(session.selectedGenLabel)), View.showWhen(hasSummary, 1, View.column([View.textColor(Theme.muted(), View.bindText(summaryTitle)), View.bindText(session.summary)])), View.showWhen(hasDiagnostic, 1, View.bindText(session.diagnostic)), sourceToggleRow(session, canOpen), sourcePreviewBox(session)])))), View.card(View.padding(12, View.gap(6, View.column([View.text("Shared workspace data"), View.textColor(Theme.muted(), View.text("Shared Store keys visible to every tool.")), View.showWhen(noSharedLines, 1, View.textColor(Theme.muted(), View.text("No shared keys yet."))), View.showWhen(hasSharedLines, 1, View.each(session.sharedLines, line => View.text(line))), View.outlinedButton("Refresh data", _ => loadSharedLines(session))]))))]))))
+  } yield View.scroll(View.padding(16, View.gap(12, View.column([View.row([View.icon(Icon.plus(), Theme.accent()), View.heading(2, View.text("Tools"))]), View.textColor(Theme.muted(), View.text("Describe a tool in the chat field, or discuss it in chat first. Create here with the provider from Settings. Scuzz checks and runs each candidate before Open.")), View.showWhen(hasSaved, 1, View.gap(8, View.each(session.saved, tool => savedRow(session, tool)))), View.wrap([View.showWhen(idle, 1, createControl(session, draft, false)), View.showWhen(accepted, 1, View.showWhen(idle, 1, createControl(session, draft, true))), View.showWhen(ready, 1, View.button("Accept", _ => accept(session))), View.showWhen(ready, 1, rejectControl(session)), View.showWhen(canOpen, 1, openControl(session)), View.showWhen(opened, 1, closeControl(session)), View.showWhen(selectedStage(session), 1, deleteControl(session)), View.showWhen(selectedStage(session), 1, resetDataControl(session)), View.showWhen(session.undoAvailable, 1, undoControl(session)), View.showWhen(busyStage(session), 1, cancelControl(session))]), View.showWhen(hasPreview, 1, View.card(View.padding(8, View.gap(6, View.column([View.textColor(Theme.muted(), View.text("Candidate preview")), View.each(session.previewList, b => previewImageView(b))]))))), View.card(View.padding(16, View.gap(8, View.column([View.bindText(state), View.showWhen(hasGen, 1, View.bindText(session.selectedGenLabel)), View.showWhen(hasSummary, 1, View.column([View.textColor(Theme.muted(), View.bindText(summaryTitle)), View.bindText(session.summary)])), View.showWhen(hasDiagnostic, 1, View.bindText(session.diagnostic)), sourceToggleRow(session, canOpen), sourcePreviewBox(session)])))), View.card(View.padding(12, View.gap(6, View.column([View.text("Shared workspace data"), View.textColor(Theme.muted(), View.text("Shared Store keys visible to every tool.")), View.showWhen(noSharedLines, 1, View.textColor(Theme.muted(), View.text("No shared keys yet."))), View.showWhen(hasSharedLines, 1, View.each(session.sharedLines, line => View.text(line))), View.wrap([View.outlinedButton("Refresh data", _ => loadSharedLines(session)), View.outlinedButton("Export shared data", _ => exportSharedData(session))])]))))]))))
 
 def catalogDigest(saved: List[Saved]): String =
   if (List.isEmpty(saved)) "Saved workspace tools: none yet." else Str.concat("Saved workspace tools: ", List.join(List.map(List.take(saved, 20), t => t.summary), ", "))

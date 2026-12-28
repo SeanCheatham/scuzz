@@ -282,7 +282,7 @@ def todayDateExample(): String =
 """
 
 def listKitFacts(): String =
-  "List kits are prefix functions: never write xs(i) and never use .len on a value. List.at(xs, i) reads item i. List.setAt(xs, i, v) returns a new list with index i replaced. List.fill(n, value) makes a list of n copies with Int count first. List.len(xs) returns Int. Valid List names: List.map, List.filter, List.len, List.append, List.concat, List.at, List.setAt, List.take, List.drop, List.slice, List.range, List.fill, List.join, List.contains, List.isEmpty, List.head, List.tail, List.reverse, List.sort, List.foldLeft. Never use List.repeat."
+  "List kits are prefix functions: never write xs(i) and never use .len on a value. List.at(xs, i) reads item i and PANICS if i is out of range (prefer List.getOrElse(xs, i, fallback) or guard i < List.len(xs) on filtered or user lists). List.setAt(xs, i, v) returns a new list with index i replaced. List.fill(n, value) makes a list of n copies with Int count first. List.len(xs) returns Int. Valid List names: List.map, List.filter, List.len, List.append, List.concat, List.at, List.setAt, List.take, List.drop, List.slice, List.range, List.fill, List.join, List.contains, List.isEmpty, List.head, List.tail, List.reverse, List.sort, List.foldLeft. Never use List.repeat."
 
 def checkboxFacts(): String =
   "Checkbox rule: View.checkbox(sig, label) toggles its own Signal[Int] on tap and has no change callback. Never pass a Signal.map result to View.checkbox or View.switch. Checkboxes that persist to Store use one Signal[Int] per checkbox plus a Save button and initialize their label from loaded values. Checked checkbox and Store reference:"
