@@ -42,6 +42,7 @@ ASan skips when the ASan runtime cannot link.
 The target first checks that ASan rejects a known heap buffer overflow.
 It keeps test binaries and file fixtures in `crates/runtime/build/asan-tests/`.
 It preserves the normal build and the `lib-asan` archive.
+On macOS `test_ui` loads `reload_b.dylib` with a duplicate `sz_ui_reload_capture` global, which can abort `test-asan` with an ASan ODR error unrelated to code under test. To run that binary to completion on such a host, run `./build/test_ui` from `crates/runtime/build/asan-tests` with `ASAN_OPTIONS=detect_leaks=0:detect_odr_violation=0`.
 C tests disable leak detection. They still check invalid memory access.
 Compiled corpus replay uses `lib-asan` and `scuzz fuzz --asan` with leak detection on Linux. Darwin disables leak detection because its ASan runtime does not support it.
 GPU needs `LIBGL_ALWAYS_SOFTWARE=1` when the host has no GPU.

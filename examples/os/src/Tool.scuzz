@@ -510,7 +510,7 @@ def localToolRules(revise: Bool, hintText: String): String =
   } yield Str.concat(Str.concat(List.join([base, localKitFacts(), Kimi.listKitFacts(), tail, cb, sr], " "), fs), Kimi.domainBlocksFor(hintText))
 
 def localSharedRule(hintText: String): String =
-  if (Str.contains(Str.toLower(hintText), "shared") || Str.contains(Str.toLower(hintText), "workspace")) "Shared Store rule: Store.getShared(key) returns IO[String] (empty string when key missing), and Store.setShared(key, value) and Store.deleteShared(key) return IO[Unit]. Bind them with <- inside a for block. These three kits share keys across ALL tools in this workspace; plain Store.get/Store.set stay private to one tool. Persist values to the shared key with Store.setShared and restore the label from Store.getShared at startup using one pure label helper." else ""
+  if (Str.contains(Str.toLower(hintText), "shared") || Str.contains(Str.toLower(hintText), "workspace")) "Shared Store rule: Store.getShared(key) returns IO[String] (empty string when key missing), and Store.setShared(key, value) and Store.deleteShared(key) return IO[Unit]. Bind them with <- inside a for block. These three kits share keys across ALL tools in this workspace; plain Store.get/Store.set stay private to one tool. Persist values to the shared key with Store.setShared and restore the label from Store.getShared at startup using one pure label helper. For appending one item to a shared JSON list prefer Store.appendShared(key, itemJson) which takes two Strings and returns IO[Unit] atomically so two windows do not overwrite each other's items." else ""
 
 def localSharedDigest(raw: String): String =
   for {
