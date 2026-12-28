@@ -235,14 +235,20 @@ def fixColon2(ts: List[Tok], acc: List[Tok]): List[Tok] =
 def fixColon3(rest: List[Tok], acc: List[Tok], t: Tok): List[Tok] =
   if (t.k == "i") fixColonId(splitWs(rest), rest, acc, t) else fixColon2(rest, t :: acc)
 
+def prevHeaderKw(acc: List[Tok]): Bool =
+  List.head(dropLeadWs(acc)) match {
+    case Option.Some(t) => isId(t, "enum") || isId(t, "trait")
+    case Option.None => false
+  }
+
 def fixColonId(sp: (List[Tok], List[Tok]), rest: List[Tok], acc: List[Tok], id: Tok): List[Tok] =
   sp match {
-    case (ws, more) => if (!List.isEmpty(more) && isSym(List.at(more, 0), ":")) fixColonDecide(splitWs(List.tail(more)), ws, acc, id) else fixColon2(rest, id :: acc)
+    case (ws, more) => if (!prevHeaderKw(acc) && !List.isEmpty(more) && isSym(List.at(more, 0), ":")) fixColonDecide(splitWs(List.tail(more)), ws, acc, id) else fixColon2(rest, id :: acc)
   }
 
 def fixColonDecide(sp: (List[Tok], List[Tok]), ws: List[Tok], acc: List[Tok], id: Tok): List[Tok] =
   sp match {
-    case (afterWs, after) => if (isValue(after)) fixColon2(after, Tok("y", "=") :: Tok("w", " ") :: id :: acc) else fixColon2(after, pushAll(Tok("y", ":") :: pushAll(acc, id :: ws), afterWs))
+    case (afterWs, after) => if (!List.isEmpty(after) && isId(List.at(after, 0), "case")) fixColon2(after, pushAll(Tok("y", ":") :: pushAll(acc, id :: ws), afterWs)) else if (isValue(after)) fixColon2(after, Tok("y", "=") :: Tok("w", " ") :: id :: acc) else fixColon2(after, pushAll(Tok("y", ":") :: pushAll(acc, id :: ws), afterWs))
   }
 
 def isValue(ts: List[Tok]): Bool =

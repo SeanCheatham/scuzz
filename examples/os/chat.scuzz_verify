@@ -577,3 +577,6 @@ oracle bubbleDraftTextCapsAndTrims(): Bool =
 oracle localSharedRulesAndDigest(): Bool =
   Str.contains(Tool.localSharedRule("shared counter"), "Store.setShared") && Str.contains(Tool.localToolRules(false, "shared counter tool"), "Store.getShared") && !Str.contains(Tool.localToolRules(false, "simple counter"), "Store.getShared") && Str.contains(Tool.localSharedDigest("{\"a.b\":\"42\"}"), "a.b = 42") && Tool.localSharedDigest("{}") == "" && Str.len(Tool.localSharedDigest("bad")) == 0
 
+oracle kimiEnumBlockChecks(): Bool =
+  Str.contains(Kimi.complexBlocksFor("Tasks with priority levels"), "enum Priority:") && !Str.contains(Kimi.complexBlocksFor("plain counter"), "enum Priority:") && Tool.sourceOk(Kimi.enumJsonExample())
+

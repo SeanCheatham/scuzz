@@ -813,3 +813,47 @@ def liveLocalSharedProof(): IO[Unit] =
     _ <- if (out == "local-shared pass") IO.println("local-shared proof ok") else IO.fail(out)
   } yield ()
 
+private def enumCheck(exe: String, sharedFile: String, c: Tool.Candidate): IO[Unit] =
+  for {
+    home <- Tool.crateHome()
+    init <- runOpsDump(exe, home, c.dir, "et0", pumpEvents(2), sharedFile)
+    tf = findFieldByLabelPart(init, "Task")
+    hb = findTapByLabelPart(init, "Add high")
+    _ <- if (tf < 0 || hb < 0) IO.fail("enum task candidate missed Task field or Add high button") else IO.pure(())
+    added <- runOpsDump(exe, home, c.dir, "et1", List.concat(List.concat(typeOps(tf, "UrgentTask8"), [tapOp(hb)]), pumpEvents(5)), sharedFile)
+    la = Tool.dumpLabels(added)
+    _ <- if (labelsContain(la, "UrgentTask8") && labelsContain(la, "High")) IO.pure(()) else IO.fail(Str.concat("enum Add high did not show UrgentTask8 and High; labels=", List.join(List.take(la, 20), "|")))
+    fresh <- runOpsDump(exe, home, c.dir, "et2", pumpEvents(2), sharedFile)
+    _ <- if (labelsContain(Tool.dumpLabels(fresh), "UrgentTask8")) IO.pure(()) else IO.fail("enum task lost UrgentTask8 on fresh reload")
+    sp = Fs.join(Fs.join(c.dir, ".scuzz"), "store.json")
+    rawStore <- Fs.read(sp)
+    _ <- Fs.write(sp, Str.replace(rawStore, "High", "BogusEnum"))
+    corrupt <- runOpsDump(exe, home, c.dir, "et3", pumpEvents(3), sharedFile)
+    _ <- if (List.len(Tool.dumpLabels(corrupt)) > 0) IO.pure(()) else IO.fail("enum corrupt Store load produced no UI labels")
+  } yield ()
+
+private def enumTaskResult(exe: String, sharedFile: String, res: Result[String, Tool.Candidate]): IO[String] =
+  res match {
+    case Result.Err(e) => IO.pure(Str.concat("enum-task fail-generate ", Str.take(e, 240)))
+    case Result.Ok(c) => IO.attempt(enumCheck(exe, sharedFile, c)).flatMap(r => r match {
+  case Result.Ok(_) => Tool.removeDir(c.dir).map(_ => Str.concat("enum-task pass summary=", c.summary))
+  case Result.Err(err) => for {
+  _ <- Tool.removeDir(c.dir)
+} yield Str.concat("enum-task fail-beh ", Str.take(err, 240))
+})
+  }
+
+def liveEnumToolProof(): IO[Unit] =
+  for {
+    home <- Tool.crateHome()
+    slot <- Generate.chatSlot()
+    session <- Tool.make(slot, Signal.make(1), Kimi.secret(), Signal.make(""))
+    exe <- Tool.cli()
+    sharedFile = Str.concat(home, "/build/enum-tool-shared.json")
+    req = "A priority task list tool with a Task text field (hint Task) and two buttons labeled exactly Add low and Add high. Model priority with a Scuzz enum Priority with cases Low and Medium and High, and task records with a title String field and a Priority enum field. Persist tasks as JSON in Store (use Json.decode in a proper Result[String, Box] helper function for loading so enum fields decode from case-name strings, and a match helper for encoding Priority to string). Add low adds a Low priority task and Add high adds a High priority task, saving to Store and clearing the Task field. Show each row with the task title and priority name text so High appears for high priority items. At startup load saved tasks from Store and handle corrupt or invalid enum JSON values in Store gracefully without crashing (show a safe fallback list). Compute label text with pure helpers."
+    res <- IO.attempt(Tool.generateKimi(session, req, Tool.starter(), false))
+    out <- enumTaskResult(exe, sharedFile, res)
+    _ <- IO.println(out)
+    _ <- if (Str.contains(out, " pass summary=")) IO.println("enum-tool proof ok") else IO.fail(out)
+  } yield ()
+
