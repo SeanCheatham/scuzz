@@ -857,3 +857,138 @@ def liveEnumToolProof(): IO[Unit] =
     _ <- if (Str.contains(out, " pass summary=")) IO.println("enum-tool proof ok") else IO.fail(out)
   } yield ()
 
+private def cx4KeyEnter(): Json =
+  Json.Obj([("op", Json.Str("key")), ("key", Json.Str("Enter"))])
+
+private def cx4SeedItemJson(): Json =
+  Json.Obj([("title", Json.Str("Seed")), ("votes", Json.Int(0))])
+
+private def cx4NotesArrJson(): Json =
+  Json.Arr([cx4SeedItemJson()])
+
+def cx4SharedSeed(): String =
+  for {
+    arrText = jsonStr(cx4NotesArrJson())
+    doc = Json.Obj([("suite.notes", Json.Str(arrText))])
+  } yield jsonStr(doc)
+
+def cx4BrowserSeedExtra(): String =
+  jsonStr(Json.Obj([("alpha.k", Json.Str("one")), ("beta.k", Json.Str("two")), ("gamma.k", Json.Str("three"))]))
+
+def cx4BrowserSeedInit(): String =
+  jsonStr(Json.Obj([("alpha.k", Json.Str("one")), ("beta.k", Json.Str("two"))]))
+
+def cx4ListLenInStore(rawStore: String): Int =
+  Json.parse(rawStore) match {
+    case Result.Ok(doc) => Json.parse(Json.getStr(doc, "suite.notes", "")) match {
+  case Result.Ok(arr) => List.len(Json.arr(arr))
+  case Result.Err(_) => 0 - 1
+}
+    case Result.Err(_) => 0 - 1
+  }
+
+private def cx4ChipCheck(exe: String, sharedFile: String, c: Tool.Candidate): IO[Unit] =
+  for {
+    home <- Tool.crateHome()
+    init <- runOpsDump(exe, home, c.dir, "c40", pumpEvents(2), sharedFile)
+    la0 = Tool.dumpLabels(init)
+    fi = findFieldByLabelPart(init, "Task name")
+    hb = findTapByLabelPart(init, "Home")
+    _ <- if (fi < 0 || hb < 0) IO.fail("chip tool missed Task name field or Home chip") else IO.pure(())
+    _ <- if (labelsContain(la0, "Category: Work")) IO.pure(()) else IO.fail("chip tool missed initial Category: Work label")
+    afterHome <- runOpsDump(exe, home, c.dir, "c41", [tapOp(hb)], sharedFile)
+    _ <- if (labelsContain(Tool.dumpLabels(afterHome), "Category: Home")) IO.pure(()) else IO.fail("Home choiceChip did not update Category: Home label")
+    evs = List.concat(typeOps(fi, "Desk42"), [cx4KeyEnter()])
+    typed <- runOpsDump(exe, home, c.dir, "c42", List.concat(evs, pumpEvents(8)), sharedFile)
+    _ <- if (labelsContain(Tool.dumpLabels(typed), "Last item: Desk42")) IO.pure(()) else IO.fail("Enter on onSubmit field did not render Last item: Desk42")
+    fresh <- runOpsDump(exe, home, c.dir, "c43", pumpEvents(3), sharedFile)
+    _ <- if (labelsContain(Tool.dumpLabels(fresh), "Last item: Desk42")) IO.pure(()) else IO.fail("fresh process lost Last item: Desk42 from Store")
+  } yield ()
+
+private def cx4ChipCase(session: Tool.Session, exe: String, home: String): IO[String] =
+  for {
+    start <- Clock.monotonic()
+    sharedFile = Str.concat(home, "/build/os/generation/cx4-chip-shared.json")
+    _ <- Fs.write(sharedFile, "{}")
+    req = "A category task tool with a text field whose hint is exactly Task name and two choice chips labeled exactly Work and Home using View.choiceChip on one Signal[Int] (Work value 0, Home value 1). Show a live label formatted exactly Category: Work or Category: Home via a pure helper. Wrap the text field with View.onSubmit so pressing Enter in the field runs the same helper as an Add button: it sets a Last item label to Last item: <typed text> (or Last item: none when blank), saves the typed text into private Store key lastItem, and clears the field. Startup loads lastItem from Store and shows Last item: <saved> when non-empty, else Last item: none. Compute labels with pure helpers."
+    res <- IO.attempt(Tool.generateKimi(session, req, Tool.starter(), false))
+    stop <- Clock.monotonic()
+    out <- caseResult("cx4-chip-submit", Str.fromInt(stop - start), res, c => cx4ChipCheck(exe, sharedFile, c), sharedFile)
+  } yield out
+
+private def cx4AppendCheck(exe: String, sharedFile: String, c: Tool.Candidate): IO[Unit] =
+  for {
+    home <- Tool.crateHome()
+    init <- runOpsDump(exe, home, c.dir, "c4a0", pumpEvents(3), sharedFile)
+    la0 = Tool.dumpLabels(init)
+    fi = findFieldByLabelPart(init, "Note")
+    ab = findTapByLabelPart(init, "Add note")
+    _ <- if (fi < 0 || ab < 0) IO.fail("append tool missed Note field or Add note button") else IO.pure(())
+    _ <- if (labelsContain(la0, "Seed") && labelsContain(la0, "Count: 1")) IO.pure(()) else IO.fail("append tool startup missed seeded Seed item or Count: 1")
+    evs = List.concat(typeOps(fi, "Added9"), [tapOp(ab)])
+    after <- runOpsDump(exe, home, c.dir, "c4a1", List.concat(evs, pumpEvents(40)), sharedFile)
+    la1 = Tool.dumpLabels(after)
+    _ <- if (labelsContain(la1, "Added9") && labelsContain(la1, "Count: 2")) IO.pure(()) else IO.fail("append tool Add note missed Added9 or Count: 2 after append")
+    len1 <- Fs.read(sharedFile).map(raw => cx4ListLenInStore(raw))
+    _ <- if (len1 == 2) IO.pure(()) else IO.fail("shared suite.notes array length after append is not 2")
+    fresh <- runOpsDump(exe, home, c.dir, "c4a2", pumpEvents(3), sharedFile)
+    la2 = Tool.dumpLabels(fresh)
+    _ <- if (labelsContain(la2, "Added9") && labelsContain(la2, "Count: 2")) IO.pure(()) else IO.fail("fresh process missed Added9 or Count: 2")
+    len2 <- Fs.read(sharedFile).map(raw => cx4ListLenInStore(raw))
+    _ <- if (len2 == 2) IO.pure(()) else IO.fail("fresh process appended duplicate item to suite.notes")
+  } yield ()
+
+private def cx4AppendCase(session: Tool.Session, exe: String, home: String): IO[String] =
+  for {
+    start <- Clock.monotonic()
+    sharedFile = Str.concat(home, "/build/os/generation/cx4-append-shared.json")
+    _ <- Fs.write(sharedFile, cx4SharedSeed())
+    req = "A shared note append tool writing to shared workspace Store key suite.notes. Existing value at that key is a JSON array of records with title String and votes Int 0, so decode it from Store.getShared JSON string and encode records with Json.Int for votes. Use Store.appendShared with one item JSON string via Json.stringify of one record helper when appending so concurrent additions are never lost; do NOT append to a stale startup list Signal and overwrite whole list. Text field hint exactly Note and button labeled exactly Add note. Show each saved title in rows and a live count label formatted exactly Count: N (for example Count: 1). Load and compute initial list and Count label at startup from Store.getShared and handle missing store gracefully."
+    res <- IO.attempt(Tool.generateKimi(session, req, Tool.starter(), false))
+    stop <- Clock.monotonic()
+    out <- caseResult("cx4-shared-append", Str.fromInt(stop - start), res, c => cx4AppendCheck(exe, sharedFile, c), sharedFile)
+  } yield out
+
+private def cx4BrowserCheck(exe: String, sharedFile: String, c: Tool.Candidate): IO[Unit] =
+  for {
+    home <- Tool.crateHome()
+    init <- runOpsDump(exe, home, c.dir, "c4b0", pumpEvents(3), sharedFile)
+    la0 = Tool.dumpLabels(init)
+    rb = findTapByLabelPart(init, "Refresh")
+    _ <- if (rb < 0) IO.fail("browser tool missed Refresh button") else IO.pure(())
+    _ <- if (labelsContain(la0, "alpha.k") && labelsContain(la0, "Keys: 2")) IO.pure(()) else IO.fail("browser startup missed alpha.k or Keys: 2 label")
+    _ <- Fs.write(sharedFile, cx4BrowserSeedExtra())
+    after2 <- runOpsDump(exe, home, c.dir, "c4b1", List.concat([tapOp(rb)], pumpEvents(20)), sharedFile)
+    la2 = Tool.dumpLabels(after2)
+    _ <- if (labelsContain(la2, "gamma.k") && labelsContain(la2, "Keys: 3")) IO.pure(()) else IO.fail(Str.concat("browser Refresh did not show new gamma.k and Keys: 3; labels=", List.join(List.take(la2, 20), "|")))
+  } yield ()
+
+private def cx4BrowserCase(session: Tool.Session, exe: String, home: String): IO[String] =
+  for {
+    start <- Clock.monotonic()
+    sharedFile = Str.concat(home, "/build/os/generation/cx4-browser-shared.json")
+    _ <- Fs.write(sharedFile, cx4BrowserSeedInit())
+    req = "A dynamic shared workspace Store key browser. Load ALL shared entries at startup using Store.listShared() (pairs of key and value strings) without hardcoding any key names, sort or keep sorted pairs by key, and show each pair as one text line formatted key = value (for example alpha.k = one). Show a count label formatted exactly Keys: N (for example Keys: 2). Include a button labeled exactly Refresh keys that reloads all pairs from Store.listShared() and updates both the lines and the Keys: N label. Handle empty store with Keys: 0."
+    res <- IO.attempt(Tool.generateKimi(session, req, Tool.starter(), false))
+    stop <- Clock.monotonic()
+    out <- caseResult("cx4-shared-browser", Str.fromInt(stop - start), res, c => cx4BrowserCheck(exe, sharedFile, c), sharedFile)
+  } yield out
+
+def liveComplexSuite4(): IO[Unit] =
+  for {
+    slot <- Generate.chatSlot()
+    session <- Tool.make(slot, Signal.make(1), Kimi.secret(), Signal.make(""))
+    exe <- Tool.cli()
+    home <- Tool.crateHome()
+    _ <- Fs.mkdirs("build/os/generation")
+    a <- cx4ChipCase(session, exe, home).flatMap(l => IO.println(l).map(_ => l))
+    b <- cx4AppendCase(session, exe, home).flatMap(l => IO.println(l).map(_ => l))
+    c <- cx4BrowserCase(session, exe, home).flatMap(l => IO.println(l).map(_ => l))
+    lines = [a, b, c]
+    summary = Str.concat("complex4 passes=", Str.concat(Str.fromInt(passCount(lines)), "/3"))
+    _ <- IO.println(summary)
+    _ <- Fs.write("build/os/generation/complex4-summary.txt", List.join(List.append(lines, summary), """
+"""))
+    _ <- if (passCount(lines) == 3) IO.println("complex4 proof ok") else IO.fail(summary)
+  } yield ()
+
