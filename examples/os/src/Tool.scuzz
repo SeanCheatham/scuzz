@@ -1331,6 +1331,8 @@ def persistRevision(session: Session): IO[Unit] =
     tool = Saved(Signal.get(session.selectedId), dest, summary, source, Signal.get(session.candidateGen))
     next = replaceSaved(Signal.get(session.saved), tool)
     _ <- writeCatalog(next)
+    _ <- savePreviewCache(source, cand)
+    _ <- restorePreviewCache(source, dest)
     _ <- if (cand == dest) IO.pure(()) else Fs.delete(cand).handleErrorWith(_ => IO.pure(()))
   } yield ()
 
@@ -1416,6 +1418,22 @@ private def writeToolStoreText(dest: String, text: String): IO[Unit] =
     _ <- Fs.write(Fs.join(Fs.join(dest, ".scuzz"), "store.json"), text)
   } yield ()
 
+def previewCachePath(source: String): String =
+  Fs.join(".scuzz/os/previews", Str.concat(Hash.sha256(source), ".png"))
+
+private def savePreviewCache(source: String, dir: String): IO[Unit] =
+  for {
+    bytes <- Fs.readBytes(Fs.join(Fs.join(dir, "build"), "snapshot.png")).handleErrorWith(_ => IO.pure(Bytes.fromStr("")))
+    _ <- if (Bytes.len(bytes) == 0) IO.pure(()) else Fs.mkdirs(".scuzz/os/previews").flatMap(_ => Fs.writeBytes(previewCachePath(source), bytes)).handleErrorWith(_ => IO.pure(()))
+  } yield ()
+
+private def restorePreviewCache(source: String, dir: String): IO[Unit] =
+  for {
+    bytes <- Fs.readBytes(previewCachePath(source)).handleErrorWith(_ => IO.pure(Bytes.fromStr("")))
+    target = Fs.join(Fs.join(dir, "build"), "snapshot.png")
+    _ <- if (Bytes.len(bytes) > 0) Fs.mkdirs(Fs.join(dir, "build")).flatMap(_ => Fs.writeBytes(target, bytes)).handleErrorWith(_ => IO.pure(())) else Fs.delete(target).handleErrorWith(_ => IO.pure(()))
+  } yield ()
+
 def writeRevisionUndo(session: Session): IO[Unit] =
   for {
     prevList = findSaved(Signal.get(session.saved), Signal.get(session.selectedId))
@@ -1426,6 +1444,7 @@ def writeRevisionUndo(session: Session): IO[Unit] =
     stack = pushUndoStack(Signal.get(session.undoStack), UndoSnap(prevTool.id, prevTool.summary, prevTool.source, prevTool.gen, oldStore, if (hit != 0) 1 else 0))
     _ <- Fs.mkdirs(".scuzz/os")
     _ <- Fs.write(undoFilePath(), undoStackToJson(stack))
+    _ <- savePreviewCache(prevTool.source, prevTool.dir)
     _ = Signal.set(session.undoStack, stack)
   } yield ()
 
@@ -1437,6 +1456,7 @@ private def applyUndoFiles(snap: UndoSnap, saved: List[Saved], remaining: List[U
     dest = toolDir(snap.id)
     _ <- Fs.write(Fs.join(Fs.join(dest, "src"), "Main.scuzz"), snap.source)
     _ <- if (snap.hadStore != 0) writeToolStoreText(dest, snap.store) else dropStore(dest)
+    _ <- restorePreviewCache(snap.source, dest)
     _ <- writeCatalog(undoSavedList(saved, snap))
     _ <- writeUndoRemaining(remaining)
   } yield ()

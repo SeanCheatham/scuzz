@@ -748,10 +748,13 @@ def dispatchExec(path: String, outDir: String, ops: List[String]): IO[Unit] =
 def dispatchExecMan(path: String, out: String, ops: List[String], m: Man): IO[Unit] =
   Drive.manNeed(m).flatMap(_ => if (!m.hasUi) IO.println(Str.concat("scuzz exec: ", Str.concat(path, " has no [ui] table"))).flatMap(_ => IO.fail("exec")) else dispatchExecWrite(out, ops))
 
+def execInjectDoc(body: String, nonce: String): String =
+  Str.concat("{\"v\":1,\"kind\":\"inject\",\"nonce\":", Str.concat(Check.jsonStr(nonce), Str.concat(",\"events\":[", Str.concat(body, """]}
+"""))))
+
 def dispatchExecWrite(out: String, ops: List[String]): IO[Unit] =
   execOps(ops) match {
-    case (ok, body) => if (!ok) IO.println(body).flatMap(_ => IO.fail("exec")) else Fs.mkdirs(out).flatMap(_ => Fs.write(Drive.joinSlash(out, "inject.json"), Str.concat("{\"v\":1,\"kind\":\"inject\",\"events\":[", Str.concat(body, """]}
-"""))).flatMap(_ => IO.println(Str.concat("scuzz exec: wrote ", Drive.joinSlash(out, "inject.json")))))
+    case (ok, body) => if (!ok) IO.println(body).flatMap(_ => IO.fail("exec")) else Uuid.v4().flatMap(nonce => Fs.mkdirs(out).flatMap(_ => Fs.write(Drive.joinSlash(out, "inject.json"), execInjectDoc(body, nonce))).flatMap(_ => IO.println(Str.concat("scuzz exec: wrote ", Drive.joinSlash(out, "inject.json")))))
   }
 
 def dispatchWatch(path: String, outDir: String): IO[Unit] =

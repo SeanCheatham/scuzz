@@ -74,7 +74,7 @@ class OsClient:
 
     def send(self, events):
         prev = self.dbg.stat().st_mtime_ns if self.dbg.exists() else 0
-        doc = json.dumps({"v": 1, "kind": "inject", "events": events})
+        doc = json.dumps({"v": 1, "kind": "inject", "nonce": str(time.time_ns()), "events": events})
         write_atomic(self.inj, doc)
         deadline = time.time() + 20
         while time.time() < deadline:
@@ -84,7 +84,7 @@ class OsClient:
         raise RuntimeError(f"no fresh debug dump after inject {events}: {self.dbg}")
 
     def quit(self):
-        write_atomic(self.inj, json.dumps({"v": 1, "kind": "inject", "events": [{"op": "quit"}]}))
+        write_atomic(self.inj, json.dumps({"v": 1, "kind": "inject", "nonce": str(time.time_ns()), "events": [{"op": "quit"}]}))
 
     def tap(self, label):
         taps = (self.data() or {}).get("taps", [])

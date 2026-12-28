@@ -1145,6 +1145,14 @@ with open("examples/counter/build/debug.json") as f:
 assert any(s.get("name") == "count" and s.get("value") == 1 for s in d["signals"])
 assert d.get("last_hit", {}).get("desc") == "button:+1"
 PY
+  "$SCUZZ" exec examples/counter tap id:button:+1
+  for i in $(seq 1 50); do grep -q '"name":"count","value":2' examples/counter/build/debug.json 2>/dev/null && break; sleep 0.2; done
+  python3 - <<'PY'
+import json
+with open("examples/counter/build/debug.json") as f:
+    d = json.load(f)
+assert any(s.get("name") == "count" and s.get("value") == 2 for s in d["signals"]), "second identical scuzz exec tap must run"
+PY
   "$SCUZZ" exec examples/counter reduceMotion true lifecycle pause
   python3 - <<'PY_MOTION'
 import json, time

@@ -625,3 +625,6 @@ oracle jsonFieldPreservingBlockChecked(): Bool =
 oracle privateToolDigestSkipsSecrets(): Bool =
   Tool.privateStoreKeyOk("note") && !Tool.privateStoreKeyOk("api_token") && !Tool.privateStoreKeyOk("UserPassword") && !Tool.privateStoreKeyOk("secret.code") && Str.contains(Tool.savedPrivateLine("Notes", "{\"a\":\"1\",\"token\":\"hide-me\",\"b\":\"two\"}"), "a = 1") && Str.contains(Tool.savedPrivateLine("Notes", "{\"a\":\"1\",\"token\":\"hide-me\",\"b\":\"two\"}"), "b = two") && !Str.contains(Tool.savedPrivateLine("Notes", "{\"a\":\"1\",\"token\":\"hide-me\"}"), "hide-me") && Tool.savedPrivateLine("Empty", "{}") == "" && Tool.joinPrivateDigestLines([]: List[String]) == "" && Str.contains(Tool.joinPrivateDigestLines(["A: x = 1", "B: y = 2"]), "B: y = 2") && Str.contains(Kimi.chatSystemPrompt("x"), "private tool Store")
 
+oracle previewCachePathsStableBySource(): Bool =
+  Str.endsWith(Tool.previewCachePath("abc"), ".png") && Tool.previewCachePath("abc") == Tool.previewCachePath("abc") && Tool.previewCachePath("abc") != Tool.previewCachePath("abd")
+
