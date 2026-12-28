@@ -252,7 +252,7 @@ Inkling 2 Mini is the pinned local model.
 Execution of this catalog on macOS ARM64 Metal and on Linux Vulkan remains unverified.
 These finite cases do not prove sustained useful generation.
 GPU detection and CPU fallback need further host proof.
-Peak memory is measured for one case on one 16 GiB host below; other hosts and quant tiers remain unmeasured.
+Peak memory is sampled on two runs on one 16 GiB host below; other hosts and quant tiers remain unmeasured.
 Larger source scopes can exceed the fixed context.
 Controlled replies do not prove usefulness.
 
@@ -262,7 +262,7 @@ Use real weights and the OS chat and tool path.
 Report unavailable hosts separately.
 Do not expand the catalog or claim quality from model size.
 
-**Measurement.** On macOS ARM64 with 16 GiB RAM (`17179869184` bytes), offline `scuzz models list` selects `UD-Q2_K_XL` (`9138716608` weight bytes, budget `12884901888` bytes = 12 GiB). One real Local `local-shared` generation under a 0.2 s RSS sampler on `llama-server` processes (`ps` resident set size in MiB, which includes Metal and KV buffers allocated to the process) reached peak RSS `9538.1 MB` (`9538.1/1024 = 9.31 GiB`), leaving about 2.7 GiB below the 12 GiB budget, and printed `local-shared pass` and `local-shared proof ok` in 171.1 s wall time. This is one sample of one process on one host and one quant, not peak memory across hosts or catalogs.
+**Measurement.** On macOS ARM64 with 16 GiB RAM (`17179869184` bytes), offline `scuzz models list` selects `UD-Q2_K_XL` (`9138716608` weight bytes, budget `12884901888` bytes = 12 GiB). A 0.2 s RSS sampler on `llama-server` (`ps` resident set size in MiB, including Metal and KV buffers allocated to the process) measured a 3-case Local suite peak RSS of `9689.0 MiB` (`9.462 GiB`), about `2.54 GiB` below the 12 GiB budget. That suite passed 3 of 3 (`counter` 86.8 s, `reading-list` 100.5 s, `slider-volume` 86.3 s) in 276.4 s. A single `local-shared` run on the same host peaked at `9538.1 MiB` (`9.314 GiB`) and passed in 171.1 s. These are two runs on one host and one quant, not a peak guarantee across all hosts, prompts, or catalogs.
 The pinned revision, quant files, and artifact digests live in `examples/generation`.
 The process budgets are 12 GiB, 18 GiB, 24 GiB, and 32 GiB.
 Linux enforces the selected budget as a virtual memory limit.
