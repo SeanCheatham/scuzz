@@ -303,3 +303,160 @@ def liveCrossToolProof(): IO[Unit] =
     _ <- if (Str.contains(out, " pass ms=")) IO.println(s"cross-tool proof ok: ${out}") else IO.fail(out)
   } yield ()
 
+private def a11yAllRoles(nodes: List[Json]): List[String] =
+  if (List.isEmpty(nodes)) []: List[String] else List.concat(nodeAllRoles(List.at(nodes, 0)), a11yAllRoles(List.tail(nodes)))
+
+private def nodeAllRoles(n: Json): List[String] =
+  Json.getStr(n, "role", "") :: a11yAllRoles(arrItems(n, "children"))
+
+private def editorFocusIndex(dumpRaw: String): Int =
+  Json.parse(dumpRaw) match {
+    case Result.Err(_) => 0 - 1
+    case Result.Ok(j) => List.indexWhere(a11yAllRoles(arrItems(j, "a11y")), r => r == "editor")
+  }
+
+private def editorTypeEvents(editorA11yIdx: Int, text: String, btnTapIdx: Int): List[Json] =
+  [Json.Obj([("op", Json.Str("accessibility")), ("i", Json.Int(editorA11yIdx)), ("action", Json.Str("focus"))]), Json.Obj([("op", Json.Str("type")), ("value", Json.Str(text))]), Json.Obj([("op", Json.Str("pump")), ("k", Json.Int(2))]), tapOp(btnTapIdx), Json.Obj([("op", Json.Str("pump")), ("k", Json.Int(4))])]
+
+private def freqCheck(exe: String, sharedFile: String, c: Tool.Candidate): IO[Unit] =
+  for {
+    home <- Tool.crateHome()
+    init <- runOpsDump(exe, home, c.dir, "f0", pumpEvents(2), sharedFile)
+    ei = editorFocusIndex(init)
+    bi = findTapByLabelPart(init, "Analyze")
+    _ <- if (ei < 0 || bi < 0) IO.fail("word frequency candidate missed editor or Analyze button") else IO.pure(())
+    after <- runOpsDump(exe, home, c.dir, "f1", editorTypeEvents(ei, "cat dog cat bird cat", bi), sharedFile)
+    labels = Tool.dumpLabels(after)
+    catIdx = List.indexWhere(labels, l => l == "cat: 3")
+    dogIdx = List.indexWhere(labels, l => l == "dog: 1")
+    _ <- if (catIdx >= 0 && dogIdx >= 0 && catIdx < dogIdx) IO.pure(()) else IO.fail(Str.concat("word frequency did not show sorted cat: 3 then dog: 1; labels=", List.join(List.take(labels, 20), "|")))
+    fresh <- runOpsDump(exe, home, c.dir, "f2", pumpEvents(2), sharedFile)
+    _ <- if (labelsContain(Tool.dumpLabels(fresh), "cat: 3")) IO.pure(()) else IO.fail("word frequency lost cat: 3 after fresh restart")
+  } yield ()
+
+private def freqCase(session: Tool.Session, exe: String, home: String): IO[String] =
+  for {
+    start <- Clock.monotonic()
+    sharedFile = Str.concat(home, "/build/os/generation/c2-freq-shared.json")
+    req = "A word frequency analyzer with a multiline View.editor for text input, an Analyze button labeled exactly Analyze, and a list of result labels for the top 8 words formatted as word: count (for example cat: 3) sorted from most frequent to least frequent. Split text into lowercase words on single spaces after replacing newlines with spaces, ignoring empty words, using a Map[String, Int] count map. Save the source text to Store on Analyze and initialize both the editor text Signal and the result lines Signal from Store on startup using ONE pure helper topLines(text) returning List[String]. Use View.each for the result rows."
+    res <- IO.attempt(Tool.generateKimi(session, req, Tool.starter(), false))
+    stop <- Clock.monotonic()
+    out <- caseResult("map-word-freq", Str.fromInt(stop - start), res, c => freqCheck(exe, sharedFile, c), sharedFile)
+  } yield out
+
+private def csvCheck(exe: String, sharedFile: String, c: Tool.Candidate): IO[Unit] =
+  for {
+    _ <- Fs.write(Fs.join(c.dir, "budget.csv"), """rent,1200
+food,50.5
+books,19.25
+""")
+    home <- Tool.crateHome()
+    init <- runOpsDump(exe, home, c.dir, "c0", pumpEvents(2), sharedFile)
+    ii = findTapByLabelPart(init, "Import CSV")
+    ei = findTapByLabelPart(init, "Export summary")
+    _ <- if (ii < 0 || ei < 0) IO.fail("CSV candidate missed Import CSV or Export summary button") else IO.pure(())
+    afterImport <- runOpsDump(exe, home, c.dir, "c1", List.concat([tapOp(ii)], pumpEvents(5)), sharedFile)
+    _ <- if (labelsContain(Tool.dumpLabels(afterImport), "1269.75")) IO.pure(()) else IO.fail(Str.concat("CSV Import did not show total 1269.75; labels=", List.join(List.take(Tool.dumpLabels(afterImport), 15), "|")))
+    afterExport <- runOpsDump(exe, home, c.dir, "c2", List.concat([tapOp(ei)], pumpEvents(5)), sharedFile)
+    expHit <- Fs.exists(Fs.join(c.dir, "summary.csv"))
+    expText <- Fs.read(Fs.join(c.dir, "summary.csv")).handleErrorWith(_ => IO.pure(""))
+    _ <- if (expHit != 0 && Str.len(Str.trim(expText)) > 0) IO.pure(()) else IO.fail("CSV Export summary did not write non-empty summary.csv")
+    fresh <- runOpsDump(exe, home, c.dir, "c3", pumpEvents(2), sharedFile)
+    _ <- if (labelsContain(Tool.dumpLabels(fresh), "1269.75")) IO.pure(()) else IO.fail("CSV total 1269.75 did not survive fresh restart")
+  } yield ()
+
+private def csvCase(session: Tool.Session, exe: String, home: String): IO[String] =
+  for {
+    start <- Clock.monotonic()
+    sharedFile = Str.concat(home, "/build/os/generation/c2-csv-shared.json")
+    req = "A CSV budget file tool that reads item,amount lines (like rent,1200) from a file named budget.csv in the tool working directory when the user taps an Import CSV button labeled exactly Import CSV. Parse each amount with Float.parse and sum them with Float arithmetic, showing a label with the total formatted to 2 decimals like Total: 1269.75 (include the exact number with 2 decimals). Handle a missing or malformed file without crashing by showing a hint label. Save the imported raw CSV text to Store so the total label is computed from that saved CSV at startup by one pure helper and survives restart. Add an Export summary button labeled exactly Export summary that writes a non-empty summary.csv file in the working directory via Fs.write and shows a short confirmation label."
+    res <- IO.attempt(Tool.generateKimi(session, req, Tool.starter(), false))
+    stop <- Clock.monotonic()
+    out <- caseResult("csv-budget", Str.fromInt(stop - start), res, c => csvCheck(exe, sharedFile, c), sharedFile)
+  } yield out
+
+private def inventoryCheck(exe: String, sharedFile: String, c: Tool.Candidate): IO[Unit] =
+  for {
+    home <- Tool.crateHome()
+    init <- runOpsDump(exe, home, c.dir, "i0", pumpEvents(2), sharedFile)
+    nameF = findFieldByLabelPart(init, "Name")
+    priceF = findFieldByLabelPart(init, "Price")
+    searchF = findFieldByLabelPart(init, "Search")
+    addB = findTapByLabelPart(init, "Add item")
+    filtB = findTapByLabelPart(init, "Filter")
+    _ <- if (nameF < 0 || priceF < 0 || searchF < 0 || addB < 0 || filtB < 0) IO.fail("inventory missed Name/Price/Search fields or Add item/Filter buttons") else IO.pure(())
+    add1 = List.concat(List.concat(typeOps(nameF, "Apple"), typeOps(priceF, "2.5")), [tapOp(addB), Json.Obj([("op", Json.Str("pump")), ("k", Json.Int(3))])])
+    add2 = List.concat(List.concat(typeOps(nameF, "Banana"), typeOps(priceF, "4.0")), [tapOp(addB), Json.Obj([("op", Json.Str("pump")), ("k", Json.Int(3))])])
+    step1 <- runOpsDump(exe, home, c.dir, "i1", List.concat(add1, add2), sharedFile)
+    _ <- if (labelsContain(Tool.dumpLabels(step1), "Apple") && labelsContain(Tool.dumpLabels(step1), "Banana")) IO.pure(()) else IO.fail("inventory adding two items did not show Apple and Banana")
+    filtScript = List.concat(List.concat(typeOps(searchF, "Ban"), [tapOp(filtB)]), pumpEvents(4))
+    filtered <- runOpsDump(exe, home, c.dir, "i2", filtScript, sharedFile)
+    flabels = Tool.dumpLabels(filtered)
+    _ <- if (labelsContain(flabels, "Banana") && !labelsContain(flabels, "Apple")) IO.pure(()) else IO.fail(Str.concat("inventory Filter by Ban did not keep only Banana; labels=", List.join(List.take(flabels, 20), "|")))
+    fresh <- runOpsDump(exe, home, c.dir, "i3", pumpEvents(2), sharedFile)
+    freshLabels = Tool.dumpLabels(fresh)
+    _ <- if (labelsContain(freshLabels, "Apple") && labelsContain(freshLabels, "Banana")) IO.pure(()) else IO.fail("inventory fresh restart did not reload all saved items")
+  } yield ()
+
+private def inventoryCase(session: Tool.Session, exe: String, home: String): IO[String] =
+  for {
+    start <- Clock.monotonic()
+    sharedFile = Str.concat(home, "/build/os/generation/c2-inv-shared.json")
+    req = "An inventory list tool with three separate text fields: one with hint exactly Name, one with hint exactly Price, and a search field with hint exactly Search. Add an Add item button labeled exactly Add item that adds a record with name and numeric price to a List of items, saves all items in Store as JSON or text so they reload on startup, and clears the Name and Price fields after Add. Show the current displayed items with View.each and show the count of displayed items. Add a Filter button labeled exactly Filter that filters the displayed list by case-insensitive substring match against the Search field (empty search shows all items). Keep Add item and Filter handlers simple and non-crashing on invalid price."
+    res <- IO.attempt(Tool.generateKimi(session, req, Tool.starter(), false))
+    stop <- Clock.monotonic()
+    out <- caseResult("filter-inventory", Str.fromInt(stop - start), res, c => inventoryCheck(exe, sharedFile, c), sharedFile)
+  } yield out
+
+private def postCheck(exe: String, sharedFile: String, c: Tool.Candidate): IO[Unit] =
+  for {
+    home <- Tool.crateHome()
+    init <- runOpsDump(exe, home, c.dir, "p0", pumpEvents(2), sharedFile)
+    fi = findFieldByLabelPart(init, "Post")
+    bi = findTapByLabelPart(init, "Load post")
+    _ <- if (fi < 0 || bi < 0) IO.fail("post reader missed Post ID field or Load post button") else IO.pure(())
+    after <- runOpsDump(exe, home, c.dir, "p1", List.concat(List.concat(typeOps(fi, "4"), [tapOp(bi)]), pumpEvents(80)), sharedFile)
+    _ <- if (labelsContain(Tool.dumpLabels(after), "eum et est occaecati")) IO.pure(()) else IO.fail(Str.concat("post reader did not show post 4 title eum et est occaecati; labels=", List.join(List.take(Tool.dumpLabels(after), 15), "|")))
+    fresh <- runOpsDump(exe, home, c.dir, "p2", pumpEvents(2), sharedFile)
+    _ <- if (labelsContain(Tool.dumpLabels(fresh), "eum et est occaecati")) IO.pure(()) else IO.fail("post reader fresh start did not restore cached title without auto-fetch")
+  } yield ()
+
+private def postCase(session: Tool.Session, exe: String, home: String): IO[String] =
+  for {
+    start <- Clock.monotonic()
+    sharedFile = Str.concat(home, "/build/os/generation/c2-post-shared.json")
+    req = "A JSONPlaceholder post reader with a Post ID text field (hint Post ID) and a Load post button labeled exactly Load post. When tapped, validate the field text as a positive integer with Str.parseInt(Str.trim(...)), build URL https://jsonplaceholder.typicode.com/posts/ plus that number, and fetch it with Net.httpGet wrapped in IO.attempt and IO.timeout(20000, ...). Parse the JSON object and read its title string field with Json.parse and Json.getStr (or Json.path). Show the title in a label starting with Post title: followed by the title text. Never fetch on startup. Save the last fetched title string to Store on success and initialize the label from Store.get on startup via one pure helper so it shows again after restart. For non-integer input show Enter a post number, and on HTTP or network failure show a short error label without crashing."
+    res <- IO.attempt(Tool.generateKimi(session, req, Tool.starter(), false))
+    stop <- Clock.monotonic()
+    out <- caseResult("jsonplaceholder-post", Str.fromInt(stop - start), res, c => postCheck(exe, sharedFile, c), sharedFile)
+  } yield out
+
+def liveComplexSuite2(): IO[Unit] =
+  for {
+    slot <- Generate.chatSlot()
+    session <- Tool.make(slot, Signal.make(1), Kimi.secret(), Signal.make(""))
+    exe <- Tool.cli()
+    home <- Tool.crateHome()
+    _ <- Fs.mkdirs("build/os/generation")
+    a <- freqCase(session, exe, home).flatMap(l => IO.println(l).map(_ => l))
+    b <- csvCase(session, exe, home).flatMap(l => IO.println(l).map(_ => l))
+    c <- inventoryCase(session, exe, home).flatMap(l => IO.println(l).map(_ => l))
+    d <- postCase(session, exe, home).flatMap(l => IO.println(l).map(_ => l))
+    lines = [a, b, c, d]
+    summary = s"complex2 passes=${Str.fromInt(passCount(lines))}/4"
+    _ <- IO.println(summary)
+    _ <- Fs.write("build/os/generation/complex2-summary.txt", List.join(List.append(lines, summary), """
+"""))
+  } yield ()
+
+def liveInventoryProof(): IO[Unit] =
+  for {
+    slot <- Generate.chatSlot()
+    session <- Tool.make(slot, Signal.make(1), Kimi.secret(), Signal.make(""))
+    exe <- Tool.cli()
+    home <- Tool.crateHome()
+    line <- inventoryCase(session, exe, home)
+    _ <- IO.println(line)
+    _ <- if (Str.contains(line, " pass ms=")) IO.pure(()) else IO.fail(line)
+  } yield ()
+

@@ -226,6 +226,8 @@ Both Local and Kimi tool prompts select domain reference blocks (`Kimi.domainBlo
 Kimi chat proposals describe one or two sentences without code. Kimi proposals can use local controls with Store persistence, tabs, JSON record persistence, shared workspace Store keys, and public HTTP JSON GET reads on a button press, without automatic daily resets, background timers, notifications, or background network loops. Local chat proposals stay limited to simple local controls with Store persistence.
 Kimi `complexBlocksFor` selects verified prompt reference blocks by keywords: multi-tab `View.tabs` and `View.section` with per-tab view helpers (`tabsBlock`), JSON record encoding plus `Store.getShared`/`setShared` (`sharedJsonBlock`), and button-triggered `Net.httpGet` with `IO.attempt` and `IO.timeout` plus JSON `Json.path` and Store label caching (`httpBlock`). Kimi new tool prompts target under 110 non-blank lines and revise prompts target under 120 lines. Chat requests include a digest of saved workspace tool summaries in the Kimi system prompt. `SCUZZ_OS_KIMI_PROOF=complex` runs four complex Kimi apps with label-resolved Headless behavior and restart checks and saves previews under `build/os/generation/complex-<slug>.png`.
 `SCUZZ_OS_KIMI_PROOF=schema-reuse` and `SCUZZ_OS_KIMI_PROOF=cross-tool` require `SCUZZ_OS_SHARED_STORE` pointing to an isolated seed file and prove prompt-driven schema discovery and cross-process shared Store reads without key or field names in the reader request.
+`SCUZZ_OS_KIMI_PROOF=complex2` runs Map word frequency with `View.editor`, CSV `Fs` import/export, multi-field filter inventory, and a JSONPlaceholder post reader by user ID, each with Headless behavior and restart checks.
+Kimi tool generation archives failed gate, payload, and final attempts to numbered `build/os/generation/kimi-gate-<n>-*`, `kimi-payload-<n>-*`, and `kimi-final-0-*` files.
 Kimi repairs source with full-file rewrites.
 Kimi tool generation and repair use at most three model calls per tool request. An initial payload failure retries with a cause-specific instruction (`initialRetryPrompt`): shorter compact code when the error reports an output limit, and strict schema payload format otherwise. Kimi context-limit errors stop without retry.
 The user can cancel tool generation while it is in progress.
@@ -350,6 +352,7 @@ Do not ship two toolchains.
 Product version lives in `VERSION`.
 
 `examples/syntax` is the lexer and parser.
+Call argument mismatch diagnostics add fix hints when a `Signal[...]` parameter gets a plain value (pass the Signal or wrap in `Signal.make`), when a `Signal[...]` value goes to a non-`Signal` parameter (read with `Signal.get`), or when `Unit` goes to an `IO[...]` parameter (`IO.pure(())`).
 `Parse.parseErrorNotes` upgrades parse hints involving the identifier `let` to `pure binding name = expr (Scuzz has no let keyword)`, and an unbound variable named `let` reports a message pointing to `name = expr` bindings. Both `scuzz check` and `scuzz lsp` share these notes. Tool prompts state pure bindings never use `let`.
 `examples/compiler` is the checker, evaluator, emit, and compile pipeline.
 `examples/fmt`, `examples/tyck`, and `examples/codegen` prove printer, checker, evaluator, and emitter.

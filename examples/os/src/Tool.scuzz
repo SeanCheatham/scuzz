@@ -631,6 +631,7 @@ def kimiInitialResult(session: Session, job: String, base: String, revise: Bool,
   previous match {
     case Result.Ok(edit) => kimiAttempt(session, job, edit, revise, epochN, remaining)
     case Result.Err(error) => if (remaining <= 0 || Str.contains(error, "exceeds the model context")) IO.fail(error) else for {
+  _ <- archiveKimiFailure("payload", 3 - remaining, "", error)
   _ <- progressIfCurrent(session, epochN, "Kimi did not return a tool payload. Retrying within budget.")
   _ <- ensureCurrent(session, epochN)
   next <- IO.attempt(Kimi.editTool(session.apiKey, initialRetryPrompt(job, error), base, revise))
@@ -644,11 +645,19 @@ def kimiAttempt(session: Session, job: String, edit: Repair.Edit, revise: Bool, 
   c <- checkGenerated(session, edit, revise)
 } yield c).flatMap(result => result match {
   case Result.Ok(candidate) => IO.pure(candidate)
-  case Result.Err(error) => if (remaining <= 0) IO.fail(error) else retryKimiSource(session, job, edit, error, revise, epochN, remaining)
+  case Result.Err(error) => if (remaining <= 0) archiveKimiFailure("final", 0, edit.source, error).flatMap(_ => IO.fail(error)) else retryKimiSource(session, job, edit, error, revise, epochN, remaining)
 })
+
+def archiveKimiFailure(kind: String, n: Int, source: String, error: String): IO[Unit] =
+  for {
+    _ <- Fs.mkdirs("build/os/generation").handleErrorWith(_ => IO.pure(()))
+    _ <- Fs.write(Str.concat("build/os/generation/kimi-", Str.concat(kind, Str.concat("-", Str.concat(Str.fromInt(n), "-error.txt")))), error).handleErrorWith(_ => IO.pure(()))
+    _ <- if (source == "") IO.pure(()) else Fs.write(Str.concat("build/os/generation/kimi-", Str.concat(kind, Str.concat("-", Str.concat(Str.fromInt(n), "-source.scuzz")))), source).handleErrorWith(_ => IO.pure(()))
+  } yield ()
 
 def retryKimiSource(session: Session, job: String, prev: Repair.Edit, error: String, revise: Bool, epochN: Int, remaining: Int): IO[Candidate] =
   for {
+    _ <- archiveKimiFailure("gate", 3 - remaining, prev.source, error)
     _ <- progressIfCurrent(session, epochN, "Kimi is repairing a check or Headless failure.")
     _ <- ensureCurrent(session, epochN)
     fixed <- IO.attempt(Kimi.fixTool(session.apiKey, job, prev.summary, prev.source, error))

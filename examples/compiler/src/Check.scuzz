@@ -412,7 +412,10 @@ def offerElemTy(handle: Ty): Ty =
   if (Type.appName(handle) == "Queue" || Type.appName(handle) == "Deferred") Type.elem(handle) else Type.tParam("A")
 
 def argMismatch(callee: String, w: String, got: String, span: (String, Int)): Out =
-  bad(argMismatchMsg(argMismatchWant(callee, w), got), span)
+  bad(argMismatchHint(w, got, argMismatchMsg(argMismatchWant(callee, w), got)), span)
+
+def argMismatchHint(w: String, got: String, base: String): String =
+  if (Str.startsWith(w, "Signal[") && !Str.startsWith(got, "Signal[")) Str.concat(base, " (pass the Signal itself or wrap the plain value in Signal.make(...); do not pass Signal.get(...) here)") else if (Str.startsWith(got, "Signal[") && !Str.startsWith(w, "Signal[") && Str.len(w) > 1) Str.concat(base, " (got a Signal: read its value with Signal.get(...) or pass the Signal to a Signal parameter)") else if (Str.startsWith(w, "IO[") && got == "Unit") Str.concat(base, " (wrap the pure Unit value in IO.pure(()))") else base
 
 def argMismatchWant(callee: String, w: String): String =
   if (callee == "IO.println") "expected String, got " else Str.concat(callee, Str.concat(" arg type mismatch: expected ", Str.concat(w, ", got ")))

@@ -535,3 +535,6 @@ oracle candidatePreviewDecodesValidPng(): Bool =
     png = Bytes.fromStr(Hex.decode("89504e470d0a1a0a0000000d494844520000000200000002080600000072b60d240000001449444154789c63f8cfc0f01f081b1820e0ff7f0032e4057c296d13bb0000000049454e44ae426082"))
   } yield List.len(Tool.previewItems(png)) == 1 && List.len(Tool.previewItems(Bytes.fromStr("not png"))) == 0
 
+oracle kimiMapAndCsvBlocksCheck(): Bool =
+  Str.contains(Kimi.complexBlocksFor("Show word frequency histogram"), "Map.getOrElse") && Str.contains(Kimi.complexBlocksFor("Import a CSV file and export summary"), "Fs.read") && !Str.contains(Kimi.complexBlocksFor("plain button"), "Map.getOrElse") && Tool.sourceOk(Kimi.mapFreqExample()) && Tool.sourceOk(Kimi.csvFsExample())
+
