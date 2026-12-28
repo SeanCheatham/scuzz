@@ -35,3 +35,13 @@ def nonStoreDrivesPreserveFiles(t: Timeline): Verdict =
   case (a, b) => !(Timeline.driveHas(t, b, "composePayloads") || Timeline.driveHas(t, b, "runConcurrency") || Timeline.driveHas(t, b, "netPingRecover") || Timeline.driveHas(t, b, "netMiss")) || Timeline.fileSame(t, a, b, "store/note.txt") && Timeline.fileSame(t, a, b, "store/backup.txt")
 })
 
+def sharedStoreIsolatedFromPrivate(t: Timeline): Verdict =
+  Verdict.stepEvery(t, pair => pair match {
+  case (a, b) => !Timeline.driveHas(t, b, "sharedVsPrivateWrite") || fsFaulted(t, b) || Timeline.fileTextIs(t, b, ".scuzz/os/shared-store.json", "{\"simShared\":\"pub\"}") && Timeline.fileTextIs(t, b, ".scuzz/store.json", "{\"simShared\":\"priv\"}") && Timeline.fileTextIs(t, b, "store/shared-readback.txt", "pub")
+})
+
+def sharedStoreClearKey(t: Timeline): Verdict =
+  Verdict.stepEvery(t, pair => pair match {
+  case (a, b) => !Timeline.driveHas(t, b, "sharedClearKey") || fsFaulted(t, b) || Timeline.fileTextIs(t, b, "store/shared-readback.txt", "cleared:")
+})
+

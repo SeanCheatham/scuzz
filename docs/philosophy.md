@@ -468,7 +468,7 @@ Signatures come from `scuzz docs kits`.
 | --- | --- |
 | Clock | UTC civil dates and ISO-8601 instants. Named time zones remain unsupported |
 | Float | Convert, compare, round, parse, and format Float values |
-| Store | Keep string keys and values in `.scuzz/store.json`. Shared keys use `Store.getShared`, `Store.setShared`, and `Store.deleteShared` in `.scuzz/os/shared-store.json` (`SCUZZ_OS_SHARED_STORE` overrides the live path). Simulation uses the fake filesystem |
+| Store | Keep string keys and values in `.scuzz/store.json`. Shared keys use `Store.getShared`, `Store.setShared`, and `Store.deleteShared` in `.scuzz/os/shared-store.json` (`SCUZZ_OS_SHARED_STORE` overrides the live path). Simulation uses the fake filesystem | `examples/io` scenario drivers and claims prove shared/private file isolation and delete readback in fake FS under both fuzz engines |
 | String patterns | POSIX ERE on UTF-8 bytes. `replaceMatch` does not expand backreferences |
 | Hash | Software SHA-256 and HMAC-SHA-256. Do not add other digests or an OpenSSL dependency |
 | Hex | Encode and decode lowercase hex of UTF-8 bytes |

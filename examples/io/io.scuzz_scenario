@@ -75,3 +75,18 @@ def netPingRecover(world: World): IO[Unit] =
 def netMiss(world: World): IO[Unit] =
   if (Str.len(world.token) == 0) IO.pure(()) else IO.attempt(requestOnce(18082, "GET", "/nope", "").flatMap(resp => saveNetProbe(resp))).map(_ => ())
 
+def sharedVsPrivateWrite(world: World): IO[Unit] =
+  if (Str.len(world.token) == 0) IO.pure(()) else IO.attempt(for {
+  _ <- Store.set("simShared", "priv")
+  _ <- Store.setShared("simShared", "pub")
+  got <- Store.getShared("simShared")
+  _ <- Fs.write("store/shared-readback.txt", got)
+} yield ()).map(_ => ())
+
+def sharedClearKey(world: World): IO[Unit] =
+  if (Str.len(world.token) == 0) IO.pure(()) else IO.attempt(for {
+  _ <- Store.deleteShared("simShared")
+  got <- Store.getShared("simShared")
+  _ <- Fs.write("store/shared-readback.txt", Str.concat("cleared:", got))
+} yield ()).map(_ => ())
+
