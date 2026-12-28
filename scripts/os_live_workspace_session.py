@@ -97,26 +97,12 @@ class OsClient:
         return self.tap(label=label)
 
     def focus_role_and_type(self, roles, text):
-        d = self.data() or {}
-        # Flat DFS index over every node in the a11y tree.
-        flat = []
-
-        def walk_all(ns):
-            for n in ns or []:
-                flat.append(n)
-                walk_all(n.get("children", []))
-
-        walk_all(d.get("a11y", []))
-        for i, n in enumerate(flat):
-            if n.get("role") in roles:
-                found_idx = i
-                break
-        else:
-            raise RuntimeError(f"no field role {roles} in dump: {[(n.get('role'), n.get('label')) for n in flat]}")
+        fields = (self.data() or {}).get("fields", [])
+        if not fields:
+            raise RuntimeError("no fields in debug.json")
         self.send([
-            {"op": "accessibility", "i": found_idx, "action": "focus"},
-            {"op": "type", "value": text},
-            {"op": "pump", "k": 3},
+            {"op": "type", "i": fields[0]["i"], "value": text},
+            {"op": "pump", "k": 2},
         ])
 
     def wait_for(self, pred, timeout=30.0, desc="condition"):

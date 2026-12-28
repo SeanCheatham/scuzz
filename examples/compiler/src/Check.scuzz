@@ -4425,7 +4425,7 @@ def checkDefWrap(name: String, ret: String, body: Expr, o: Out, span: (String, I
 def bodyMismatchMsg(name: String, gotTy: String, ret: String): String =
   for {
     base = Str.concat("def ", Str.concat(name, Str.concat(" body ", Str.concat(gotTy, Str.concat(" does not match declared ", ret)))))
-  } yield if (gotTy == "Unit" && ret == "IO[Unit]") Str.concat(base, " (wrap pure Signal.set or pure value in IO.pure(...))") else base
+  } yield if (gotTy == "Unit" && ret == "IO[Unit]") Str.concat(base, " (wrap pure Signal.set or pure value in IO.pure(...))") else if (Str.startsWith(gotTy, "IO[IO[") && Str.startsWith(ret, "IO[")) Str.concat(base, " (body returns a nested IO; do not wrap an IO value in IO.pure, return the inner IO directly from for ... yield or with flatMap)") else base
 
 def checkDefGot(name: String, ret: String, body: Expr, o: Out, span: (String, Int), ens: List[En], ts: List[String]): Out =
   if (hasErr(o)) o else if (tyEqParams(tyStr(o), ret, ens, ts)) bindOrigin(o, o.origin, o.ty, Type.parse(ret), ens, span) else bad(bodyMismatchMsg(name, tyStr(o), ret), spanPick(Parse.spanOf(body), span))

@@ -255,12 +255,24 @@ private def smokeFieldValueOk(fields: List[Json], label: String): Bool =
 def restoreStoreFile(path: String, hadStore: Bool, prior: String): IO[Unit] =
   if (hadStore) Fs.write(path, prior) else Fs.delete(path).handleErrorWith(_ => IO.pure(()))
 
-def runGate(exe: String, dir: String): IO[Unit] =
-  runGateWith(exe, dir, "")
-
-def runGateWith(exe: String, dir: String, sharedOverride: String): IO[Unit] =
+def gateSharedPath(dir: String): IO[String] =
   for {
-    sharedFile <- if (sharedOverride != "") IO.pure(sharedOverride) else sharedStoreAbs()
+    bdir = Fs.join(dir, "build")
+    _ <- Fs.mkdirs(bdir)
+    abs <- Fs.canonicalize(bdir)
+  } yield Fs.join(abs, "gate-shared-store.json")
+
+def seedGateShared(gateShared: String): IO[Unit] =
+  for {
+    realFile <- sharedStoreAbs()
+    raw <- loadSharedText(realFile)
+    _ <- if (raw == "") Fs.delete(gateShared).handleErrorWith(_ => IO.pure(())) else Fs.write(gateShared, raw)
+  } yield ()
+
+def runGate(exe: String, dir: String): IO[Unit] =
+  for {
+    sharedFile <- gateSharedPath(dir)
+    _ <- seedGateShared(sharedFile)
     checked <- IO.timeout(120000, Sys.exec(Str.concat(quote(exe), Str.concat(" check ", quote(dir)))))
     _ <- if (checked._1 == 0) IO.pure(()) else IO.fail(commandError("generated tool failed scuzz check", checked))
     home <- crateHome()
@@ -271,13 +283,9 @@ def runGateWith(exe: String, dir: String, sharedOverride: String): IO[Unit] =
     storeHit <- Fs.exists(storePath)
     hadStore = storeHit != 0
     prior <- if (hadStore) Fs.read(storePath).handleErrorWith(_ => IO.pure("")) else IO.pure("")
-    sHit <- Fs.exists(sharedFile)
-    sHad = sHit != 0
-    sPrior <- if (sHad) Fs.read(sharedFile).handleErrorWith(_ => IO.pure("")) else IO.pure("")
     smokeArg = Str.concat(" run --target headless --exec ", Str.concat(quote(smokeScript(initRaw)), " --dump build/gate-after.json ."))
     smoked <- IO.timeout(120000, Sys.exec(toolCmd(home, dir, exe, smokeArg, sharedFile)))
     _ <- restoreStoreFile(storePath, hadStore, prior)
-    _ <- restoreStoreFile(sharedFile, sHad, sPrior).handleErrorWith(_ => IO.pure(()))
     _ <- if (smoked._1 == 0) IO.pure(()) else IO.fail(commandError("generated tool failed its Headless interaction smoke run", smoked))
     afterRaw <- Fs.read(Fs.join(dir, "build/gate-after.json")).handleErrorWith(_ => IO.pure(""))
     _ <- if (smokeStateOk(initRaw, afterRaw)) IO.pure(()) else IO.fail("generated tool smoke left an empty view or lost typed field input")
