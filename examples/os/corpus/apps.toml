@@ -1,2 +1,2 @@
 [fuzz]
-events = ["type 0 A habit tracker", "tap iconleading:Create tool", "tap button:Accept", "type 0 A reading list", "tap iconleading:Create tool", "tap button:Accept", "tap outlined:Apps", "tap button:Open A habit tracker", "tap outlined:Close", "tap outlined:Apps", "tap outlined:Select A reading list"]
+events = ["type 2 A habit tracker", "tap iconleading:Create tool", "tap button:Accept", "type 2 A reading list", "tap iconleading:Create tool", "tap button:Accept", "tap outlined:Apps", "tap button:Open A habit tracker", "tap outlined:Close", "tap outlined:Apps", "tap outlined:Select A reading list"]

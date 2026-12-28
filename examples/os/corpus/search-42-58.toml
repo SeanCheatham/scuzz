@@ -1,4 +1,4 @@
 [fuzz]
 schedule_seed = "58"
 schedule_picks = ["main 1:-"]
-events = ["type 0 A reading list", "tap iconleading:Create tool", "tap button:Accept", "tap outlined:Revise tool"]
+events = ["type 2 A reading list", "tap iconleading:Create tool", "tap button:Accept", "tap outlined:Revise tool"]

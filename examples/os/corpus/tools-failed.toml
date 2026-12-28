@@ -1,2 +1,2 @@
 [fuzz]
-events = ["type 0 invalid tool", "tap iconleading:Create tool"]
+events = ["type 2 invalid tool", "tap iconleading:Create tool"]

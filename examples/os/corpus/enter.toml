@@ -1,2 +1,2 @@
 [fuzz]
-events = ["type 0 Hello", "key Enter", "key Enter"]
+events = ["type 2 Hello", "key Enter", "key Enter"]

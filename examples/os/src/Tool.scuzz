@@ -4,7 +4,7 @@ record UndoSnap(id: String, summary: String, source: String, gen: String, store:
 
 record Saved(id: String, dir: String, summary: String, source: String, gen: String)
 
-record Session(slot: Ref[List[Process]], stage: Signal[Int], candidateId: Signal[String], candidateDir: Signal[String], candidateSource: Signal[String], acceptedDir: Signal[String], acceptedSource: Signal[String], summary: Signal[String], diagnostic: Signal[String], child: Ref[List[Int]], openStage: Signal[Int], epoch: Signal[Int], testMode: Signal[Int], saved: Signal[List[Saved]], savedCount: Signal[Int], selectedId: Signal[String], reviseMode: Signal[Int], provider: Signal[Int], apiKey: Kimi.Secret, context: Signal[String], showSource: Signal[Int], sourceText: Signal[String], candidateGen: Signal[String], selectedGenLabel: Signal[String], undoAvailable: Signal[Int], prevSource: Signal[String], prevSummary: Signal[String], undoStack: Signal[List[UndoSnap]], previewList: Signal[List[Bytes]], sharedLines: Signal[List[String]], sharedConfirm: Signal[Int], privateLines: Signal[List[String]])
+record Session(slot: Ref[List[Process]], stage: Signal[Int], candidateId: Signal[String], candidateDir: Signal[String], candidateSource: Signal[String], acceptedDir: Signal[String], acceptedSource: Signal[String], summary: Signal[String], diagnostic: Signal[String], child: Ref[List[Int]], openStage: Signal[Int], epoch: Signal[Int], testMode: Signal[Int], saved: Signal[List[Saved]], savedCount: Signal[Int], selectedId: Signal[String], reviseMode: Signal[Int], provider: Signal[Int], apiKey: Kimi.Secret, context: Signal[String], showSource: Signal[Int], sourceText: Signal[String], candidateGen: Signal[String], selectedGenLabel: Signal[String], undoAvailable: Signal[Int], prevSource: Signal[String], prevSummary: Signal[String], undoStack: Signal[List[UndoSnap]], previewList: Signal[List[Bytes]], sharedLines: Signal[List[String]], sharedConfirm: Signal[Int], privateLines: Signal[List[String]], sharedEditKey: Signal[String], sharedEditValue: Signal[String])
 
 import Generate.Process
 
@@ -38,10 +38,12 @@ def make(slot: Ref[List[Process]], provider: Signal[Int], apiKey: Kimi.Secret, c
     sharedLines = Signal.make([]: List[String])
     sharedConfirm = Signal.make(0)
     privateLines = Signal.make([]: List[String])
+    sharedEditKey = Signal.make("")
+    sharedEditValue = Signal.make("")
     mode <- Sys.getenv("SCUZZ_TESTRT")
     _ = Signal.set(testMode, if (mode == "") 0 else 1)
     _ = Property.sometimes("workspaceTools")
-    session = Session(slot, stage, candidateId, candidateDir, candidateSource, acceptedDir, acceptedSource, summary, diagnostic, child, openStage, epoch, testMode, saved, savedCount, selectedId, reviseMode, provider, apiKey, context, showSource, sourceText, candidateGen, selectedGenLabel, undoAvailable, prevSource, prevSummary, undoStack, previewList, sharedLines, sharedConfirm, privateLines)
+    session = Session(slot, stage, candidateId, candidateDir, candidateSource, acceptedDir, acceptedSource, summary, diagnostic, child, openStage, epoch, testMode, saved, savedCount, selectedId, reviseMode, provider, apiKey, context, showSource, sourceText, candidateGen, selectedGenLabel, undoAvailable, prevSource, prevSummary, undoStack, previewList, sharedLines, sharedConfirm, privateLines, sharedEditKey, sharedEditValue)
     _ <- if (mode != "") IO.pure(()) else restore(session).flatMap(_ => loadSharedLines(session)).flatMap(_ => loadSelectedPrivateLines(session))
   } yield session
 
@@ -296,6 +298,42 @@ def sharedCardLines(raw: String): List[String] =
 
 def loadSharedLines(session: Session): IO[Unit] =
   if (Signal.get(session.testMode) != 0) IO.pure(Signal.set(session.sharedLines, []: List[String])) else readSharedRaw().flatMap(raw => IO.pure(Signal.set(session.sharedLines, sharedCardLines(raw))))
+
+def sharedEditKeyOk(key: String): Bool =
+  Str.trim(key) != ""
+
+def sharedSaveDiag(key: String, ok: Bool): String =
+  if (!sharedEditKeyOk(key)) "Enter a shared key name before saving." else if (ok) Str.concat("Saved shared key ", Str.concat(Str.trim(key), ".")) else "Shared key save failed."
+
+def sharedLoadDiag(key: String, found: Bool): String =
+  if (!sharedEditKeyOk(key)) "Enter a shared key name to load." else if (found) Str.concat("Loaded shared key ", Str.concat(Str.trim(key), ".")) else Str.concat("Shared key not found: ", Str.trim(key))
+
+def sharedLookupValues(raw: String, key: String): List[String] =
+  List.map(List.take(List.filter(sharedPairs(raw), pair => pair._1 == key), 1), pair => pair._2)
+
+def saveSharedKeyEdit(session: Session): IO[Unit] =
+  saveSharedKeyValue(session, Str.trim(Signal.get(session.sharedEditKey)), Signal.get(session.sharedEditValue))
+
+private def saveSharedKeyValue(session: Session, key: String, value: String): IO[Unit] =
+  if (!sharedEditKeyOk(key)) IO.pure(Signal.set(session.diagnostic, sharedSaveDiag(key, false))) else if (Signal.get(session.testMode) != 0) IO.pure(Signal.set(session.diagnostic, sharedSaveDiag(key, true))) else for {
+  r <- IO.attempt(Store.setShared(key, value))
+  ok = r match {
+  case Result.Ok(_) => true
+  case Result.Err(_) => false
+}
+  _ <- if (ok) loadSharedLines(session) else IO.pure(())
+} yield Signal.set(session.diagnostic, sharedSaveDiag(key, ok))
+
+def loadSharedKeyEdit(session: Session): IO[Unit] =
+  loadSharedKeyValue(session, Str.trim(Signal.get(session.sharedEditKey)))
+
+private def loadSharedKeyValue(session: Session, key: String): IO[Unit] =
+  if (!sharedEditKeyOk(key)) IO.pure(Signal.set(session.diagnostic, sharedLoadDiag(key, false))) else if (Signal.get(session.testMode) != 0) IO.pure(Signal.set(session.diagnostic, sharedLoadDiag(key, false))) else for {
+  raw <- readSharedRaw()
+  vals = sharedLookupValues(raw, key)
+  found = !List.isEmpty(vals)
+  _ = if (found) Signal.set(session.sharedEditValue, List.getOrElse(vals, 0, "")) else ()
+} yield Signal.set(session.diagnostic, sharedLoadDiag(key, found))
 
 def toolCmd(home: String, dir: String, exe: String, args: String, sharedFile: String): String =
   Str.concat("cd ", Str.concat(quote(dir), Str.concat(" && ", Str.concat(childEnv(), Str.concat(sharedEnvPrefix(sharedFile), Str.concat(homePrefix(home), Str.concat(quote(exe), args)))))))
@@ -1709,7 +1747,7 @@ def pane(session: Session, draft: Signal[String]): View =
     noSharedLines = Signal.map(session.sharedLines, xs => if (List.isEmpty(xs)) 1 else 0)
     state = Signal.map(session.stage, stageText)
     summaryTitle = Signal.map(session.summary, text => if (text == "") "" else "Model summary")
-  } yield View.scroll(View.padding(16, View.gap(12, View.column([View.row([View.icon(Icon.plus(), Theme.accent()), View.heading(2, View.text("Tools"))]), View.textColor(Theme.muted(), View.text("Describe a tool in the chat field, or discuss it in chat first. Create here with the provider from Settings. Scuzz checks and runs each candidate before Open.")), View.showWhen(hasSaved, 1, View.gap(8, View.each(session.saved, tool => savedRow(session, tool)))), View.wrap([View.showWhen(idle, 1, createControl(session, draft, false)), View.showWhen(accepted, 1, View.showWhen(idle, 1, createControl(session, draft, true))), View.showWhen(ready, 1, View.button("Accept", _ => accept(session))), View.showWhen(ready, 1, rejectControl(session)), View.showWhen(canOpen, 1, openControl(session)), View.showWhen(opened, 1, closeControl(session)), View.showWhen(selectedStage(session), 1, deleteControl(session)), View.showWhen(selectedStage(session), 1, resetDataControl(session)), View.showWhen(session.undoAvailable, 1, undoControl(session)), View.showWhen(busyStage(session), 1, cancelControl(session))]), View.showWhen(hasPreview, 1, View.card(View.padding(8, View.gap(6, View.column([View.textColor(Theme.muted(), View.text("Candidate preview")), View.each(session.previewList, b => previewImageView(b))]))))), View.card(View.padding(16, View.gap(8, View.column([View.bindText(state), View.showWhen(hasGen, 1, View.bindText(session.selectedGenLabel)), View.showWhen(hasSummary, 1, View.column([View.textColor(Theme.muted(), View.bindText(summaryTitle)), View.bindText(session.summary)])), View.showWhen(hasDiagnostic, 1, View.bindText(session.diagnostic)), sourceToggleRow(session, canOpen), sourcePreviewBox(session)])))), View.showWhen(hasAccSrc, 1, View.card(View.padding(12, View.gap(6, View.column([View.text("Tool private data"), View.textColor(Theme.muted(), View.text("Selected tool private Store keys (loaded on select and Close).")), View.each(session.privateLines, line => View.text(line))]))))), View.card(View.padding(12, View.gap(6, View.column([View.text("Shared workspace data"), View.textColor(Theme.muted(), View.text("Shared Store keys visible to every tool.")), View.showWhen(noSharedLines, 1, View.textColor(Theme.muted(), View.text("No shared keys yet."))), View.showWhen(hasSharedLines, 1, View.each(session.sharedLines, line => View.text(line))), View.wrap([View.outlinedButton("Refresh data", _ => loadSharedLines(session)), View.outlinedButton("Export shared data", _ => exportSharedData(session)), View.outlinedButton("Import shared data", _ => importSharedData(session)), View.outlinedButton("Reset shared data", _ => Signal.set(session.sharedConfirm, 1))])]))))]))))
+  } yield View.scroll(View.padding(16, View.gap(12, View.column([View.row([View.icon(Icon.plus(), Theme.accent()), View.heading(2, View.text("Tools"))]), View.textColor(Theme.muted(), View.text("Describe a tool in the chat field, or discuss it in chat first. Create here with the provider from Settings. Scuzz checks and runs each candidate before Open.")), View.showWhen(hasSaved, 1, View.gap(8, View.each(session.saved, tool => savedRow(session, tool)))), View.wrap([View.showWhen(idle, 1, createControl(session, draft, false)), View.showWhen(accepted, 1, View.showWhen(idle, 1, createControl(session, draft, true))), View.showWhen(ready, 1, View.button("Accept", _ => accept(session))), View.showWhen(ready, 1, rejectControl(session)), View.showWhen(canOpen, 1, openControl(session)), View.showWhen(opened, 1, closeControl(session)), View.showWhen(selectedStage(session), 1, deleteControl(session)), View.showWhen(selectedStage(session), 1, resetDataControl(session)), View.showWhen(session.undoAvailable, 1, undoControl(session)), View.showWhen(busyStage(session), 1, cancelControl(session))]), View.showWhen(hasPreview, 1, View.card(View.padding(8, View.gap(6, View.column([View.textColor(Theme.muted(), View.text("Candidate preview")), View.each(session.previewList, b => previewImageView(b))]))))), View.card(View.padding(16, View.gap(8, View.column([View.bindText(state), View.showWhen(hasGen, 1, View.bindText(session.selectedGenLabel)), View.showWhen(hasSummary, 1, View.column([View.textColor(Theme.muted(), View.bindText(summaryTitle)), View.bindText(session.summary)])), View.showWhen(hasDiagnostic, 1, View.bindText(session.diagnostic)), sourceToggleRow(session, canOpen), sourcePreviewBox(session)])))), View.showWhen(hasAccSrc, 1, View.card(View.padding(12, View.gap(6, View.column([View.text("Tool private data"), View.textColor(Theme.muted(), View.text("Selected tool private Store keys (loaded on select and Close).")), View.each(session.privateLines, line => View.text(line))]))))), View.card(View.padding(12, View.gap(6, View.column([View.text("Shared workspace data"), View.textColor(Theme.muted(), View.text("Shared Store keys visible to every tool.")), View.showWhen(noSharedLines, 1, View.textColor(Theme.muted(), View.text("No shared keys yet."))), View.showWhen(hasSharedLines, 1, View.each(session.sharedLines, line => View.text(line))), View.wrap([View.outlinedButton("Refresh data", _ => loadSharedLines(session)), View.outlinedButton("Export shared data", _ => exportSharedData(session)), View.outlinedButton("Import shared data", _ => importSharedData(session)), View.outlinedButton("Reset shared data", _ => Signal.set(session.sharedConfirm, 1))]), View.textField(session.sharedEditKey, "Shared key name"), View.textField(session.sharedEditValue, "Shared value text"), View.wrap([View.outlinedButton("Save shared key", _ => saveSharedKeyEdit(session)), View.outlinedButton("Load shared key", _ => loadSharedKeyEdit(session))])]))))]))))
 
 def catalogDigest(saved: List[Saved]): String =
   if (List.isEmpty(saved)) "Saved workspace tools: none yet." else Str.concat("Saved workspace tools: ", List.join(List.map(List.take(saved, 20), t => t.summary), ", "))
