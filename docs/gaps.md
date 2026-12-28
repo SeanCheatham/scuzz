@@ -123,8 +123,8 @@ The Linux memory limit applies.
 **Constructor and View parity.** A constructor proof checks both declaration orders, defaults, named arguments, records, and match fields.
 A Headless proof checks a View-valued list signal.
 The Docs corpus has 18 passing entries.
-A negative color passed through View.border can still differ.
-The native dump records the unsigned color.
+View.border records its width and color as signed 64-bit Int values in native graph arguments, as the evaluator does.
+The `ui` slice checks a Signal[View] with negative and positive border colors for exact timeline and claim parity and for `-1` in the native signal dump.
 
 **Compiler scope proof.** Generated compiler proofs check repeated names in separate match arms, nested expressions, closure captures, aliases, and heap results.
 A compiled regression checks nested `match` field offsets on a cross-module record when an earlier record also has `summary` and `source` fields.

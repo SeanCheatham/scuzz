@@ -1085,6 +1085,7 @@ SzView *sz_lang_view_theme(const SzTheme *theme, SzView *child);
 SzView *sz_lang_view_text_color(int64_t argb, SzView *child);
 SzView *sz_lang_view_font_size(int64_t n, SzView *child);
 SzView *sz_lang_view_background(int64_t argb, SzView *child);
+SzView *sz_lang_view_border(int64_t n, int64_t argb, SzView *child);
 SzView *sz_lang_view_aspect_ratio(int64_t rw, int64_t rh, SzView *child);
 SzView *sz_lang_view_fraction(int64_t wpct, int64_t hpct, SzView *child);
 SzView *sz_lang_view_text_field(SzSignalStr *text, SzString *placeholder);

@@ -2932,6 +2932,21 @@ def itemRow(item: Signal[Item]): View =
     print('Record rows: named callbacks, item updates, and retained field state pass', flush=True)
 
 if name == 'layout':
+    target = ui_fixture('border-color', '''@main def main: IO[Unit] =
+  for {
+    shown = Signal.make(View.border(2, -1, View.text("negative border")))
+    _ <- Ui.run(_ => View.column([
+      Signal.get(shown),
+      View.border(3, Color.rgb(1, 2, 3), View.text("positive border")),
+      View.border(1, Color.rgba(10, 20, 30, 128), View.text("alpha border"))
+    ]))
+  } yield ()
+''')
+    out = replay(target, 'border-color', 'border-color', None, ui=True, auto_tap=False)
+    native_timeline = (out / 'native.timeline').read_text()
+    assert '"kind":"View.border","args":[2,-1,' in native_timeline, native_timeline
+    print('View.border: negative and positive color signal timeline parity passes', flush=True)
+
     target = ui_fixture('adaptive-parent', '''@main def main: IO[Unit] =
   for {
     selected = Signal.make(0)
