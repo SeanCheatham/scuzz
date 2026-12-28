@@ -633,3 +633,105 @@ def liveEvolveProof(): IO[Unit] =
     _ <- IO.println("evolve proof ok: schema evolution, accept Store merge, and Undo Store rollback")
   } yield ()
 
+private def finCheck(exe: String, sharedFile: String, c: Tool.Candidate): IO[Unit] =
+  for {
+    _ <- Fs.delete(sharedFile).handleErrorWith(_ => IO.pure(()))
+    home <- Tool.crateHome()
+    init <- runOpsDump(exe, home, c.dir, "cf0", pumpEvents(2), sharedFile)
+    nf = findFieldByLabelPart(init, "Name")
+    af = findFieldByLabelPart(init, "Amount")
+    addB = findTapByLabelPart(init, "Add expense")
+    sumTab = findTapByLabelPart(init, "Summary")
+    _ <- if (nf < 0 || af < 0 || addB < 0 || sumTab < 0) IO.fail("finance tool missed Name/Amount fields, Add expense button, or Summary tab") else IO.pure(())
+    both = List.concat(List.concat(List.concat(typeOps(nf, "Coffee"), typeOps(af, "4.5")), [tapOp(addB), Json.Obj([("op", Json.Str("pump")), ("k", Json.Int(3))])]), List.concat(List.concat(typeOps(nf, "Lunch"), typeOps(af, "12.25")), [tapOp(addB)]))
+    after <- runOpsDump(exe, home, c.dir, "cf1", List.concat(both, pumpEvents(5)), sharedFile)
+    l1 = Tool.dumpLabels(after)
+    _ <- if (labelsContain(l1, "Coffee") && labelsContain(l1, "16.75")) IO.pure(()) else IO.fail(Str.concat("finance add two expenses missed Coffee or 16.75; labels=", List.join(List.take(l1, 25), "|")))
+    sumOut <- runOpsDump(exe, home, c.dir, "cf2", List.concat([tapOp(sumTab)], pumpEvents(4)), sharedFile)
+    ls = Tool.dumpLabels(sumOut)
+    _ <- if (labelsContain(ls, "Total spent: 16.75")) IO.pure(()) else IO.fail(Str.concat("Summary tab after fresh restart did not show Total spent: 16.75; labels=", List.join(List.take(ls, 25), "|")))
+  } yield ()
+
+private def finCase(session: Tool.Session, exe: String, home: String): IO[String] =
+  for {
+    start <- Clock.monotonic()
+    sharedFile = Str.concat(home, "/build/os/generation/cap-fin-shared.json")
+    req = "A shared expense tracker with two tabs labeled Expenses and Summary via View.tabs. On Expenses tab: a Name text field with hint exactly Name, an Amount text field with hint exactly Amount, an Add expense button labeled exactly Add expense, and rows of saved expenses. Parse amounts with Float.parse and show total as 2-decimal Float.format. Each expense is a record with name (String) and amount (Float), encoded into a JSON array of objects with Json.Float for amount (never stringified numbers) and saved under shared Store key finance.expenses using Store.setShared. Load from Store.getShared on startup and decode amount with Json.getFloat. On Summary tab show a label exactly Total spent: <sum formatted to 2 decimals> (so Total spent: 16.75) computed from the loaded or updated expenses with one pure helper called in the Add handler and at startup. Also show count of expenses."
+    res <- IO.attempt(Tool.generateKimi(session, req, Tool.starter(), false))
+    stop <- Clock.monotonic()
+    out <- caseResult("finance-hub", Str.fromInt(stop - start), res, c => finCheck(exe, sharedFile, c), sharedFile)
+  } yield out
+
+private def kanbanCheck(exe: String, sharedFile: String, c: Tool.Candidate): IO[Unit] =
+  for {
+    home <- Tool.crateHome()
+    init <- runOpsDump(exe, home, c.dir, "kb0", pumpEvents(2), sharedFile)
+    tf = findFieldByLabelPart(init, "Task")
+    addB = findTapByLabelPart(init, "Add task")
+    _ <- if (tf < 0 || addB < 0) IO.fail("kanban missed Task field or Add task button") else IO.pure(())
+    added <- runOpsDump(exe, home, c.dir, "kb1", List.concat(List.concat(typeOps(tf, "BuildUI"), [tapOp(addB)]), pumpEvents(4)), sharedFile)
+    _ <- if (labelsContain(Tool.dumpLabels(added), "Todo: 1")) IO.pure(()) else IO.fail(Str.concat("kanban after Add task did not show Todo: 1; labels=", List.join(List.take(Tool.dumpLabels(added), 20), "|")))
+    withNext <- runOpsDump(exe, home, c.dir, "kb2", pumpEvents(2), sharedFile)
+    nIdx = findTapByLabelPart(withNext, "Next")
+    _ <- if (nIdx < 0) IO.fail("kanban missed Next button on task card") else IO.pure(())
+    moved <- runOpsDump(exe, home, c.dir, "kb3", List.concat([tapOp(nIdx)], pumpEvents(4)), sharedFile)
+    lm = Tool.dumpLabels(moved)
+    _ <- if (labelsContain(lm, "Doing: 1") && labelsContain(lm, "Todo: 0")) IO.pure(()) else IO.fail(Str.concat("kanban Next tap did not move task to Doing (Doing: 1, Todo: 0); labels=", List.join(List.take(lm, 20), "|")))
+    fresh <- runOpsDump(exe, home, c.dir, "kb4", pumpEvents(2), sharedFile)
+    _ <- if (labelsContain(Tool.dumpLabels(fresh), "Doing: 1")) IO.pure(()) else IO.fail("kanban fresh restart lost task column position")
+  } yield ()
+
+private def kanbanCase(session: Tool.Session, exe: String, home: String): IO[String] =
+  for {
+    start <- Clock.monotonic()
+    sharedFile = Str.concat(home, "/build/os/generation/cap-kanban-shared.json")
+    req = "A 3-column kanban board laid out with View.grid(3, ...) for Todo, Doing, Done columns. Tasks are records with title (String) and col (Int 0, 1, or 2) persisted as a JSON array in private Store key kanban.tasks (encode col with Json.Int, decode with Json.getInt). Above or at the top of the columns show three exact text labels computed from the task list with pure helpers: Todo: N, Doing: N, and Done: N where N is each column's task count (for example Todo: 1, Doing: 0, Done: 0). Add a Task text field (hint exactly Task) and Add task button labeled exactly Add task that adds to column 0 and saves to Store. Each task card shows its title and a button labeled exactly Next that moves that task from col 0 to 1 or col 1 to 2 (col 2 stays 2) and saves the updated list to Store. Clear the Task draft after Add. Load tasks from Store at startup."
+    res <- IO.attempt(Tool.generateKimi(session, req, Tool.starter(), false))
+    stop <- Clock.monotonic()
+    out <- caseResult("kanban-board", Str.fromInt(stop - start), res, c => kanbanCheck(exe, sharedFile, c), sharedFile)
+  } yield out
+
+private def journalCheck(exe: String, sharedFile: String, c: Tool.Candidate): IO[Unit] =
+  for {
+    home <- Tool.crateHome()
+    init <- runOpsDump(exe, home, c.dir, "j0", pumpEvents(2), sharedFile)
+    tf = findFieldByLabelPart(init, "Title")
+    sb = findTapByLabelPart(init, "Save note")
+    ei = editorFocusIndex(init)
+    _ <- if (tf < 0 || sb < 0 || ei < 0) IO.fail("journal tool missed Title field, Save note button, or editor") else IO.pure(())
+    evs = List.concat(List.concat(typeOps(tf, "Daily"), List.take(editorTypeEvents(ei, "alpha beta gamma delta", sb), 3)), List.concat([tapOp(sb)], pumpEvents(5)))
+    after <- runOpsDump(exe, home, c.dir, "j1", evs, sharedFile)
+    l1 = Tool.dumpLabels(after)
+    _ <- if (labelsContain(l1, "Words: 4")) IO.pure(()) else IO.fail(Str.concat("journal Save note did not show Words: 4; labels=", List.join(List.take(l1, 20), "|")))
+    fresh <- runOpsDump(exe, home, c.dir, "j2", pumpEvents(2), sharedFile)
+    lf = Tool.dumpLabels(fresh)
+    _ <- if (labelsContain(lf, "Words: 4") && Str.contains(fresh, "Daily") && Str.contains(fresh, "alpha beta gamma delta")) IO.pure(()) else IO.fail("journal fresh reload lost title, editor body text, or Words: 4 label")
+  } yield ()
+
+private def journalCase(session: Tool.Session, exe: String, home: String): IO[String] =
+  for {
+    start <- Clock.monotonic()
+    sharedFile = Str.concat(home, "/build/os/generation/cap-journal-shared.json")
+    req = "A single-note journal editor with a Title text field (hint exactly Title), a multiline View.editor for the note body, a Save note button labeled exactly Save note, and a word-count label in format Words: N. Word count N is the number of non-empty words in the body computed by one pure helper wordCount(s) that splits lowercase-free raw text on spaces after replacing newlines with spaces using Str.replace(s, newlineString, spaceString) and Str.split and List.filter for non-empty tokens (so alpha beta gamma delta gives 4). Save both title and body as ONE JSON object (Json.Obj with title and text string fields) in private Store key journal.current on Save note and set the word-count label to Words: N using the same helper. At startup load Store key journal.current, parse the JSON object with Json.parse and Json.getStr, and initialize the Title signal, the editor text signal, and the Words: N label from the saved title and body using the same pure helpers so all three restore after restart. If Store is empty start with empty title, empty body, and Words: 0."
+    res <- IO.attempt(Tool.generateKimi(session, req, Tool.starter(), false))
+    stop <- Clock.monotonic()
+    out <- caseResult("journal-studio", Str.fromInt(stop - start), res, c => journalCheck(exe, sharedFile, c), sharedFile)
+  } yield out
+
+def liveCapstoneSuite(): IO[Unit] =
+  for {
+    slot <- Generate.chatSlot()
+    session <- Tool.make(slot, Signal.make(1), Kimi.secret(), Signal.make(""))
+    exe <- Tool.cli()
+    home <- Tool.crateHome()
+    _ <- Fs.mkdirs("build/os/generation")
+    a <- finCase(session, exe, home).flatMap(l => IO.println(l).map(_ => l))
+    b <- kanbanCase(session, exe, home).flatMap(l => IO.println(l).map(_ => l))
+    c <- journalCase(session, exe, home).flatMap(l => IO.println(l).map(_ => l))
+    lines = [a, b, c]
+    summary = s"capstone passes=${Str.fromInt(passCount(lines))}/3"
+    _ <- IO.println(summary)
+    _ <- Fs.write("build/os/generation/capstone-summary.txt", List.join(List.append(lines, summary), """
+"""))
+  } yield ()
+
