@@ -614,7 +614,7 @@ oracle sharedImportHelpers(): Bool =
   List.len(Tool.sharedImportPairs("{\"a\":\"x\",\"n\":3}")) == 2 && List.len(Tool.sharedImportPairs("[1,2]")) == 0 && List.len(Tool.sharedImportPairs("{\"\":\"empty\"}")) == 0 && Tool.sharedImportText("/ws/shared-store-export.json", 2, true) == "Imported 2 shared keys from /ws/shared-store-export.json" && Tool.sharedImportText("/ws/x.json", 0, false) == "Shared data import failed from /ws/x.json" && Tool.sharedImportMissingText("/ws/x.json") == "No shared export file to import at /ws/x.json"
 
 oracle storeListSharedPromptFact(): Bool =
-  Str.contains(Kimi.sharedJsonBlock(), "Store.listShared()") && Str.contains(Kimi.sharedJsonBlock(), "sorted by key") && Str.contains(Kimi.sharedJsonBlock(), "Store.appendShared(key, taskItemText(t))")
+  Str.contains(Kimi.sharedJsonBlock(), "Store.listShared()") && Str.contains(Kimi.sharedJsonBlock(), "sorted by key") && Str.contains(Kimi.sharedJsonBlock(), "Store.appendShared(key, taskItemText(t))") && Str.contains(Kimi.kitNotesCore(), "defaults to 64px preferred height")
 
 oracle chipBlockCheckedAndSelected(): Bool =
   Tool.sourceOk(Kimi.chipExample()) && Str.contains(Kimi.chipBlock(), "valueInt") && Str.contains(Kimi.complexBlocksFor("Add category choice chips and radio"), "View.choiceChip(") && Str.contains(Kimi.complexBlocksFor("Make details collapsible"), "View.expansionTile(") && !Str.contains(Kimi.complexBlocksFor("plain counter"), "View.choiceChip(") && Str.contains(Kimi.kitNotesCore(), "View.onSubmit(")
