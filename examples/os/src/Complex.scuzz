@@ -474,3 +474,76 @@ def liveChatDataProof(): IO[Unit] =
     _ <- if (Str.contains(reply, "7") && Str.contains(reply, "purple-sprocket-17")) IO.println("chat-data proof ok") else IO.fail(Str.concat("Kimi chat reply missed seeded values: ", reply))
   } yield ()
 
+private def modalCheck(exe: String, sharedFile: String, c: Tool.Candidate): IO[Unit] =
+  for {
+    home <- Tool.crateHome()
+    init <- runOpsDump(exe, home, c.dir, "m0", pumpEvents(2), sharedFile)
+    openIdx = findTapByLabelPart(init, "New item")
+    _ <- if (openIdx < 0) IO.fail("modal candidate missed New item button") else IO.pure(())
+    opened <- runOpsDump(exe, home, c.dir, "m1", List.concat([tapOp(openIdx)], pumpEvents(4)), sharedFile)
+    saveIdx = findTapByLabelPart(opened, "Save item")
+    fi = findFieldByLabelPart(opened, "Item name")
+    _ <- if (saveIdx < 0 || fi < 0) IO.fail("opening modal did not expose Save item button and Item name field in taps/fields") else IO.pure(())
+    saved <- runOpsDump(exe, home, c.dir, "m2", List.concat(List.concat(List.concat([tapOp(openIdx)], pumpEvents(3)), typeOps(fi, "ModalBook9")), [tapOp(saveIdx), Json.Obj([("op", Json.Str("pump")), ("k", Json.Int(5))])]), sharedFile)
+    _ <- if (labelsContain(Tool.dumpLabels(saved), "ModalBook9")) IO.pure(()) else IO.fail("saving from modal did not show ModalBook9 in main view")
+    fresh <- runOpsDump(exe, home, c.dir, "m3", pumpEvents(2), sharedFile)
+    _ <- if (labelsContain(Tool.dumpLabels(fresh), "ModalBook9")) IO.pure(()) else IO.fail("fresh restart lost saved modal item ModalBook9")
+  } yield ()
+
+private def modalCase(session: Tool.Session, exe: String, home: String): IO[String] =
+  for {
+    start <- Clock.monotonic()
+    sharedFile = Str.concat(home, "/build/os/generation/c3-modal-shared.json")
+    req = "An item list tool with a modal dialog for adding items. Main screen shows a heading, a New item button labeled exactly New item, and a list of saved item names with View.each. Use View.stack([mainContent, modalOverlayView]) with View.overlay(openSignal, \"New item\", ...). When openSignal is 1 the modal card shows a text field with hint exactly Item name, a Save item button labeled exactly Save item, and a Close modal button labeled exactly Close modal. Tapping New item sets openSignal to 1. Tapping Save item requires non-empty trimmed name, appends to items, saves list to Store, clears the draft, and sets openSignal to 0 (empty name shows a short error label inside modal without closing). Tapping Close modal sets openSignal to 0 without adding. Load saved items from Store at startup and start with openSignal = 0. Build modal inner views using pure for = local View bindings and helper functions."
+    res <- IO.attempt(Tool.generateKimi(session, req, Tool.starter(), false))
+    stop <- Clock.monotonic()
+    out <- caseResult("modal-overlay", Str.fromInt(stop - start), res, c => modalCheck(exe, sharedFile, c), sharedFile)
+  } yield out
+
+private def imageCheck(exe: String, sharedFile: String, c: Tool.Candidate): IO[Unit] =
+  for {
+    home <- Tool.crateHome()
+    init <- runOpsDump(exe, home, c.dir, "i0", pumpEvents(2), sharedFile)
+    _ <- if (!labelsContain(Tool.dumpLabels(init), "Fetched picture")) IO.pure(()) else IO.fail("image tool mounted picture on startup without button tap")
+    bi = findTapByLabelPart(init, "Load picture")
+    _ <- if (bi < 0) IO.fail("image candidate missed Load picture button") else IO.pure(())
+    after <- runOpsDump(exe, home, c.dir, "i1", List.concat([tapOp(bi)], pumpEvents(80)), sharedFile)
+    _ <- if (labelsContain(Tool.dumpLabels(after), "Fetched picture")) IO.pure(()) else IO.fail(Str.concat("Load picture tap did not render Fetched picture image node; labels=", List.join(List.take(Tool.dumpLabels(after), 15), "|")))
+    fresh <- runOpsDump(exe, home, c.dir, "i2", pumpEvents(2), sharedFile)
+    _ <- if (labelsContain(Tool.dumpLabels(fresh), "Loaded") || labelsContain(Tool.dumpLabels(fresh), "loaded")) IO.pure(()) else IO.fail("image tool did not restore cached status label from Store on restart")
+  } yield ()
+
+private def imageCase(session: Tool.Session, exe: String, home: String): IO[String] =
+  for {
+    start <- Clock.monotonic()
+    sharedFile = Str.concat(home, "/build/os/generation/c3-img-shared.json")
+    req = "A picture viewer tool with a Load picture button labeled exactly Load picture and a View.image with accessibility label exactly Fetched picture. Only when Load picture is tapped, download https://placehold.co/200x200/png via Net.httpGetBytes wrapped in IO.attempt and IO.timeout(20000, ...), decode the Bytes with Image.decode matching Result.Ok(img) and Result.Err(_), and show it with View.sized(200, 200, View.image(img, \"Fetched picture\")) (or View.image). Show a status label that starts as Press Load picture, shows Loading... while fetching, and on success shows Loaded picture (must contain the word Loaded). Save only that status text string in Store and restore the status label from Store on startup so the Loaded status text appears again after restart. Never download or store binary image bytes at startup or in Store. Handle HTTP or decode errors with a short error status label."
+    res <- IO.attempt(Tool.generateKimi(session, req, Tool.starter(), false))
+    stop <- Clock.monotonic()
+    out <- caseResult("http-image", Str.fromInt(stop - start), res, c => imageCheck(exe, sharedFile, c), sharedFile)
+  } yield out
+
+def liveComplexSuite3(): IO[Unit] =
+  for {
+    slot <- Generate.chatSlot()
+    session <- Tool.make(slot, Signal.make(1), Kimi.secret(), Signal.make(""))
+    exe <- Tool.cli()
+    home <- Tool.crateHome()
+    _ <- Fs.mkdirs("build/os/generation")
+    a <- modalCase(session, exe, home).flatMap(l => IO.println(l).map(_ => l))
+    b <- imageCase(session, exe, home).flatMap(l => IO.println(l).map(_ => l))
+    lines = [a, b]
+    _ <- IO.println(s"complex3 passes=${Str.fromInt(passCount(lines))}/2")
+  } yield ()
+
+def liveModalProof(): IO[Unit] =
+  for {
+    slot <- Generate.chatSlot()
+    session <- Tool.make(slot, Signal.make(1), Kimi.secret(), Signal.make(""))
+    exe <- Tool.cli()
+    home <- Tool.crateHome()
+    line <- modalCase(session, exe, home)
+    _ <- IO.println(line)
+    _ <- if (Str.contains(line, " pass ms=")) IO.pure(()) else IO.fail(line)
+  } yield ()
+

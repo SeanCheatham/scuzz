@@ -538,3 +538,6 @@ oracle candidatePreviewDecodesValidPng(): Bool =
 oracle kimiMapAndCsvBlocksCheck(): Bool =
   Str.contains(Kimi.complexBlocksFor("Show word frequency histogram"), "Map.getOrElse") && Str.contains(Kimi.complexBlocksFor("Import a CSV file and export summary"), "Fs.read") && !Str.contains(Kimi.complexBlocksFor("plain button"), "Map.getOrElse") && Tool.sourceOk(Kimi.mapFreqExample()) && Tool.sourceOk(Kimi.csvFsExample())
 
+oracle kimiOverlayAndImageBlocksCheck(): Bool =
+  Str.contains(Kimi.complexBlocksFor("Add a modal dialog for editing"), "View.overlay(") && Str.contains(Kimi.complexBlocksFor("Load a photo image from url"), "Net.httpGetBytes") && Tool.sourceOk(Kimi.overlayExample()) && Tool.sourceOk(Kimi.imageExample())
+

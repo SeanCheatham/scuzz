@@ -521,7 +521,7 @@ def jsonDecodeBad(args: List[Expr], span: (String, Int)): Out =
 def jsonDecodeMsg(arg: Expr, span: (String, Int)): Out =
   arg match {
     case Expr.EStr(msg, _) => bad(msg, span)
-    case _ => bad("Json.decode needs a record result", span)
+    case _ => bad("Json.decode needs a record result (write Json.decode in a function returning Result[String, Record], for example def decodeItem(j: Json): Result[String, Item] = Json.decode(j))", span)
   }
 
 def resolveKit(f: String, args: List[Expr], env: List[(String, Ty)], funs: Ftab, ens: List[En], span: (String, Int)): Out =

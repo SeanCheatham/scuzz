@@ -541,7 +541,7 @@ def okCmp(): Bool =
   irDiff(srcCmp(), wantCmp()) && irChecked(srcCmp()) && irDiff(srcColor(), wantColor()) && irChecked(srcColor()) && Check.check(srcCmp()) == "[]" && Check.check(srcColor()) == "[]" && Check.check(srcAbs()) == "[]" && irDiff(srcAbs(), wantAbs()) && irChecked(srcAbs()) && Emit.emitFull(srcColor()) == Str.concat(Emit.preamble(), wantColor()) && irDiff(srcTco(), wantTco()) && irChecked(srcTco()) && Check.check(srcTco()) == "[]" && irDiff(srcTcoMatch(), wantTcoMatch()) && irChecked(srcTcoMatch()) && Check.check(srcTcoMatch()) == "[]" && irDiff(srcTcoNest(), wantTcoNest()) && irChecked(srcTcoNest()) && Check.check(srcTcoNest()) == "[]" && irDiff(srcTcoOwn(), wantTcoOwn()) && irChecked(srcTcoOwn()) && Check.check(srcTcoOwn()) == "[]"
 
 def okList(): Bool =
-  irDiff(srcList(), wantList()) && irChecked(srcList()) && irDiff(srcEmpty(), wantEmpty()) && irChecked(srcEmpty()) && irDiff(srcListCat(), wantListCat()) && irChecked(srcListCat()) && irDiff(srcListRev(), wantListRev()) && irChecked(srcListRev()) && Check.check(srcList()) == "[]" && Check.check(srcEmpty()) == "[]" && Check.check(srcListCat()) == "[]" && Check.check(srcListRev()) == "[]" && floatGetOrBox()
+  irDiff(srcList(), wantList()) && irChecked(srcList()) && irDiff(srcEmpty(), wantEmpty()) && irChecked(srcEmpty()) && irDiff(srcListCat(), wantListCat()) && irChecked(srcListCat()) && irDiff(srcListRev(), wantListRev()) && irChecked(srcListRev()) && Check.check(srcList()) == "[]" && Check.check(srcEmpty()) == "[]" && Check.check(srcListCat()) == "[]" && Check.check(srcListRev()) == "[]" && floatGetOrBox() && viewLocalOwn()
 
 def floatGetOrBox(): Bool =
   Check.check(srcFloatGetOr()) == "[]" && floatGetOrBoxIr(Emit.emit(srcFloatGetOr()))
@@ -1209,6 +1209,15 @@ def tabulatedLabelValues(): IO[Unit] =
   if (List.forall([0, 1, 130], n => for {
   labels = List.tabulate(n, i => s"Item$i")
 } yield List.len(labels) == n && List.forall(List.zipWithIndex(labels), row => row._2 == Str.concat("Item", Str.fromInt(row._1))))) IO.pure(()) else IO.fail("Tabulated labels differ")
+
+def srcViewLocalOwn(): String =
+  "def paramCol(b: View): View =\n  View.column([b])\n\ndef localCol(): View =\n  for { b = View.text(\"x\") } yield View.column([b])\n"
+
+def viewLocalOwn(): Bool =
+  Check.check(srcViewLocalOwn()) == "[]" && viewLocalOwnIr(Emit.emit(srcViewLocalOwn()))
+
+def viewLocalOwnIr(ir: String): Bool =
+  Str.contains(ir, "call void @sz_retain(ptr %_body_b)") && Str.contains(ir, "sz_list_cons(ptr %_body_b") && Str.contains(ir, "call void @sz_release(ptr %b)")
 
 @main def main: IO[Unit] =
   IO.pure(lexerLarge().require(value => value)).flatMap(_ => IO.pure(pointerArguments("x").require(value => value == "xbxo"))).flatMap(_ => tabulatedLabelValues()).flatMap(_ => temporaryTupleFields()).flatMap(_ => httpTuplePayload()).flatMap(_ => IO.println(if (allOk()) "ir-ok" else dumpAll())).flatMap(_ => IO.println(if (evAllOk()) "eval-ok" else evDump())).flatMap(_ => evUiMain()).flatMap(_ => evTraceMain()).flatMap(_ => probeMain())

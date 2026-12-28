@@ -387,7 +387,21 @@ def llvmFloatExp(s: String, e: Int): String =
   if (e < 0) Str.concat(s, ".0") else Str.concat(Str.slice(s, 0, e), Str.concat(".0", Str.slice(s, e, Str.len(s))))
 
 def emitVar(s: String, prefix: String, ens: List[En], ps: List[Param], strs: Strs, defs: Ftab, loc: String): Slot =
-  if (s == ".closure.value" || hasParam(ps, s)) Slot("", Str.concat("%", s), s == ".closure.value" && paramTy(ps, s) == "") else emitFunOrCtor(s, prefix, ens, ps, strs, defs, loc, findDefPrefer(defs, s, modOfLoc(loc)))
+  if (s == ".closure.value" || hasParam(ps, s)) emitBoundVarSlot(s, ps) else emitFunOrCtor(s, prefix, ens, ps, strs, defs, loc, findDefPrefer(defs, s, modOfLoc(loc)))
+
+def emitBoundVarSlot(s: String, ps: List[Param]): Slot =
+  if (paramTy(ps, s) == "View" && !isMoveViewParam(ps, s)) Slot(retPtr(Str.concat("%", s)), Str.concat("%", s), true) else Slot("", Str.concat("%", s), s == ".closure.value" && paramTy(ps, s) == "")
+
+def isMoveViewParam(ps: List[Param], n: String): Bool =
+  List.exists(ps, p => p.name == n && p.w == "$viewmove")
+
+def tagMoveViewPs(ps: List[Param]): List[Param] =
+  List.map(ps, tagMoveViewP)
+
+def tagMoveViewP(p: Param): Param =
+  p match {
+    case Param(n, ty, w, d) => if (ty == "View" && w == "") Param(n, ty, "$viewmove", d) else p
+  }
 
 def emitFunOrCtor(s: String, prefix: String, ens: List[En], ps: List[Param], strs: Strs, defs: Ftab, loc: String, hit: List[Fun]): Slot =
   if (List.isEmpty(hit)) emitBareCtor(s, prefix, ens, defs.caseOwners) else emitFunRef(List.at(hit, 0), prefix, strs, defs, ens, ps, loc)
@@ -5201,7 +5215,9 @@ def isIoTy(ret: String): Bool =
   Str.len(ret) >= 2 && Str.slice(ret, 0, 2) == "IO"
 
 def emitDefByRet(name: String, mod: String, ret: String, ps: List[Param], body: Expr, strs: Strs, defs: Ftab, ens: List[En], loc: String): String =
-  stampNeth(stampCont(Str.concat(emitDefConts(ret, body, strs, defs, ens, ps, loc), emitDefBody(name, mod, ret, ps, body, strs, defs, ens, loc)), contKey(mod, name)), contKey(mod, name))
+  for {
+    tps = tagMoveViewPs(ps)
+  } yield stampNeth(stampCont(Str.concat(emitDefConts(ret, body, strs, defs, ens, tps, loc), emitDefBody(name, mod, ret, tps, body, strs, defs, ens, loc)), contKey(mod, name)), contKey(mod, name))
 
 def emitDefConts(ret: String, body: Expr, strs: Strs, defs: Ftab, ens: List[En], ps: List[Param], loc: String): String =
   if (isIoTy(ret) || fmCount(body) > 0) emitConts(body, strs, defs, ens, ps, loc) else ""

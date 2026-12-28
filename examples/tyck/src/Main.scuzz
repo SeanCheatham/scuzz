@@ -385,7 +385,7 @@ def diagnosticHintTypes(): Bool =
 def call(s: Signal[Int]): Int = show(s)""", "read its value with Signal.get") && rejects("""def run(io: IO[Unit]): IO[Unit] = io
 def call(): IO[Unit] = run(())""", "wrap the pure Unit value in IO.pure") && rejects("def appView(items: Signal[List[Int]]): View = View.text(\"x\")\ndef call(): View = for { items = [1]: List[Int] } yield appView(items)", "wrap the plain value in Signal.make") && rejects("""def show(n: Int): Int = n
 def call(s: Signal[Int]): Int = show(s)""", "read its value with Signal.get") && rejects("""def run(io: IO[Unit]): IO[Unit] = io
-def call(): IO[Unit] = run(())""", "wrap the pure Unit value in IO.pure")
+def call(): IO[Unit] = run(())""", "wrap the pure Unit value in IO.pure") && rejects("def bad(j: Json): Int = Json.decode(j) match { case Result.Ok(x) => 1 case Result.Err(_) => 0 }", "write Json.decode in a function returning")
 
 def tyckFail(): Bool =
   tyckDiff(srcFailOk(), wantFailOk()) && rejects(srcFailMis(), "@main body must be IO[Unit]") && tyckOra() && diagnosticHintTypes() && ioTypeArgs() && stringPlusTypes() && kitMethodAcceptedTypes()

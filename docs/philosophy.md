@@ -229,6 +229,8 @@ Kimi `complexBlocksFor` selects verified prompt reference blocks by keywords: mu
 `SCUZZ_OS_KIMI_PROOF=chat-data` writes seeded shared Store values to the isolated `SCUZZ_OS_SHARED_STORE` file and proves `Kimi.chatReply` answers from `readSharedChatDigest`. Selecting a saved tool in a live session also loads its last `build/snapshot.png` into the Tools pane preview card when present.
 `SCUZZ_OS_KIMI_PROOF=complex2` runs Map word frequency with `View.editor`, CSV `Fs` import/export, multi-field filter inventory, and a JSONPlaceholder post reader by user ID, each with Headless behavior and restart checks.
 Kimi tool generation archives failed gate, payload, and final attempts to numbered `build/os/generation/kimi-gate-<n>-*`, `kimi-payload-<n>-*`, and `kimi-final-0-*` files.
+Kimi `complexBlocksFor` also selects `overlayBlock` (modal `View.overlay` layered in `View.stack` with local `View` helper bindings), `imageBlock` (button-only `Net.httpGetBytes`, `Image.decode`, `View.image`, Store-cached status text without binary Store values), and concise `Json.decode` helper-position facts inside `sharedJsonBlock`.
+`SCUZZ_OS_KIMI_PROOF=complex3` runs the modal and HTTP image cases with Headless modal-button discovery, save, restart, image-node, and cached-status checks.
 Kimi repairs source with full-file rewrites.
 Kimi tool generation and repair use at most three model calls per tool request. An initial payload failure retries with a cause-specific instruction (`initialRetryPrompt`): shorter compact code when the error reports an output limit, and strict schema payload format otherwise. Kimi context-limit errors stop without retry.
 The user can cancel tool generation while it is in progress.
@@ -392,6 +394,11 @@ Constructor patterns borrow fields while an arm runs.
 An arm retains a borrowed heap result before it returns.
 A match releases its owned temporary after the arm produces its result.
 Immutable data forms no cycles.
+`View` container and wrapper children are move positions; wrappers adopt the supplied child reference without retaining it.
+Top-level `def` `View` parameters are move parameters and transfer their owned reference into parent containers or wrappers.
+`for` `=` bindings desugar to match arms, so local `View` bindings are borrowed references whose scrutinee temporary the match releases after the arm.
+Reading a borrowed local `View` variable in codegen emits `sz_retain` and produces an owned value slot so lists, wrappers, and function calls each receive an independent owned reference.
+Move `View` parameters carry an internal emitter-only marker (`$viewmove` in `Param.w`) that never changes types or LLVM signatures.
 
 ### Skia
 
