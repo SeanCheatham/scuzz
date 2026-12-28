@@ -129,6 +129,7 @@ The user can open, accept, reject, revise, delete, or reset data for a tool, and
 A passing candidate shows its Headless snapshot image inside the Tools pane.
 Tools can share workspace data across processes through `Store.getShared`, `Store.setShared`, and `Store.deleteShared` while private `Store` keys stay per-tool.
 Kimi can generate multi-tab, JSON-record, shared-Store, and button-triggered HTTP GET tools from keyword-selected verified references.
+Multi-app shared workspace flows are proven: independent generated tools write distinct shared JSON keys and a later tool discovers both from shared context to render combined summaries, and several tool windows can run side by side under one OS session.
 A live session restores every accepted tool and its Store data, recent chat turns, and selected provider.
 Host-command detection stays later.
 The peer network stays later.
