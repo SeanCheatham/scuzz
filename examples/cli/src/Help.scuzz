@@ -277,7 +277,8 @@ Arguments:
   [PATH]       Package path of the running app [default: .]
   OP [ARGS...]  Ops played in order: tap N | tap id:KEY | xy X Y | text S | type S | key K |
                scroll DY | pump K | backspace K | snapshot PATH | dump | reload | quit |
-               reduceMotion true|false | lifecycle pause|resume|stop
+               reduceMotion true|false | lifecycle pause|resume|stop |
+               accessibility I focus|clearFocus|activate | accessibility I setText S
 
 Options:
       --out-dir <OUT_DIR>
@@ -287,7 +288,7 @@ Options:
   -h, --help
           Print help
 
-Writes one inject document (schema v=1) to <out-dir>/inject.json. The live session plays it on the next pump. Read the session back from <out-dir>/debug.json; snapshot writes a PNG.
+Writes one inject document (schema v=1) with a fresh nonce to <out-dir>/inject.json. A live session plays it when the file text changes, so repeated identical commands each run. Read the session back from <out-dir>/debug.json; snapshot writes a PNG.
 
 Examples:
   scuzz exec examples/counter tap id:button:+1

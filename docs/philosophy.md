@@ -529,7 +529,7 @@ Do not read wall-clock time.
 `scuzz run` carries the session channel on every runtime.
 The session watches `build/inject.json` and rewrites `build/debug.json`.
 A live session replays an inject file only when its whole file text changes since the last played file text. Hand-written live inject files must vary content on each play (for example include a unique `nonce` field, which the inject parser ignores).
-`scuzz exec` writes a fresh UUID `nonce` field into every inject document so two identical consecutive `scuzz exec` commands both run.
+`scuzz exec` writes a fresh UUID `nonce` field into every inject document so two identical consecutive `scuzz exec` commands both run. `scuzz exec` also accepts `accessibility I focus`, `accessibility I clearFocus`, `accessibility I activate`, and `accessibility I setText S` (with `-1` or a non-negative a11y node index `I`) and chains them with other ops in one call.
 `run --exec` plays a finite ops program after the first pump, then quiesces and exits.
 Without `--exec` a `[ui]` run stays live until a `quit` op or signal.
 `scuzz exec` writes ops to a live session.
