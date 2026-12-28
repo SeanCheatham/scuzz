@@ -138,21 +138,29 @@ def parseSharedLines(raw: String): List[String] =
 
 def sharedDigestFromJson(raw: String): String =
   for {
-    pairs = List.take(sharedPairs(raw), 12)
+    all = sharedPairs(raw)
+    total = List.len(all)
+    pairs = List.take(all, 12)
+    note = if (total > 12) Str.concat("; showing first 12 of ", Str.concat(Str.fromInt(total), " shared keys; call Store.listShared() for all")) else ""
+    head = Str.concat("Existing shared workspace data (Store.getShared keys and current values; reuse matching keys and field names when building related tools", Str.concat(note, """):
+"""))
     lines = List.map(pairs, pair => Str.concat(pair._1, Str.concat(" = ", Str.take(pair._2, 240))))
     body = List.join(lines, """
 """)
-  } yield if (List.isEmpty(pairs)) "" else Str.take(Str.concat("""Existing shared workspace data (Store.getShared keys and current values; reuse matching keys and field names when building related tools):
-""", body), 3200)
+  } yield if (List.isEmpty(pairs)) "" else Str.take(Str.concat(head, body), 3200)
 
 def sharedChatDigest(raw: String): String =
   for {
-    pairs = List.take(sharedPairs(raw), 8)
+    all = sharedPairs(raw)
+    total = List.len(all)
+    pairs = List.take(all, 8)
+    note = if (total > 8) Str.concat("; showing first 8 of ", Str.concat(Str.fromInt(total), " shared keys")) else ""
+    head = Str.concat("Current shared workspace Store data (use these values to answer questions about the user's workspace data", Str.concat(note, """):
+"""))
     lines = List.map(pairs, pair => Str.concat(pair._1, Str.concat(" = ", Str.take(pair._2, 240))))
     body = List.join(lines, """
 """)
-  } yield if (List.isEmpty(pairs)) "" else Str.take(Str.concat("""Current shared workspace Store data (use these values to answer questions about the user's workspace data):
-""", body), 2600)
+  } yield if (List.isEmpty(pairs)) "" else Str.take(Str.concat(head, body), 2600)
 
 def loadSharedText(sharedFile: String): IO[String] =
   Fs.read(sharedFile).handleErrorWith(_ => IO.pure(""))
@@ -273,8 +281,14 @@ def confirmResetShared(session: Session): IO[Unit] =
 private def sharedResetModal(session: Session): View =
   View.overlay(session.sharedConfirm, "Reset shared data", View.center(View.card(View.padding(16, View.gap(8, View.column([View.heading(3, View.text("Reset shared data")), View.text("Delete all current shared workspace keys? Private tool data stays unchanged."), View.wrap([View.dangerButton("Confirm shared reset", _ => confirmResetShared(session)), View.outlinedButton("Keep shared data", _ => Signal.set(session.sharedConfirm, 0))])]))))))
 
+def sharedCardLines(raw: String): List[String] =
+  for {
+    all = sharedPairs(raw)
+    top = parseSharedLines(raw)
+  } yield if (List.len(all) > 20) List.append(top, Str.concat("... and ", Str.concat(Str.fromInt(List.len(all) - 20), " more shared keys (Export shared data writes all)"))) else top
+
 def loadSharedLines(session: Session): IO[Unit] =
-  if (Signal.get(session.testMode) != 0) IO.pure(Signal.set(session.sharedLines, []: List[String])) else readSharedRaw().flatMap(raw => IO.pure(Signal.set(session.sharedLines, parseSharedLines(raw))))
+  if (Signal.get(session.testMode) != 0) IO.pure(Signal.set(session.sharedLines, []: List[String])) else readSharedRaw().flatMap(raw => IO.pure(Signal.set(session.sharedLines, sharedCardLines(raw))))
 
 def toolCmd(home: String, dir: String, exe: String, args: String, sharedFile: String): String =
   Str.concat("cd ", Str.concat(quote(dir), Str.concat(" && ", Str.concat(childEnv(), Str.concat(sharedEnvPrefix(sharedFile), Str.concat(homePrefix(home), Str.concat(quote(exe), args)))))))
@@ -536,12 +550,16 @@ def localSharedRule(hintText: String): String =
 
 def localSharedDigest(raw: String): String =
   for {
-    pairs = List.take(sharedPairs(raw), 6)
+    all = sharedPairs(raw)
+    total = List.len(all)
+    pairs = List.take(all, 6)
+    note = if (total > 6) Str.concat("; showing first 6 of ", Str.concat(Str.fromInt(total), " shared keys")) else ""
+    head = Str.concat("Existing shared workspace Store values (Store.getShared keys", Str.concat(note, """):
+"""))
     lines = List.map(pairs, pair => Str.concat(pair._1, Str.concat(" = ", Str.take(pair._2, 100))))
     body = List.join(lines, """
 """)
-  } yield if (List.isEmpty(pairs)) "" else Str.take(Str.concat("""Existing shared workspace Store values (Store.getShared keys):
-""", body), 900)
+  } yield if (List.isEmpty(pairs)) "" else Str.take(Str.concat(head, body), 900)
 
 def localFixRules(revise: Bool, hintText: String): String =
   Str.concat(localToolRules(revise, hintText), " The previous source failed Scuzz check or its Headless gate. Fix every reported error. Keep the requested behavior.")
