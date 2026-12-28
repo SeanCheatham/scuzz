@@ -415,7 +415,7 @@ def argMismatch(callee: String, w: String, got: String, span: (String, Int)): Ou
   bad(argMismatchHint(w, got, argMismatchMsg(argMismatchWant(callee, w), got)), span)
 
 def argMismatchHint(w: String, got: String, base: String): String =
-  if (Str.startsWith(w, "Signal[") && !Str.startsWith(got, "Signal[")) Str.concat(base, " (pass the Signal itself or wrap the plain value in Signal.make(...); do not pass Signal.get(...) here)") else if (Str.startsWith(got, "Signal[") && !Str.startsWith(w, "Signal[") && Str.len(w) > 1) Str.concat(base, " (got a Signal: read its value with Signal.get(...) or pass the Signal to a Signal parameter)") else if (Str.startsWith(w, "IO[") && got == "Unit") Str.concat(base, " (wrap the pure Unit value in IO.pure(()))") else base
+  if (Str.startsWith(w, "Signal[") && !Str.startsWith(got, "Signal[")) Str.concat(base, " (pass the Signal itself or wrap the plain value in Signal.make(...); do not pass Signal.get(...) here)") else if (Str.startsWith(got, "Signal[") && !Str.startsWith(w, "Signal[") && Str.len(w) > 1) Str.concat(base, " (got a Signal: read its value with Signal.get(...) or pass the Signal to a Signal parameter)") else if (Str.startsWith(w, "IO[") && got == "Unit") Str.concat(base, " (wrap the pure Unit value in IO.pure(()))") else if (Str.startsWith(got, "IO[")) Str.concat(base, " (got an IO value: bind it with name <- expr in a for block to run it and read its payload)") else base
 
 def argMismatchWant(callee: String, w: String): String =
   if (callee == "IO.println") "expected String, got " else Str.concat(callee, Str.concat(" arg type mismatch: expected ", Str.concat(w, ", got ")))
@@ -1918,7 +1918,7 @@ def bindingNamesErr(bindings: List[(String, Ty)]): String =
   if (List.isEmpty(bindings)) "" else if (List.exists(List.tail(bindings), binding => binding._1 == List.at(bindings, 0)._1)) Str.concat("binding pattern repeats name ", List.at(bindings, 0)._1) else bindingNamesErr(List.tail(bindings))
 
 def inferForBind2(checkErased: Bool, allBinds: List[Bind], d: Bool, name: String, v: Expr, vo: Out, rest: List[Bind], body: Expr, env: List[(String, Ty)], funs: Ftab, ens: List[En], errTy: String, span: (String, Int)): Out =
-  if (hasErr(vo)) vo else if (d && !isIo(tyStr(vo))) bad(Str.concat("<- needs IO, got ", tyStr(vo)), span) else inferForBindOwner(ownerPatErr(name, if (d) ioPayload(tyStr(vo)) else tyStr(vo), ens), checkErased, allBinds, d, name, v, vo, rest, body, env, funs, ens, errTy, span)
+  if (hasErr(vo)) vo else if (d && !isIo(tyStr(vo))) bad(Str.concat("<- needs IO, got ", Str.concat(tyStr(vo), " (bind pure values with name = expr instead of <-)")), span) else inferForBindOwner(ownerPatErr(name, if (d) ioPayload(tyStr(vo)) else tyStr(vo), ens), checkErased, allBinds, d, name, v, vo, rest, body, env, funs, ens, errTy, span)
 
 def inferForBindOwner(err: String, checkErased: Bool, allBinds: List[Bind], d: Bool, name: String, v: Expr, vo: Out, rest: List[Bind], body: Expr, env: List[(String, Ty)], funs: Ftab, ens: List[En], errTy: String, span: (String, Int)): Out =
   if (err != "") bad(err, span) else inferForBindResult(resultBindErr(name, if (d) ioPayload(tyStr(vo)) else tyStr(vo), !isVerifyContext(env, funs), rest, body, ens), checkErased, allBinds, d, name, v, vo, rest, body, env, funs, ens, errTy, span)
