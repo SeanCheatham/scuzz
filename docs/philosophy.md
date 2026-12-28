@@ -199,6 +199,9 @@ Live startup and `Close` load that card, and `Refresh data` reloads it on tap.
 `Export shared data` copies the shared Store file to `build/os/shared-store-export.json` relative to the OS working directory and reports the canonical export path in the diagnostic.
 `Export shared data` handles write errors through `IO.attempt` and reports `Shared data export failed` on failure.
 In simulation `Export shared data` sets a simulation message without file writes.
+`Import shared data` reads `build/os/shared-store-export.json` relative to the OS working directory and merges up to 200 non-empty keys into shared Store through `Store.setShared` (under the cross-process lock), preserving keys that are not in the export.
+After a successful import the card reloads and the diagnostic reports the imported key count and canonical path; a missing export file or failed merge reports an explicit message without touching other keys.
+In simulation `Import shared data` sets a simulation message without file writes.
 Kimi tool generation reads the shared Store file and appends up to 12 keys with capped value samples to the tool request (`sharedDigestFromJson`) so related tools can reuse existing key and field names without the user restating them.
 Kimi chat receives a capped snapshot of current shared Store keys and values (`sharedChatDigest`) next to the saved tool digest so it can answer questions about workspace data.
 The smoke run must exit cleanly, leave non-empty labels, and keep the typed text in that field when the same field label remains present. A smoke state failure triggers the same repair path as a check failure.

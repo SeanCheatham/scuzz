@@ -184,6 +184,38 @@ def exportSharedData(session: Session): IO[Unit] =
 }
 } yield Signal.set(session.diagnostic, sharedExportText(sharedExportPath(dir), ok))
 
+def sharedImportPairs(raw: String): List[(String, String)] =
+  List.take(List.filter(sharedPairs(raw), pair => pair._1 != ""), 200)
+
+def sharedImportText(absFile: String, count: Int, ok: Bool): String =
+  if (ok) Str.concat("Imported ", Str.concat(Str.fromInt(count), Str.concat(" shared keys from ", absFile))) else Str.concat("Shared data import failed from ", absFile)
+
+def sharedImportMissingText(absFile: String): String =
+  Str.concat("No shared export file to import at ", absFile)
+
+def mergeSharedGo(pairs: List[(String, String)]): IO[Int] =
+  List.head(pairs) match {
+    case Option.None => IO.pure(0)
+    case Option.Some(pair) => for {
+  _ <- Store.setShared(pair._1, pair._2)
+  rest <- mergeSharedGo(List.tail(pairs))
+} yield rest + 1
+  }
+
+def importSharedData(session: Session): IO[Unit] =
+  if (Signal.get(session.testMode) != 0) IO.pure(Signal.set(session.diagnostic, "Imported shared data in simulation.")) else for {
+  dir <- Fs.canonicalize("build/os").handleErrorWith(_ => IO.pure("build/os"))
+  path = sharedExportPath(dir)
+  existsHit <- Fs.exists("build/os/shared-store-export.json").handleErrorWith(_ => IO.pure(0))
+  raw <- if (existsHit == 0) IO.pure("") else loadSharedText("build/os/shared-store-export.json")
+  pairs = sharedImportPairs(raw)
+  r <- if (existsHit == 0) IO.pure(-1) else IO.attempt(mergeSharedGo(pairs)).map(res => res match {
+  case Result.Ok(n) => n
+  case Result.Err(_) => -1
+})
+  _ <- if (r >= 0) loadSharedLines(session) else IO.pure(())
+} yield Signal.set(session.diagnostic, if (existsHit == 0) sharedImportMissingText(path) else sharedImportText(path, r, r >= 0))
+
 def loadSharedLines(session: Session): IO[Unit] =
   if (Signal.get(session.testMode) != 0) IO.pure(Signal.set(session.sharedLines, []: List[String])) else readSharedRaw().flatMap(raw => IO.pure(Signal.set(session.sharedLines, parseSharedLines(raw))))
 
@@ -1568,7 +1600,7 @@ def pane(session: Session, draft: Signal[String]): View =
     noSharedLines = Signal.map(session.sharedLines, xs => if (List.isEmpty(xs)) 1 else 0)
     state = Signal.map(session.stage, stageText)
     summaryTitle = Signal.map(session.summary, text => if (text == "") "" else "Model summary")
-  } yield View.scroll(View.padding(16, View.gap(12, View.column([View.row([View.icon(Icon.plus(), Theme.accent()), View.heading(2, View.text("Tools"))]), View.textColor(Theme.muted(), View.text("Describe a tool in the chat field, or discuss it in chat first. Create here with the provider from Settings. Scuzz checks and runs each candidate before Open.")), View.showWhen(hasSaved, 1, View.gap(8, View.each(session.saved, tool => savedRow(session, tool)))), View.wrap([View.showWhen(idle, 1, createControl(session, draft, false)), View.showWhen(accepted, 1, View.showWhen(idle, 1, createControl(session, draft, true))), View.showWhen(ready, 1, View.button("Accept", _ => accept(session))), View.showWhen(ready, 1, rejectControl(session)), View.showWhen(canOpen, 1, openControl(session)), View.showWhen(opened, 1, closeControl(session)), View.showWhen(selectedStage(session), 1, deleteControl(session)), View.showWhen(selectedStage(session), 1, resetDataControl(session)), View.showWhen(session.undoAvailable, 1, undoControl(session)), View.showWhen(busyStage(session), 1, cancelControl(session))]), View.showWhen(hasPreview, 1, View.card(View.padding(8, View.gap(6, View.column([View.textColor(Theme.muted(), View.text("Candidate preview")), View.each(session.previewList, b => previewImageView(b))]))))), View.card(View.padding(16, View.gap(8, View.column([View.bindText(state), View.showWhen(hasGen, 1, View.bindText(session.selectedGenLabel)), View.showWhen(hasSummary, 1, View.column([View.textColor(Theme.muted(), View.bindText(summaryTitle)), View.bindText(session.summary)])), View.showWhen(hasDiagnostic, 1, View.bindText(session.diagnostic)), sourceToggleRow(session, canOpen), sourcePreviewBox(session)])))), View.card(View.padding(12, View.gap(6, View.column([View.text("Shared workspace data"), View.textColor(Theme.muted(), View.text("Shared Store keys visible to every tool.")), View.showWhen(noSharedLines, 1, View.textColor(Theme.muted(), View.text("No shared keys yet."))), View.showWhen(hasSharedLines, 1, View.each(session.sharedLines, line => View.text(line))), View.wrap([View.outlinedButton("Refresh data", _ => loadSharedLines(session)), View.outlinedButton("Export shared data", _ => exportSharedData(session))])]))))]))))
+  } yield View.scroll(View.padding(16, View.gap(12, View.column([View.row([View.icon(Icon.plus(), Theme.accent()), View.heading(2, View.text("Tools"))]), View.textColor(Theme.muted(), View.text("Describe a tool in the chat field, or discuss it in chat first. Create here with the provider from Settings. Scuzz checks and runs each candidate before Open.")), View.showWhen(hasSaved, 1, View.gap(8, View.each(session.saved, tool => savedRow(session, tool)))), View.wrap([View.showWhen(idle, 1, createControl(session, draft, false)), View.showWhen(accepted, 1, View.showWhen(idle, 1, createControl(session, draft, true))), View.showWhen(ready, 1, View.button("Accept", _ => accept(session))), View.showWhen(ready, 1, rejectControl(session)), View.showWhen(canOpen, 1, openControl(session)), View.showWhen(opened, 1, closeControl(session)), View.showWhen(selectedStage(session), 1, deleteControl(session)), View.showWhen(selectedStage(session), 1, resetDataControl(session)), View.showWhen(session.undoAvailable, 1, undoControl(session)), View.showWhen(busyStage(session), 1, cancelControl(session))]), View.showWhen(hasPreview, 1, View.card(View.padding(8, View.gap(6, View.column([View.textColor(Theme.muted(), View.text("Candidate preview")), View.each(session.previewList, b => previewImageView(b))]))))), View.card(View.padding(16, View.gap(8, View.column([View.bindText(state), View.showWhen(hasGen, 1, View.bindText(session.selectedGenLabel)), View.showWhen(hasSummary, 1, View.column([View.textColor(Theme.muted(), View.bindText(summaryTitle)), View.bindText(session.summary)])), View.showWhen(hasDiagnostic, 1, View.bindText(session.diagnostic)), sourceToggleRow(session, canOpen), sourcePreviewBox(session)])))), View.card(View.padding(12, View.gap(6, View.column([View.text("Shared workspace data"), View.textColor(Theme.muted(), View.text("Shared Store keys visible to every tool.")), View.showWhen(noSharedLines, 1, View.textColor(Theme.muted(), View.text("No shared keys yet."))), View.showWhen(hasSharedLines, 1, View.each(session.sharedLines, line => View.text(line))), View.wrap([View.outlinedButton("Refresh data", _ => loadSharedLines(session)), View.outlinedButton("Export shared data", _ => exportSharedData(session)), View.outlinedButton("Import shared data", _ => importSharedData(session))])]))))]))))
 
 def catalogDigest(saved: List[Saved]): String =
   if (List.isEmpty(saved)) "Saved workspace tools: none yet." else Str.concat("Saved workspace tools: ", List.join(List.map(List.take(saved, 20), t => t.summary), ", "))
