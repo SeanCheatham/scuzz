@@ -381,25 +381,29 @@ def seedGateShared(gateShared: String): IO[Unit] =
 
 def runGate(exe: String, dir: String): IO[Unit] =
   for {
-    sharedFile <- gateSharedPath(dir)
-    _ <- seedGateShared(sharedFile)
+    gateShared <- gateSharedPath(dir)
+    _ <- seedGateShared(gateShared)
     checked <- IO.timeout(120000, Sys.exec(Str.concat(quote(exe), Str.concat(" check ", quote(dir)))))
     _ <- if (checked._1 == 0) IO.pure(()) else IO.fail(commandError("generated tool failed scuzz check", checked))
     home <- crateHome()
-    painted <- IO.timeout(120000, Sys.exec(toolCmd(home, dir, exe, " run --target headless --exec '' --dump build/gate-init.json .", sharedFile)))
+    painted <- IO.timeout(120000, Sys.exec(toolCmd(home, dir, exe, " run --target headless --exec '' --dump build/gate-init.json .", gateShared)))
     _ <- if (painted._1 == 0) IO.pure(()) else IO.fail(commandError("generated tool failed its finite Headless run", painted))
     initRaw <- Fs.read(Fs.join(dir, "build/gate-init.json"))
     storePath = Fs.join(Fs.join(dir, ".scuzz"), "store.json")
     storeHit <- Fs.exists(storePath)
     hadStore = storeHit != 0
     prior <- if (hadStore) Fs.read(storePath).handleErrorWith(_ => IO.pure("")) else IO.pure("")
+    sHit <- Fs.exists(gateShared)
+    sHad = sHit != 0
+    sPrior <- if (sHad) Fs.read(gateShared).handleErrorWith(_ => IO.pure("")) else IO.pure("")
     smokeArg = Str.concat(" run --target headless --exec ", Str.concat(quote(smokeScript(initRaw)), " --dump build/gate-after.json ."))
-    smoked <- IO.timeout(120000, Sys.exec(toolCmd(home, dir, exe, smokeArg, sharedFile)))
+    smoked <- IO.timeout(120000, Sys.exec(toolCmd(home, dir, exe, smokeArg, gateShared)))
     _ <- restoreStoreFile(storePath, hadStore, prior)
+    _ <- restoreStoreFile(gateShared, sHad, sPrior).handleErrorWith(_ => IO.pure(()))
     _ <- if (smoked._1 == 0) IO.pure(()) else IO.fail(commandError("generated tool failed its Headless interaction smoke run", smoked))
     afterRaw <- Fs.read(Fs.join(dir, "build/gate-after.json")).handleErrorWith(_ => IO.pure(""))
     _ <- if (smokeStateOk(initRaw, afterRaw)) IO.pure(()) else IO.fail("generated tool smoke left an empty view or lost typed field input")
-    reloaded <- IO.timeout(120000, Sys.exec(toolCmd(home, dir, exe, " run --target headless --exec '' .", sharedFile)))
+    reloaded <- IO.timeout(120000, Sys.exec(toolCmd(home, dir, exe, " run --target headless --exec '' .", gateShared)))
     _ <- if (reloaded._1 == 0) IO.pure(()) else IO.fail(commandError("generated tool failed its Headless reload after smoke", reloaded))
   } yield ()
 
@@ -541,7 +545,7 @@ def publish(session: Session, candidate: Candidate): Unit =
   } yield Signal.set(session.stage, 2)
 
 def localKitFacts(): String =
-  "Tool kit facts: View.checkbox(sig, label) and View.switch(sig, label) take Signal[Int] (1 is on, 0 is off), never Signal[Bool]. View.slider(value, label, min, max, step) takes Signal[Int] and positive Int step. View.segmented(selected, label, choices) takes Signal[Int] index and List[String]. View.select(selected, label, optionsSignal) takes exactly 3 args: Signal[Int] index and Signal[List[String]]. View.editor(textSignal) edits Signal[String]. View.divider() takes 0 args. Never use View.spacer, View.label, Signal.init, or a Time module. List.map, List.filter, and View.each pass one item and no index: use x => expr, never (x, i) =>. (a, b) => only matches one tuple arg like List.foldLeft. Remove by value with List.filter(items, item => item != target). Only these icons exist: Icon.plus(), Icon.check(), Icon.close(), Icon.book(), Icon.code(), Icon.link(), Icon.settings(), Icon.send(). Never use Icon.trash(). Str.toInt(text, default) returns Int. Str.parseInt(text) and Float.parse(text) return Result. For decimals or unit conversions use Float.parse and Float.format(v, 2) with Float arithmetic. Bind Store.get, Store.set, Ui.run with <-. Bind Signal.get with = and Signal.set with _ =. A match arm body is ONE expression: write case Result.Ok(v) => IO.pure(Signal.set(out, Float.format(v, 2))) and case Result.Err(_) => IO.pure(Signal.set(out, \"Enter a number\")) on one line each, or one inline for { ... } yield () on one line for several steps. Never put unbraced statement lines after =>. Keep source under 45 compact lines and put View.column or View.row lists on one line. A handler with only _ = Signal.set steps and no <- IO call returns IO.pure(Signal.set(...)), never a pure for. Never join strings with +; use Str.concat(a, b) or interpolation. Pure bindings use name = expr, never let name = expr. summary is a short tool name of 2 to 6 words."
+  "Tool kit facts: View.checkbox(sig, label) and View.switch(sig, label) take Signal[Int] (1 is on, 0 is off), never Signal[Bool]. View.slider(value, label, min, max, step) takes Signal[Int] and positive Int step. View.segmented(selected, label, choices) takes Signal[Int] index and List[String]. View.select(selected, label, optionsSignal) takes exactly 3 args: Signal[Int] index and Signal[List[String]]. View.editor(textSignal) edits Signal[String]. View.divider() takes 0 args. View.scroll defaults to 64px preferred height: for short lists omit View.scroll and use plain View.column with View.each, and for long lists use View.expanded(1, View.scroll(...)). Never use View.spacer, View.label, Signal.init, or a Time module. List.map, List.filter, and View.each pass one item and no index: use x => expr, never (x, i) =>. (a, b) => only matches one tuple arg like List.foldLeft. Remove by value with List.filter(items, item => item != target). Only these icons exist: Icon.plus(), Icon.check(), Icon.close(), Icon.book(), Icon.code(), Icon.link(), Icon.settings(), Icon.send(). Never use Icon.trash(). Str.toInt(text, default) returns Int. Str.parseInt(text) and Float.parse(text) return Result. For decimals or unit conversions use Float.parse and Float.format(v, 2) with Float arithmetic. Bind Store.get, Store.set, Ui.run with <-. Bind Signal.get with = and Signal.set with _ =. A match arm body is ONE expression: write case Result.Ok(v) => IO.pure(Signal.set(out, Float.format(v, 2))) and case Result.Err(_) => IO.pure(Signal.set(out, \"Enter a number\")) on one line each, or one inline for { ... } yield () on one line for several steps. Never put unbraced statement lines after =>. Keep source under 45 compact lines and put View.column or View.row lists on one line. A handler with only _ = Signal.set steps and no <- IO call returns IO.pure(Signal.set(...)), never a pure for. Never join strings with +; use Str.concat(a, b) or interpolation. Pure bindings use name = expr, never let name = expr. summary is a short tool name of 2 to 6 words."
 
 def localToolRules(revise: Bool, hintText: String): String =
   for {

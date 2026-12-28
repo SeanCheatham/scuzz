@@ -183,7 +183,7 @@ The current request and raw model reply live under `build/os/generation/`.
 Scuzz resolves the CLI through `SCUZZ`, then `SCUZZ_HOME/bin/scuzz`, then `scuzz` on PATH.
 It formats the candidate with `scuzz fmt`, stores the formatted source as the candidate source, then checks it and runs it on Headless before enabling Open.
 It also builds a finite Headless interaction script from the initial structural dump. The script taps up to the first two tap targets that are not tab headers (or the first two taps when only tab headers exist) and selects and types into the first field when one exists.
-Every gate Headless run uses a candidate-local copy `build/gate-shared-store.json` seeded from the workspace shared Store and passed through `SCUZZ_OS_SHARED_STORE`. Gate startup and smoke writes never write or restore over the live shared Store file.
+Every gate Headless run uses a candidate-local copy `build/gate-shared-store.json` seeded from the workspace shared Store and passed through `SCUZZ_OS_SHARED_STORE`. Gate startup and smoke writes never write or restore over the live shared Store file. After smoke the gate restores the gate copy from its seeded bytes before the final `reloaded` run, so preview `snapshot.png` renders clean pre-smoke startup state rather than smoke-added items.
 It restores candidate private Store data after the smoke script and reloads the candidate on Headless.
 A passing candidate shows its Headless `build/snapshot.png` image in the Tools pane before Open and Accept.
 Accept, selection of a saved tool, Reject, and Cancel clear that preview image.

@@ -575,7 +575,7 @@ oracle bubbleDraftTextCapsAndTrims(): Bool =
   Main.toolDraftText("  Build a timer  ") == "Build a timer" && Str.len(Main.toolDraftText(Str.repeat("x", 2500))) == 2000
 
 oracle localSharedRulesAndDigest(): Bool =
-  Str.contains(Tool.localSharedRule("shared counter"), "Store.setShared") && Str.contains(Tool.localSharedRule("shared counter"), "Store.appendShared") && Str.contains(Tool.localToolRules(false, "shared counter tool"), "Store.getShared") && !Str.contains(Tool.localToolRules(false, "simple counter"), "Store.getShared") && Str.contains(Tool.localSharedDigest("{\"a.b\":\"42\"}"), "a.b = 42") && Tool.localSharedDigest("{}") == "" && Str.len(Tool.localSharedDigest("bad")) == 0
+  Str.contains(Tool.localSharedRule("shared counter"), "Store.setShared") && Str.contains(Tool.localSharedRule("shared counter"), "Store.appendShared") && Str.contains(Tool.localKitFacts(), "defaults to 64px preferred height") && Str.contains(Tool.localToolRules(false, "shared counter tool"), "Store.getShared") && !Str.contains(Tool.localToolRules(false, "simple counter"), "Store.getShared") && Str.contains(Tool.localSharedDigest("{\"a.b\":\"42\"}"), "a.b = 42") && Tool.localSharedDigest("{}") == "" && Str.len(Tool.localSharedDigest("bad")) == 0
 
 oracle kimiEnumBlockChecks(): Bool =
   Str.contains(Kimi.complexBlocksFor("Tasks with priority levels"), "enum Priority:") && !Str.contains(Kimi.complexBlocksFor("plain counter"), "enum Priority:") && Tool.sourceOk(Kimi.enumJsonExample())
