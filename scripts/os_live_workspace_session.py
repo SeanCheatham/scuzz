@@ -191,7 +191,7 @@ def main():
         os_client.tap("Apps")
         os_client.wait_for(lambda d, c: f"Open {writer['summary']}" in labels_of(d), 20, "launcher Open writer")
         os_client.tap(f"Open {writer['summary']}")
-        os_client.wait_for(lambda d, c: c.sig("stage") == 4, 120, "first window open")
+        os_client.wait_for(lambda d, c: c.sig("stage") == 4 and c.sig("page") == 2 and len(c.sig("openWindows", [])) == 1, 120, "first window open on launcher")
 
         os_client.tap("Apps")
         os_client.wait_for(lambda d, c: f"Open {reader['summary']}" in labels_of(d), 20, "launcher Open reader")
@@ -200,8 +200,10 @@ def main():
         opened = tool_procs() - base_pids
         print(f"two tool windows open concurrently pids={sorted(opened)}", flush=True)
 
+        os_client.tap("Chat")
+        os_client.wait_for(lambda d, c: c.sig("page") == 0 and "Close" in labels_of(d), 20, "workspace visible before Close")
         os_client.tap("Close")
-        os_client.wait_for(lambda d, c: c.sig("stage") != 4 and not (tool_procs() & opened), 30, "Close stops all child tool processes")
+        os_client.wait_for(lambda d, c: c.sig("stage") != 4 and c.sig("openWindows", []) == [] and not (tool_procs() & opened), 30, "Close stops all child tool processes")
         print("Close stopped both tool windows", flush=True)
 
         # Run both built tools concurrently as Headless server windows on the same shared Store file.

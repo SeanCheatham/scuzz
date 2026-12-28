@@ -4,7 +4,7 @@ record UndoSnap(id: String, summary: String, source: String, gen: String, store:
 
 record Saved(id: String, dir: String, summary: String, source: String, gen: String)
 
-record Session(slot: Ref[List[Process]], stage: Signal[Int], candidateId: Signal[String], candidateDir: Signal[String], candidateSource: Signal[String], acceptedDir: Signal[String], acceptedSource: Signal[String], summary: Signal[String], diagnostic: Signal[String], child: Ref[List[Int]], openStage: Signal[Int], epoch: Signal[Int], testMode: Signal[Int], saved: Signal[List[Saved]], savedCount: Signal[Int], selectedId: Signal[String], reviseMode: Signal[Int], provider: Signal[Int], apiKey: Kimi.Secret, context: Signal[String], showSource: Signal[Int], sourceText: Signal[String], candidateGen: Signal[String], selectedGenLabel: Signal[String], undoAvailable: Signal[Int], prevSource: Signal[String], prevSummary: Signal[String], undoStack: Signal[List[UndoSnap]], previewList: Signal[List[Bytes]], sharedLines: Signal[List[String]], sharedConfirm: Signal[Int], privateLines: Signal[List[String]], sharedEditKey: Signal[String], sharedEditValue: Signal[String], sharedRestoreConfirm: Signal[Int], toolResetConfirm: Signal[Int], toolDeleteConfirm: Signal[Int])
+record Session(slot: Ref[List[Process]], stage: Signal[Int], candidateId: Signal[String], candidateDir: Signal[String], candidateSource: Signal[String], acceptedDir: Signal[String], acceptedSource: Signal[String], summary: Signal[String], diagnostic: Signal[String], openWindows: Signal[List[(String, Int)]], openStage: Signal[Int], epoch: Signal[Int], testMode: Signal[Int], saved: Signal[List[Saved]], savedCount: Signal[Int], selectedId: Signal[String], reviseMode: Signal[Int], provider: Signal[Int], apiKey: Kimi.Secret, context: Signal[String], showSource: Signal[Int], sourceText: Signal[String], candidateGen: Signal[String], selectedGenLabel: Signal[String], undoAvailable: Signal[Int], prevSource: Signal[String], prevSummary: Signal[String], undoStack: Signal[List[UndoSnap]], previewList: Signal[List[Bytes]], sharedLines: Signal[List[String]], sharedConfirm: Signal[Int], privateLines: Signal[List[String]], sharedEditKey: Signal[String], sharedEditValue: Signal[String], sharedRestoreConfirm: Signal[Int], toolResetConfirm: Signal[Int], toolDeleteConfirm: Signal[Int])
 
 import Generate.Process
 
@@ -24,7 +24,7 @@ def make(slot: Ref[List[Process]], provider: Signal[Int], apiKey: Kimi.Secret, c
     savedCount = Signal.make(0)
     selectedId = Signal.make("")
     reviseMode = Signal.make(0)
-    child <- Ref.of([]: List[Int])
+    openWindows = Signal.make([]: List[(String, Int)])
     showSource = Signal.make(0)
     sourceText = Signal.make("")
     candidateGen = Signal.make("")
@@ -46,7 +46,7 @@ def make(slot: Ref[List[Process]], provider: Signal[Int], apiKey: Kimi.Secret, c
     mode <- Sys.getenv("SCUZZ_TESTRT")
     _ = Signal.set(testMode, if (mode == "") 0 else 1)
     _ = Property.sometimes("workspaceTools")
-    session = Session(slot, stage, candidateId, candidateDir, candidateSource, acceptedDir, acceptedSource, summary, diagnostic, child, openStage, epoch, testMode, saved, savedCount, selectedId, reviseMode, provider, apiKey, context, showSource, sourceText, candidateGen, selectedGenLabel, undoAvailable, prevSource, prevSummary, undoStack, previewList, sharedLines, sharedConfirm, privateLines, sharedEditKey, sharedEditValue, sharedRestoreConfirm, toolResetConfirm, toolDeleteConfirm)
+    session = Session(slot, stage, candidateId, candidateDir, candidateSource, acceptedDir, acceptedSource, summary, diagnostic, openWindows, openStage, epoch, testMode, saved, savedCount, selectedId, reviseMode, provider, apiKey, context, showSource, sourceText, candidateGen, selectedGenLabel, undoAvailable, prevSource, prevSummary, undoStack, previewList, sharedLines, sharedConfirm, privateLines, sharedEditKey, sharedEditValue, sharedRestoreConfirm, toolResetConfirm, toolDeleteConfirm)
     _ <- if (mode != "") IO.pure(()) else restore(session).flatMap(_ => loadSharedLines(session)).flatMap(_ => loadSelectedPrivateLines(session))
   } yield session
 
@@ -1384,15 +1384,58 @@ def toolDeleteModal(session: Session): View =
 def closeOnePid(pid: Int): IO[Unit] =
   Sys.kill(pid).handleErrorWith(_ => IO.pure(())).flatMap(_ => Sys.childClose(pid).handleErrorWith(_ => IO.pure(())))
 
+private def alivePidsGo(pids: List[Int], acc: List[Int]): IO[List[Int]] =
+  List.head(pids) match {
+    case Option.None => IO.pure(acc)
+    case Option.Some(pid) => for {
+  a <- Sys.alive(pid).handleErrorWith(_ => IO.pure(0))
+  rest <- alivePidsGo(List.tail(pids), if (a != 0) List.append(acc, pid) else acc)
+} yield rest
+  }
+
+private def waitPidsStopped(pids: List[Int], triesLeft: Int): IO[List[Int]] =
+  for {
+    alive <- alivePidsGo(pids, [])
+    rest <- if (List.isEmpty(alive) || triesLeft <= 0) IO.pure(alive) else for {
+  _ <- IO.sleep(50)
+  r <- waitPidsStopped(alive, triesLeft - 1)
+} yield r
+  } yield rest
+
 def close(session: Session): IO[Unit] =
   for {
-    pids <- Ref.get(session.child)
+    pairs = Signal.get(session.openWindows)
+    pids = List.filter(List.map(pairs, pair => pair._2), pid => pid > 0)
     from = Signal.get(session.openStage)
     _ <- IO.foreachDiscard(pids, p => closeOnePid(p))
-    _ <- Ref.set(session.child, []: List[Int])
-    _ = if (Signal.get(session.stage) == 4) Signal.set(session.stage, from) else ()
+    stillAlive <- waitPidsStopped(pids, 40)
+    rest = List.filter(pairs, pair => List.contains(stillAlive, pair._2))
+    _ = Signal.set(session.openWindows, rest)
+    _ = if (List.isEmpty(rest) && Signal.get(session.stage) == 4) Signal.set(session.stage, from) else ()
     _ <- loadSharedLines(session)
     _ <- loadSelectedPrivateLines(session)
+  } yield ()
+
+def closeWindowDir(session: Session, dir: String): IO[Unit] =
+  if (Signal.get(session.testMode) != 0) IO.pure(closeWindowDirFake(session, dir)) else for {
+  pairs = Signal.get(session.openWindows)
+  pid = pidForDir(pairs, dir)
+  _ <- if (pid <= 0) IO.pure(()) else closeOnePid(pid)
+  still <- if (pid <= 0) IO.pure([]: List[Int]) else waitPidsStopped([pid], 40)
+  stopped = pid <= 0 || List.isEmpty(still)
+  rest = if (stopped) removeOpenDir(pairs, dir) else pairs
+  _ = Signal.set(session.openWindows, rest)
+  _ = if (stopped && List.isEmpty(rest) && Signal.get(session.stage) == 4) Signal.set(session.stage, Signal.get(session.openStage)) else ()
+  _ = if (stopped) () else Signal.set(session.diagnostic, "Tool window is still closing; try Close again.")
+  _ <- loadSharedLines(session)
+  _ <- loadSelectedPrivateLines(session)
+} yield ()
+
+private def closeWindowDirFake(session: Session, dir: String): Unit =
+  for {
+    rest = removeOpenDir(Signal.get(session.openWindows), dir)
+    _ = Signal.set(session.openWindows, rest)
+    _ = if (Signal.get(session.stage) == 4 && List.isEmpty(rest)) Signal.set(session.stage, Signal.get(session.openStage)) else ()
   } yield ()
 
 def unsavedCandidateDir(session: Session): String =
@@ -1723,9 +1766,18 @@ def selectSaved(session: Session, tool: Saved): Unit =
   _ = Signal.set(session.undoAvailable, undoAvailableFor(Signal.get(session.undoStack), tool.id))
 } yield Signal.set(session.stage, 3)
 
+def selectSavedInWindow(session: Session, tool: Saved): Unit =
+  if (Signal.get(session.stage) != 4) selectSaved(session, tool) else for {
+  _ = Property.sometimes("toolSelected")
+  _ = rememberSaved(session, Signal.get(session.saved), tool)
+  _ = Signal.set(session.diagnostic, "")
+  _ = Signal.set(session.undoAvailable, undoAvailableFor(Signal.get(session.undoStack), tool.id))
+} yield ()
+
 def closeFake(session: Session): Unit =
   if (Signal.get(session.stage) == 4) for {
   _ = Property.sometimes("toolClosed")
+  _ = Signal.set(session.openWindows, []: List[(String, Int)])
 } yield Signal.set(session.stage, Signal.get(session.openStage)) else ()
 
 def createFake(session: Session, draft: Signal[String], revise: Bool): Unit =
@@ -1759,9 +1811,15 @@ def launchSaved(session: Session, tool: Saved): IO[Unit] =
 } yield ()
 
 def launchSavedFake(session: Session, tool: Saved): Unit =
-  if (Signal.get(session.stage) == 1 || Signal.get(session.stage) == 2 || Signal.get(session.stage) == 4) () else for {
-  _ = selectSaved(session, tool)
-} yield openFake(session)
+  if (Signal.get(session.stage) == 1 || Signal.get(session.stage) == 2) () else for {
+  _ = rememberSaved(session, Signal.get(session.saved), tool)
+  openAlready = hasOpenDir(Signal.get(session.openWindows), tool.dir)
+  _ = if (openAlready) Signal.set(session.diagnostic, launchAlreadyOpenDiag(tool.summary)) else Signal.set(session.diagnostic, "")
+  _ = if (openAlready) () else if (Signal.get(session.stage) != 4) Signal.set(session.openStage, Signal.get(session.stage)) else ()
+  _ = if (openAlready) () else Signal.set(session.openWindows, addOpenDir(Signal.get(session.openWindows), tool.dir, -1))
+  _ = if (openAlready) () else Property.sometimes("toolOpened")
+  _ = Signal.set(session.stage, if (openAlready) Signal.get(session.stage) else 4)
+} yield ()
 
 def savedCountText(n: Int): String =
   if (n == 0) "0 saved apps" else if (n == 1) "1 saved app" else Str.concat(Str.fromInt(n), " saved apps")
@@ -1771,34 +1829,53 @@ def launcherMeta(tool: Saved): String =
 
 def openFake(session: Session): Unit =
   if (Signal.get(session.stage) != 2 && Signal.get(session.stage) != 3) () else for {
+  dir = if (Signal.get(session.stage) == 2) Signal.get(session.candidateDir) else Signal.get(session.acceptedDir)
   _ = Property.sometimes("toolOpened")
   _ = Signal.set(session.openStage, Signal.get(session.stage))
+  _ = Signal.set(session.openWindows, addOpenDir(Signal.get(session.openWindows), dir, -1))
   _ = Signal.set(session.diagnostic, "")
 } yield Signal.set(session.stage, 4)
 
-def openDir(session: Session, dir: String, title: String): IO[Unit] =
+def hasOpenDir(pairs: List[(String, Int)], dir: String): Bool =
+  List.exists(pairs, pair => pair._1 == dir)
+
+def addOpenDir(pairs: List[(String, Int)], dir: String, pid: Int): List[(String, Int)] =
+  if (hasOpenDir(pairs, dir)) pairs else List.append(pairs, (dir, pid))
+
+def removeOpenDir(pairs: List[(String, Int)], dir: String): List[(String, Int)] =
+  List.filter(pairs, pair => pair._1 != dir)
+
+def pidForDir(pairs: List[(String, Int)], dir: String): Int =
   for {
-    wasOpen = Signal.get(session.stage) == 4
-    from = if (wasOpen) Signal.get(session.openStage) else Signal.get(session.stage)
-    _ = Signal.set(session.openStage, from)
-    result <- IO.attempt(for {
+    hits = List.filter(pairs, pair => pair._1 == dir)
+  } yield if (List.isEmpty(hits)) -1 else List.getOrElse(hits, 0, ("", -1))._2
+
+def launchAlreadyOpenDiag(title: String): String =
+  Str.concat("Already open: ", title)
+
+def openDir(session: Session, dir: String, title: String): IO[Unit] =
+  if (hasOpenDir(Signal.get(session.openWindows), dir)) IO.pure(Signal.set(session.diagnostic, launchAlreadyOpenDiag(title))) else for {
+  wasOpen = Signal.get(session.stage) == 4
+  from = if (wasOpen) Signal.get(session.openStage) else Signal.get(session.stage)
+  _ = Signal.set(session.openStage, from)
+  result <- IO.attempt(for {
   exe <- cli()
   home <- crateHome()
   sharedFile <- sharedStoreAbs()
   _ <- ensureToolBinary(home, dir, exe, sharedFile)
   pid <- Sys.spawn(openExecCmd(home, dir, sharedFile, title))
 } yield pid)
-    _ <- result match {
+  _ <- result match {
   case Result.Err(error) => IO.pure(for {
   _ = Signal.set(session.diagnostic, Str.take(error, 4096))
 } yield Signal.set(session.stage, if (wasOpen) 4 else from))
-  case Result.Ok(pid) => for {
-  _ <- Ref.update(session.child, pids => List.append(pids, pid))
+  case Result.Ok(pid) => IO.pure(for {
+  _ = Signal.set(session.openWindows, addOpenDir(Signal.get(session.openWindows), dir, pid))
   _ = Signal.set(session.diagnostic, "")
   _ = Signal.set(session.stage, 4)
-} yield ()
+} yield ())
 }
-  } yield ()
+} yield ()
 
 def open(session: Session): IO[Unit] =
   if (Signal.get(session.stage) != 2 && Signal.get(session.stage) != 3) IO.pure(()) else for {

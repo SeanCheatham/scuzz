@@ -201,31 +201,34 @@ def openApps(c: Chat): Unit =
   Signal.set(c.page, 2)
 
 def openSavedAppLive(c: Chat, tool: Tool.Saved): IO[Unit] =
-  Tool.launchSaved(c.tool, tool).flatMap(_ => IO.pure(Signal.set(c.page, 0)))
+  Tool.launchSaved(c.tool, tool)
 
 def openSavedAppFake(c: Chat, tool: Tool.Saved): Unit =
-  for {
-    _ = Tool.launchSavedFake(c.tool, tool)
-  } yield Signal.set(c.page, 0)
+  Tool.launchSavedFake(c.tool, tool)
 
 def selectSavedApp(c: Chat, tool: Tool.Saved): Unit =
   for {
-    _ = Tool.selectSaved(c.tool, tool)
+    _ = Tool.selectSavedInWindow(c.tool, tool)
   } yield Signal.set(c.page, 0)
 
 def appCardActions(c: Chat, tool: Tool.Saved): View =
   for {
+    running = Signal.map(c.tool.openWindows, pairs => if (Tool.hasOpenDir(pairs, tool.dir)) 1 else 0)
+    notRunning = Signal.map(c.tool.openWindows, pairs => if (Tool.hasOpenDir(pairs, tool.dir)) 0 else 1)
     liveBtn = View.button(Str.concat("Open ", tool.summary), _ => openSavedAppLive(c, tool))
     fakeBtn = View.button(Str.concat("Open ", tool.summary), _ => openSavedAppFake(c, tool))
-    openBtn = View.wrap([View.showWhen(c.tool.testMode, 0, liveBtn), View.showWhen(c.tool.testMode, 1, fakeBtn)])
+    openBtn = View.showWhen(notRunning, 1, View.wrap([View.showWhen(c.tool.testMode, 0, liveBtn), View.showWhen(c.tool.testMode, 1, fakeBtn)]))
+    closeBtn = View.showWhen(running, 1, View.outlinedButton(Str.concat("Close ", tool.summary), _ => Tool.closeWindowDir(c.tool, tool.dir)))
     selBtn = View.outlinedButton(Str.concat("Select ", tool.summary), _ => selectSavedApp(c, tool))
-  } yield View.wrap([openBtn, selBtn])
+  } yield View.wrap([openBtn, closeBtn, selBtn])
 
 def appCard(c: Chat, tool: Tool.Saved): View =
   for {
+    running = Signal.map(c.tool.openWindows, pairs => if (Tool.hasOpenDir(pairs, tool.dir)) 1 else 0)
     meta = View.textColor(Theme.muted(), View.text(Tool.launcherMeta(tool)))
+    status = View.showWhen(running, 1, View.textColor(Theme.muted(), View.text("Window running")))
     title = View.text(tool.summary)
-  } yield View.card(View.padding(12, View.column([title, meta, appCardActions(c, tool)])))
+  } yield View.card(View.padding(12, View.column([title, meta, status, appCardActions(c, tool)])))
 
 def appQueryMatch(summary: String, query: String): Bool =
   for {
