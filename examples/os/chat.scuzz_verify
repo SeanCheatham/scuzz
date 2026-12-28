@@ -260,7 +260,7 @@ def workspaceKeepsChatAndTools(t: Timeline): Verdict =
 
 def toolCandidatePassesGate(t: Timeline): Verdict =
   Verdict.onHit(t, "iconleading:Create tool", pair => pair match {
-  case (before, after) => if (Timeline.signalStrHas(t, before, "draft", "invalid tool")) Timeline.signalInt(t, after, "stage") == 0 && Timeline.signalStrHas(t, after, "draft", "invalid tool") && Timeline.signalStrHas(t, after, "acceptedSource", "") && Timeline.a11yHas(t, after, "text:the generated source did not pass scuzz check") && !Timeline.a11yHas(t, after, "outlined:Open") else Timeline.signalInt(t, after, "stage") == 2 && !Timeline.signalStrHas(t, after, "summary", "") && Timeline.signalStrHas(t, after, "draft", "") && Timeline.a11yHas(t, after, "button:Accept") && Timeline.a11yHas(t, after, "outlined:Open")
+  case (before, after) => if (Timeline.signalStrHas(t, before, "draft", "")) Timeline.signalInt(t, after, "stage") == Timeline.signalInt(t, before, "stage") && Timeline.a11yHas(t, after, "text:Describe the tool before creating it.") else if (Timeline.signalStrHas(t, before, "draft", "invalid tool")) Timeline.signalInt(t, after, "stage") == 0 && Timeline.signalStrHas(t, after, "draft", "invalid tool") && Timeline.signalStrHas(t, after, "acceptedSource", "") && Timeline.a11yHas(t, after, "text:the generated source did not pass scuzz check") && !Timeline.a11yHas(t, after, "outlined:Open") else Timeline.signalInt(t, after, "stage") == 2 && !Timeline.signalStrHas(t, after, "summary", "") && Timeline.signalStrHas(t, after, "draft", "") && Timeline.a11yHas(t, after, "button:Accept") && Timeline.a11yHas(t, after, "outlined:Open")
 })
 
 def newChatClearsTurns(t: Timeline): Verdict =
