@@ -231,6 +231,7 @@ Kimi `complexBlocksFor` selects verified prompt reference blocks by keywords: mu
 Kimi tool generation archives failed gate, payload, and final attempts to numbered `build/os/generation/kimi-gate-<n>-*`, `kimi-payload-<n>-*`, and `kimi-final-0-*` files.
 Kimi `complexBlocksFor` also selects `overlayBlock` (modal `View.overlay` layered in `View.stack` with local `View` helper bindings), `imageBlock` (button-only `Net.httpGetBytes`, `Image.decode`, `View.image`, Store-cached status text without binary Store values), and concise `Json.decode` helper-position facts inside `sharedJsonBlock`.
 `SCUZZ_OS_KIMI_PROOF=complex3` runs the modal and HTTP image cases with Headless modal-button discovery, save, restart, image-node, and cached-status checks.
+`python3 scripts/os_shared_tools_session.py` runs a live Kimi OS UI two-tool proof where the second tool discovers the first tool's shared key and format from the shared-data digest. Prompts encode numeric JSON fields with `Json.Int` or `Json.Float` (never strings) and label restored image status honestly when pixels are not persisted.
 Kimi repairs source with full-file rewrites.
 Kimi tool generation and repair use at most three model calls per tool request. An initial payload failure retries with a cause-specific instruction (`initialRetryPrompt`): shorter compact code when the error reports an output limit, and strict schema payload format otherwise. Kimi context-limit errors stop without retry.
 The user can cancel tool generation while it is in progress.
