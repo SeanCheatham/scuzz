@@ -29,6 +29,12 @@ def validSizeSrc(): String =
 def brokenSizeSrc(): String =
   lines(["record Row(size: Int, head: String)", "", "def labelOf(r: Row): String =", "  r.head", "", "@main def main: IO[Unit] =", "  for {", "    row = Row(size = 3, head = missingName)", "    _ <- Ui.run(_ => View.column([View.text(labelOf(row)), View.text(Str.fromInt(row.size))]))", "  } yield ()"])
 
+def extraCloseFixedSrc(): String =
+  "def label(x: Int): String =\n  Str.concat(\"n=\", Str.fromInt(x))\n"
+
+def extraCloseBrokenSrc(): String =
+  "def label(x: Int): String =\n  Str.concat(\"n=\", Str.fromInt(x)))\n"
+
 def commaFixBroken(): String =
   "def pairText(): List[String] =\n  [\"a\" \"b\"]\n"
 
@@ -154,6 +160,7 @@ def proof(): IO[Unit] =
     _ <- must(Repair.finish(unclosedParenFixture()) == Parse.pretty(Parse.parseFile("Main", unclosedParenFixed())) && Repair.report(unclosedParenFixture()) == "[]", "finish inserted missing close paren cleanly")
     _ <- must(Parse.hasParseError(Parse.parseFile("Main", commaFixBroken())) && Parse.hasParseError(Parse.parseFile("Main", arrowFixBroken())), "comma and arrow broken fixtures fail parse")
     _ <- must(Repair.finish(commaFixBroken()) == Parse.pretty(Parse.parseFile("Main", commaFixExpected())) && Repair.finish(arrowFixBroken()) == Parse.pretty(Parse.parseFile("Main", arrowFixExpected())) && Repair.report(commaFixBroken()) == "[]" && Repair.report(arrowFixBroken()) == "[]", "comma or arrow fix mismatch")
+    _ <- must(Parse.hasParseError(Parse.parseFile("Main", extraCloseBrokenSrc())) && Repair.finish(extraCloseBrokenSrc()) == Parse.pretty(Parse.parseFile("Main", extraCloseFixedSrc())) && Repair.report(extraCloseBrokenSrc()) == "[]", "extra close paren removed at parser offset")
     _ <- must(Repair.report(unclosedParenFixed()) == "[]", "fixed paren fixture passes check")
     _ <- must(Str.contains(Repair.editRules(), "View.each(signal, x => view)"), "edit rules omit View.each")
     _ <- must(Str.contains(Repair.prompt("diagnostic", "line"), "x != target"), "repair rules omit removal by value")

@@ -125,13 +125,16 @@ def finish(src: String): String =
   if (Check.check(src) == "[]") src else finishAfterCloseInsert(src, firstCleanSource(closeFixCandidates(src)))
 
 def closeFixCandidates(src: String): List[String] =
-  List.take(notesFixList(src, List.take(Parse.parseErrorNotes(src), 3)), 8)
+  List.take(notesFixList(src, List.take(Parse.parseErrorNotes(src), 3)), 12)
 
 def closeFixOne(src: String, n: Parse.ErrAt): String =
   if (n.hint == ")" || n.hint == "]" || n.hint == "}") insertAtOff(src, n.off, n.hint) else ""
 
+def removeCloseAtOff(src: String, off: Int): String =
+  if (off < 0 || off >= Str.len(src)) "" else if (Str.slice(src, off, off + 1) == ")" || Str.slice(src, off, off + 1) == "]" || Str.slice(src, off, off + 1) == "}") Str.concat(Str.slice(src, 0, off), Str.slice(src, off + 1, Str.len(src))) else ""
+
 def noteFixCands(src: String, n: Parse.ErrAt): List[String] =
-  List.concat(if (closeFixOne(src, n) != "") [closeFixOne(src, n)] else [], [insertAtOff(src, n.off, ","), insertAtOff(src, n.off, "=>")])
+  List.concat(if (closeFixOne(src, n) != "") [closeFixOne(src, n)] else [], [insertAtOff(src, n.off, ","), insertAtOff(src, n.off, "=>"), removeCloseAtOff(src, n.off)])
 
 def notesFixList(src: String, notes: List[Parse.ErrAt]): List[String] =
   List.head(notes) match {
